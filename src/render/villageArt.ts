@@ -1,5 +1,6 @@
 import type { Building, BuildingKind, WorldState } from '../world/types';
 import { getSprite, groundShadow, paint, variation, type Sheet } from './illustrations';
+import { isHouseLit } from './lightingLayer';
 import type { SampledAtmosphere } from './palette';
 
 type Brush = CanvasRenderingContext2D;
@@ -155,8 +156,17 @@ const windows = [
   [.41, .43], [.37, .43], [.33, .63], [.35, .46],
 ];
 
-export function drawVillageBuilding(ctx: Brush, w: WorldState, b: Building, x: number, y: number,
-  scale: number, light: SampledAtmosphere, selected: boolean): boolean {
+export function drawVillageBuilding(
+  ctx: Brush,
+  w: WorldState,
+  b: Building,
+  x: number,
+  y: number,
+  scale: number,
+  light: SampledAtmosphere,
+  selected: boolean,
+  snowCovered = false,
+): boolean {
   const [sheet, index, width] = buildingDesign(w, b);
   const sprite = getSprite(sheet, index);
   if (!sprite) return false;
@@ -248,19 +258,54 @@ export function drawVillageBuilding(ctx: Brush, w: WorldState, b: Building, x: n
     ellipse(ctx, 0, 0, 3, 3, b.level === 4 ? '#d4ffff' : '#ffe492');
     ctx.restore();
   }
+  if (snowCovered && b.kind !== 'campfire' && b.kind !== 'fountain' && b.kind !== 'lantern' && b.kind !== 'farm') {
+    // Soft winter snow cap along the upper roof ridge & eaves
+    ctx.save();
+    ctx.globalAlpha = 0.72;
+    const capY = top + height * 0.24;
+    const capW = width * 0.34;
+    const snowGrad = ctx.createLinearGradient(0, top + height * 0.05, 0, capY + height * 0.16);
+    snowGrad.addColorStop(0, '#ffffff');
+    snowGrad.addColorStop(0.65, '#eef6fc');
+    snowGrad.addColorStop(1, 'rgba(220, 236, 248, 0)');
+    ctx.fillStyle = snowGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, capY, capW, Math.max(3, height * 0.14), 0, Math.PI * 1.05, Math.PI * 1.95);
+    ctx.closePath();
+    ctx.fill();
+    // Frost highlight dots along roof slope
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.beginPath();
+    ctx.ellipse(-capW * 0.42, capY + 2, capW * 0.38, Math.max(1.5, height * 0.045), -0.35, 0, Math.PI * 2);
+    ctx.ellipse(capW * 0.38, capY + 2.5, capW * 0.34, Math.max(1.4, height * 0.04), 0.32, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
   if (b.kind === 'house' && sheet === 'regions' && index < 4 && b.level >= 3) {
     const px = width * .31, py = top + height * .49;
     ctx.fillStyle = '#785533'; ctx.fillRect(px, py - 3, .65, 8);
     ellipse(ctx, px, py+2, 1.85, 2.65, '#c43c24');
     ellipse(ctx, px-.49, py+2, .78, 2.3, light.nightFactor > .25 ? '#ffbc54' : '#ed6740');
   }
-  if (light.nightFactor > .18 + (seed % 7) * .052 && b.kind === 'house') {
+  if (isHouseLit(w, b, light.nightFactor)) {
     const [wx, wy] = sheet === 'homes' ? windows[index] : [.36, .64];
     const px = width * (wx - .5), py = top + height * wy;
-    const glow = ctx.createRadialGradient(px, py, 0, px, py, 9);
-    glow.addColorStop(0, '#ffb538c7'); glow.addColorStop(1, '#ff9e2600');
-    ctx.fillStyle = glow; ctx.fillRect(px - 9, py - 9, 18, 18);
-    ctx.fillStyle = '#ffe9a0'; ctx.fillRect(px - 1.5, py - 1.8, 1.3, 3.6); ctx.fillRect(px + .25, py - 1.8, 1.3, 3.6);
+    const glow = ctx.createRadialGradient(px, py, 0, px, py, 10);
+    glow.addColorStop(0, '#ffbd44d8'); glow.addColorStop(1, '#ff9e2600');
+    ctx.fillStyle = glow; ctx.fillRect(px - 10, py - 10, 20, 20);
+    ctx.fillStyle = '#ffefa8'; ctx.fillRect(px - 1.5, py - 1.8, 1.3, 3.6); ctx.fillRect(px + .25, py - 1.8, 1.3, 3.6);
+  } else if (
+    light.nightFactor > 0.22 &&
+    (b.kind === 'market' || b.kind === 'clinic' || b.kind === 'library' || b.kind === 'observatory')
+  ) {
+    const px = width * 0.1, py = top + height * 0.62;
+    const glow = ctx.createRadialGradient(px, py, 0, px, py, 12);
+    glow.addColorStop(0, 'rgba(255, 202, 98, 0.85)');
+    glow.addColorStop(1, 'rgba(255, 165, 58, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(px - 12, py - 12, 24, 24);
+    ctx.fillStyle = '#fff0b2';
+    ctx.fillRect(px - 1.8, py - 1.4, 3.6, 2.8);
   }
   ctx.restore();
   return true;

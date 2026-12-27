@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { backingRatio, cadence, nextDeadline } from '../../engine/cadence';
+import { isChimneySmoking, isHouseLit } from '../../render/lightingLayer';
 import { createCamera, gridToScreen } from '../../render/isoCamera';
 import { pickSubject } from '../../render/picking';
 import { buildingDesign } from '../../render/villageArt';
@@ -127,5 +128,22 @@ describe('Desktop scheduling', () => {
     advancePomodoro(w, 86400);
     expect(w.pomodoro.completedCount).toBe(1);
     expect(w.pomodoro.active).toBe(false);
+  });
+
+  it('turns household lamps off gradually late at night and smokes chimneys during meals or snow', () => {
+    const { activeWorld: w } = createShowcase('qinglan');
+    const houses = w.buildings.filter((b) => b.kind === 'house');
+    w.timeOfDay = 20.6;
+    const eveningLit = houses.filter((b) => isHouseLit(w, b, 0.9)).length;
+    w.timeOfDay = 2.5;
+    const midnightLit = houses.filter((b) => isHouseLit(w, b, 1)).length;
+    expect(eveningLit).toBe(houses.length);
+    expect(midnightLit).toBeLessThan(eveningLit);
+
+    w.timeOfDay = 13.0;
+    expect(houses.some((b) => isChimneySmoking(w, b, false))).toBe(false);
+    expect(houses.every((b) => isChimneySmoking(w, b, true))).toBe(true);
+    w.timeOfDay = 18.2;
+    expect(houses.some((b) => isChimneySmoking(w, b, false))).toBe(true);
   });
 });

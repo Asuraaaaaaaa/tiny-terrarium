@@ -180,7 +180,7 @@ export function drawBuilding(
   snowCap: boolean,
   isSelected: boolean,
 ): void {
-  if (drawVillageBuilding(ctx, world, b, sx, sy, scale, atmo, isSelected)) return;
+  if (drawVillageBuilding(ctx, world, b, sx, sy, scale, atmo, isSelected, snowCap)) return;
   const s = scale;
   const lit = atmo.nightFactor > 0.25 || world.weather === 'rain' || world.weather === 'blizzard';
 

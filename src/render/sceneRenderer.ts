@@ -21,36 +21,8 @@ import {
 import { drawGrove } from './grove';
 import { paintSea } from './sea';
 import { getSprite, paint } from './illustrations';
+import { LightingLayer } from './lightingLayer';
 import { TerrainCache, bridgeElevation } from './terrainCache';
-
-type BloomKind = 'warm' | 'fire' | 'cool';
-const bloomSprites = new Map<BloomKind, HTMLCanvasElement>();
-
-function getBloomSprite(kind: BloomKind): HTMLCanvasElement {
-  let cvs = bloomSprites.get(kind);
-  if (cvs) return cvs;
-  cvs = document.createElement('canvas');
-  cvs.width = cvs.height = 96;
-  const g = cvs.getContext('2d')!;
-  const grad = g.createRadialGradient(48, 48, 0, 48, 48, 48);
-  if (kind === 'fire') {
-    grad.addColorStop(0, 'rgba(255, 174, 82, 1)');
-    grad.addColorStop(0.45, 'rgba(255, 138, 52, 0.45)');
-    grad.addColorStop(1, 'rgba(255, 120, 40, 0)');
-  } else if (kind === 'cool') {
-    grad.addColorStop(0, 'rgba(176, 232, 255, 1)');
-    grad.addColorStop(0.48, 'rgba(148, 210, 255, 0.42)');
-    grad.addColorStop(1, 'rgba(140, 200, 255, 0)');
-  } else {
-    grad.addColorStop(0, 'rgba(255, 214, 124, 1)');
-    grad.addColorStop(0.45, 'rgba(255, 192, 92, 0.42)');
-    grad.addColorStop(1, 'rgba(255, 178, 72, 0)');
-  }
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 96, 96);
-  bloomSprites.set(kind, cvs);
-  return cvs;
-}
 
 interface DepthItem {
   depth: number;
@@ -59,6 +31,7 @@ interface DepthItem {
 
 export class SceneRenderer {
   private terrainCache = new TerrainCache();
+  private lighting = new LightingLayer();
   private stars: Array<{ x: number; y: number; r: number; phase: number }> = [];
 
   constructor() {
@@ -338,14 +311,13 @@ export class SceneRenderer {
       item.draw();
     }
 
-    // 5. Global atmospheric time-of-day grading
-    if (atmo.tintAlpha > 0.01) {
-      ctx.fillStyle = rgbCss(atmo.tint, atmo.tintAlpha * (atmo.nightFactor > .25 ? 1.13 : .78));
-      ctx.fillRect(0, 0, viewW, viewH);
-    }
+    // 4.5 Chimney smoke, morning valley mist & rain surface ripples
+    this.lighting.drawRainSurfaceRipples(ctx, world, cam, viewW, viewH);
+    this.lighting.drawChimneySmoke(ctx, world, cam, viewW, viewH, pal.snowCovered, atmo.nightFactor);
+    this.lighting.drawMorningMist(ctx, viewW, viewH, world, atmo);
 
-    // 6. Warm night illumination halos, volumetric dawn/dusk sunbeams, focus beacon & seasonal decor!
-    this.drawWarmLightBlooms(ctx, world, cam, viewW, viewH, atmo);
+    // 5 & 6. Offscreen twilight/night lighting pass (localized warm cutouts + halos), god rays & seasonal decor
+    this.lighting.renderLightingPass(ctx, world, cam, viewW, viewH, atmo);
     this.drawVolumetricGodRays(ctx, viewW, viewH, world);
     this.drawPomodoroBeacon(ctx, world, cam, viewW, viewH);
     this.drawSeasonalDecor(ctx, world, cam, viewW, viewH, pal.snowCovered, atmo.nightFactor);
@@ -680,49 +652,6 @@ export class SceneRenderer {
       ctx.arc(sx + 2.5 * s, sy - 2.5 * s, 1.2 * s, 0, Math.PI * 2);
       ctx.fill();
     }
-  }
-
-  private drawWarmLightBlooms(
-    ctx: CanvasRenderingContext2D,
-    world: WorldState,
-    cam: CameraState,
-    viewW: number,
-    viewH: number,
-    atmo: SampledAtmosphere,
-  ): void {
-    const strength = Math.max(0.16, atmo.nightFactor * 1.18);
-    const drawBloom = (gx: number, gy: number, elev: number, radius: number, kind: BloomKind, alpha: number) => {
-      if (alpha <= 0.01) return;
-      const pos = gridToScreen(gx, gy, elev, cam, viewW, viewH, world.gridW, world.gridH);
-      const r = radius * cam.zoom;
-      if (pos.x + r < 0 || pos.x - r > viewW || pos.y + r < 0 || pos.y - r > viewH) return;
-      ctx.globalAlpha = Math.min(1, alpha);
-      ctx.drawImage(getBloomSprite(kind), pos.x - r, pos.y - 6 * cam.zoom - r, r * 2, r * 2);
-    };
-
-    ctx.save();
-    ctx.globalCompositeOperation = 'screen';
-
-    for (const b of world.buildings) {
-      if (b.progress < 1) continue;
-      const elev = tileAt(world, b.gx, b.gy)?.elevation ?? 1;
-      if (b.kind === 'campfire' || b.kind === 'watchtower') {
-        const pulse = 1 + Math.sin(world.elapsed * 9 + b.smokePhase) * 0.08;
-        drawBloom(b.gx, b.gy, elev + (b.kind === 'watchtower' ? 1.8 : 0), 56 * pulse, 'fire', 0.38 * strength);
-      } else if (b.kind === 'lantern' || b.kind === 'dock') {
-        if (atmo.nightFactor > 0.2) {
-          drawBloom(b.gx, b.gy, elev + 0.8, 44, 'warm', 0.36 * strength);
-        }
-      } else if (b.kind === 'house' && atmo.nightFactor > 0.22) {
-        drawBloom(b.gx, b.gy, elev + 0.5, 20 + b.level * 4, 'warm', 0.22 * strength);
-      } else if (b.kind === 'sky_wonder' && b.level >= 3) {
-        drawBloom(b.gx, b.gy, elev + 2.2, 56, 'cool', 0.36 * strength);
-      } else if ((b.kind === 'clocktower' || b.kind === 'observatory' || b.kind === 'library') && atmo.nightFactor > 0.2) {
-        drawBloom(b.gx, b.gy, elev + 1.4, 60, 'cool', 0.22 * strength);
-      }
-    }
-
-    ctx.restore();
   }
 
   private drawWaterReflections(
