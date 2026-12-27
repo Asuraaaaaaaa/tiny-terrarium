@@ -113,9 +113,13 @@ function pickCourtyardProps(w: WorldState, b: Building, seed: number): YardSlot[
   }
   out.push({ kind: primary, dx: 0.42, dy: 2 });
 
-  // Secondary life trace (left side): sleeping cat planter if household owns a cat, or stone well/bench for mature homes
+  // Secondary life trace (left side): sleeping cat planter if household owns a cat, or tribe-flavored yard accent
   if (hh?.hasCat) {
     out.push({ kind: 'sun_cat', dx: -0.38, dy: 2 });
+  } else if (w.tribeId === 'tribe_chitong' && b.level >= 2 && (seed % 2) === 0) {
+    out.push({ kind: 'brass_valve', dx: -0.4, dy: 2 });
+  } else if ((w.tribeId === 'tribe_yingxue' || w.tribeId === 'tribe_xingqiong') && b.level >= 2 && (seed % 2) === 0) {
+    out.push({ kind: 'stone_lantern', dx: -0.4, dy: 2 });
   } else if (b.level >= 4 && (seed % 3) === 0) {
     out.push({ kind: (seed & 2) ? 'well' : 'bench', dx: -0.42, dy: 2 });
   }

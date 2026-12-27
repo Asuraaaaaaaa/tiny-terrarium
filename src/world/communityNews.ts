@@ -167,6 +167,61 @@ export function generateCommunityGossip(world: WorldState): CommunityNewsItem | 
     });
   }
 
+  // Tribe-signature civilization gossip (~42% chance for distinct realm personality!)
+  const tribeFlavor: Record<string, Array<{ headline: string; body: string }>> = {
+    tribe_yingxue: [
+      {
+        headline: `🌸 樱雪水乡风雅事：${vA.name} 在青石拱桥边举办“落樱茶会”`,
+        body: `运河微风吹过，漫天粉樱落在乌篷画舫顶棚上。${vA.name} 泡了一壶新采春茶，邀 ${vB.name} 和街坊们听水声品茗，好不惬意！`,
+      },
+      {
+        headline: `🏮 运河夜话：画舫红灯映清波，谁在桥头忘了油纸伞？`,
+        body: `昨晚细雨初歇，${vB.name} 在青石埠头捡到一把手绘樱花油纸伞，全水乡都在帮着打听失主，最后发现竟是 ${vA.name} 顾着赏灯落下的！`,
+      },
+    ],
+    tribe_lindong: [
+      {
+        headline: `❄️ 凛冬松林奇闻：${vA.name} 在极光下堆出“两米巨型雪人”`,
+        body: `趁着昨夜漫天翡翠极光，${vA.name} 和 ${vB.name} 协力堆了个戴红围巾的大雪人，连巡逻护卫路过都忍不住多看两眼。`,
+      },
+      {
+        headline: `🔥 松林暖炉报：肉桂烤苹果派香飘整座雪谷！`,
+        body: `外头飘着细雪，屋里壁炉劈啪作响。${vA.name} 刚烤出一炉热腾腾的松果苹果派，立刻成了今晚最受欢迎的串门理由。`,
+      },
+    ],
+    tribe_chitong: [
+      {
+        headline: `⚙️ 赤铜蒸汽快讯：${vA.name} 改良了铁道道岔，拉矿车稳如丝滑！`,
+        body: `北崖蒸汽工坊传来好消息！${vA.name} 给铁轨转盘加了黄铜减震簧，${vB.name} 试推了一圈直夸“再也不颠洒一滴热咖啡啦”。`,
+      },
+      {
+        headline: `🎈 蒸汽城趣事：黄铜热气球试飞，顺路帮山坡送信`,
+        body: `今天晴空朗照，蒸汽明轮船鸣笛启航，天上的热气球也慢悠悠飘过钟楼，居民们纷纷仰头挥手。`,
+      },
+    ],
+    tribe_xingqiong: [
+      {
+        headline: `✨ 云海星穹秘闻：${vA.name} 在浮岛崖边钓起一缕“会发光的云雾”`,
+        body: `星穹隐族的日常总是自带浪漫滤镜——${vA.name} 声称昨夜星轨共振时，浮岛边缘的水晶石笋齐齐哼起了竖琴般的微鸣！`,
+      },
+      {
+        headline: `🔭 观星台早报：今夜银河清晰度 100%，飞舟夜游排起长队`,
+        body: `${vB.name} 擦亮了观星台的星辰铜镜，相约 ${vA.name} 趁着云海翻涌，一起驾驶月光飞舟绕星轨圣殿航行一圈。`,
+      },
+    ],
+  };
+
+  const tribeStories = tribeFlavor[world.tribeId];
+  if (tribeStories && Math.random() < 0.45) {
+    const chosenTribe = tribeStories[Math.floor(Math.random() * tribeStories.length)];
+    return pushCommunityNews(world, {
+      neighborhood: hood,
+      category: 'gossip',
+      headline: chosenTribe.headline,
+      body: chosenTribe.body,
+    });
+  }
+
   // Distinct flavor gossip per neighborhood!
   const hoodFlavor: Record<NeighborhoodId, Array<{ headline: string; body: string }>> = {
     hearth_square: [

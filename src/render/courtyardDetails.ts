@@ -15,7 +15,9 @@ export type CourtyardDetailKind =
   | 'veggie_patch'
   | 'stone_oven'
   | 'bench'
-  | 'signpost';
+  | 'signpost'
+  | 'stone_lantern'
+  | 'brass_valve';
 
 const LIFESTYLE_INDEX: Record<CourtyardDetailKind, number> = {
   swing: 0,
@@ -32,6 +34,8 @@ const LIFESTYLE_INDEX: Record<CourtyardDetailKind, number> = {
   stone_oven: 11,
   bench: 12,
   signpost: 13,
+  stone_lantern: 14,
+  brass_valve: 15,
 };
 
 const PROPS_FALLBACK: Partial<Record<CourtyardDetailKind, { sheet: Sheet; idx: number; w: number }>> = {
@@ -309,6 +313,40 @@ export function drawCourtyardDetail(
       ell(ctx, -1.8, -0.8, 1.2, 0.9, '#ffe27a');
       ell(ctx, 2.0, -0.6, 1.1, 0.9, '#ff9fb8');
     }
+  } else if (kind === 'stone_lantern') {
+    // Jiangnan / Astral carved stone garden lantern with warm or moonlight glow
+    ctx.fillStyle = '#7e8790';
+    ctx.fillRect(-2.4, -2.0, 4.8, 2.0);
+    ctx.fillRect(-1.3, -7.2, 2.6, 5.4);
+    ctx.fillStyle = '#9aa4ad';
+    ctx.fillRect(-3.0, -7.8, 6.0, 1.1);
+    ctx.fillStyle = nightFactor > 0.2 ? '#ffe599' : '#c8d2da';
+    ctx.fillRect(-1.9, -10.5, 3.8, 2.7);
+    ctx.fillStyle = snowCovered ? '#eef6fc' : '#65707a';
+    ctx.beginPath();
+    ctx.moveTo(-4.4, -10.4);
+    ctx.lineTo(0, -13.4);
+    ctx.lineTo(4.4, -10.4);
+    ctx.closePath();
+    ctx.fill();
+    if (nightFactor > 0.2) {
+      ell(ctx, 0, -9.2, 4.2, 3.6, 'rgba(255, 214, 118, 0.34)');
+    }
+  } else if (kind === 'brass_valve') {
+    // Copper-steam foundry miniature brass boiler pipe & pressure wheel
+    ctx.fillStyle = '#5a4337';
+    ctx.fillRect(-3.2, -7.6, 2.4, 7.6);
+    ctx.fillStyle = '#b97b42';
+    ctx.fillRect(-3.7, -8.2, 3.4, 1.4);
+    ctx.fillRect(-1.0, -5.2, 4.4, 1.6);
+    ctx.strokeStyle = '#e5b262';
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.arc(3.6, -4.4, 2.1, 0, Math.PI * 2);
+    ctx.stroke();
+    // Little warm steam puff
+    const p = (time * 0.8) % 1;
+    ell(ctx, -2.0 + p * 2.4, -9.5 - p * 4.5, 1.4 + p * 1.4, 0.9 + p * 0.9, `rgba(246, 248, 252, ${(0.5 * (1 - p)).toFixed(2)})`);
   }
 
   ctx.restore();

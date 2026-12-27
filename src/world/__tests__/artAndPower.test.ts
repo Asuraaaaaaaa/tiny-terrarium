@@ -2,12 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { backingRatio, cadence, nextDeadline } from '../../engine/cadence';
 import { isChimneySmoking, isHouseLit } from '../../render/lightingLayer';
 import { getSeasonalPalette } from '../../render/palette';
+import { isDynamicBuilding } from '../../render/terrainCache';
+import { generateCommunityGossip } from '../communityNews';
 import { createCamera, gridToScreen } from '../../render/isoCamera';
 import { pickSubject } from '../../render/picking';
 import { buildingDesign } from '../../render/villageArt';
 import { buildRiverBridge, buildingDisplayName, pruneRedundantRoads } from '../civilization';
 import { createNewWorld, tileAt } from '../mapGen';
-import { findPath } from '../pathfinding';
+import { findOrganicRoadPath, findPath } from '../pathfinding';
 import { hydrateWorldFromJson, serializeWorld } from '../persistence';
 import { persistRealm } from '../realm';
 import { createShowcase } from '../showcase';
@@ -182,5 +184,23 @@ describe('Desktop scheduling', () => {
     const after = w.tiles.filter((t) => t.roadLevel > 0).length;
     expect(pruned).toBeGreaterThan(0);
     expect(after).toBeLessThan(before);
+  });
+
+  it('distinguishes static bakeable buildings from animated/in-progress ones and routes organic streets along existing trunks', () => {
+    const { activeWorld: w } = createShowcase('chitong');
+    const house = w.buildings.find((b) => b.kind === 'house')!;
+    const mill = w.buildings.find((b) => b.kind === 'windmill')!;
+    const fountain = w.buildings.find((b) => b.kind === 'fountain')!;
+    expect(isDynamicBuilding(house)).toBe(false);
+    expect(isDynamicBuilding({ ...house, progress: 0.5 })).toBe(true);
+    expect(isDynamicBuilding(mill)).toBe(true);
+    expect(isDynamicBuilding(fountain)).toBe(true);
+
+    const route = findOrganicRoadPath(w, 17, 22, 20, 17);
+    expect(route.length).toBeGreaterThan(0);
+
+    const news = generateCommunityGossip(w);
+    expect(news).not.toBeNull();
+    expect(news!.headline.length).toBeGreaterThan(4);
   });
 });

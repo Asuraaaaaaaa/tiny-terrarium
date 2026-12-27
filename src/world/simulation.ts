@@ -28,6 +28,25 @@ import {
 } from './storyteller';
 import type { Building, ResourceKey, Tile, ToolType, Villager, WorldState } from './types';
 
+const TRIBE_CHAT_SNIPPETS: Record<string, Array<[string, string]>> = {
+  tribe_yingxue: [
+    ['今晚去画舫听水声吗?', '好呀，顺路看桥头红灯!'],
+    ['樱花落满青石巷啦', '风一吹像下粉雪一样🌸'],
+  ],
+  tribe_lindong: [
+    ['昨晚的极光好绚丽!', '雪地脚印都被映成淡绿啦'],
+    ['壁炉烤了热苹果派', '快进屋暖暖手吧🔥'],
+  ],
+  tribe_chitong: [
+    ['铁轨转盘刚上完油⚙️', '难怪矿车今天跑得飞快!'],
+    ['明轮蒸汽船进港啦', '去码头看看新到的铜材!'],
+  ],
+  tribe_xingqiong: [
+    ['今天的云海像棉花糖☁️', '乘飞舟兜一圈肯定超爽!'],
+    ['观星台测到新星轨啦', '今夜圣殿一定会更亮✨'],
+  ],
+};
+
 const CHAT_SNIPPETS: Array<[string, string]> = [
   ['听说明年还要扩建东岸', '一起攒够砖石吧!'],
   ['昨晚看见野狼的眼睛了', '幸好有护卫在镇口巡逻'],
@@ -889,7 +908,9 @@ function updateVillagers(world: WorldState, dt: number): void {
       (o) => o.id !== v.id && o.task === 'idle' && o.illness === 'none' && Math.hypot(o.gx - v.gx, o.gy - v.gy) < 3.6,
     );
     if (peer && Math.random() < 0.36) {
-      const [lineA, lineB] = CHAT_SNIPPETS[Math.floor(Math.random() * CHAT_SNIPPETS.length)];
+      const tribePool = TRIBE_CHAT_SNIPPETS[world.tribeId];
+      const pool = tribePool && Math.random() < 0.55 ? tribePool : CHAT_SNIPPETS;
+      const [lineA, lineB] = pool[Math.floor(Math.random() * pool.length)];
       const dx = peer.gx - v.gx;
       const dy = peer.gy - v.gy;
       if (dx - dy !== 0) {

@@ -270,6 +270,32 @@ export function sendPostcardFromWorld(
     },
   ];
 
+  if (world.tribeId === 'tribe_yingxue') {
+    templates.push({
+      title: '运河画舫寄来的一片樱花',
+      message: `刚坐着乌篷画舫穿过青石拱桥，风把几片粉白樱花吹进了信封里！今晚河面的红灯笼倒影特别美，希望你也喜欢这份江南水乡的慢时光。`,
+      stamp: '🌸',
+    });
+  } else if (world.tribeId === 'tribe_lindong') {
+    templates.push({
+      title: '来自雪谷壁炉旁的暖意',
+      message: `外面雪花落得沙沙响，我刚往松木壁炉里添了一块柴火，窗外隐约有极光泛起。祝屏幕前的你不管天气怎么变，心里永远暖烘烘的！`,
+      stamp: '❄️',
+    });
+  } else if (world.tribeId === 'tribe_chitong') {
+    templates.push({
+      title: '赤铜工坊的黄铜小发明汇报',
+      message: `蒸汽齿轮今天转得格外欢快！我在铁轨转盘边喝着热茶看明轮船驶过运河，随信寄上一枚刚抛光的黄铜齿轮纪念章。`,
+      stamp: '⚙️',
+    });
+  } else if (world.tribeId === 'tribe_xingqiong') {
+    templates.push({
+      title: '云海浮岛上的星轨回信',
+      message: `站在云海边缘俯瞰群星的感觉太奇妙啦！星轨圣殿今晚泛着月白色微光，飞舟从云瀑旁掠过时，我替你许了一个顺心如意的小愿望。`,
+      stamp: '✨',
+    });
+  }
+
   const picked = templates[Math.floor(Math.random() * templates.length)];
   const card: Postcard = {
     id: nextId('mail'),
