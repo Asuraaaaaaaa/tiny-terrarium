@@ -296,3 +296,71 @@ export function koi(c: Brush, t: number, color: string) {
   oval(c, '#fff6e4', 1.2, -0.2, 1.3, 0.65);
   oval(c, '#e35535', 2.4, 0.1, 0.75, 0.48);
 }
+
+/** Farmyard hen pecking around cottages and wheat fields. */
+export function chicken(c: Brush, t: number, color: string) {
+  const peck = Math.max(0, Math.sin(t));
+  const step = Math.sin(t * 2) * 0.65;
+  shadow(c, 3.6);
+  // Thin orange legs
+  line(c, '#d6822b', 0.6, -0.6, -1.8, -0.6 + step, 0);
+  line(c, '#d6822b', 0.6, 0.8, -1.8, 0.8 - step, 0);
+  c.save();
+  c.translate(0, -2.9);
+  c.rotate(peck * 0.55);
+  // Plump rounded hen body & tail feathers
+  fill(c, shade(c, -2, -2, 2, 2, tone(color, 0.25), color, tone(color, -0.35)),
+    'M-3.2 -0.4L-4.3 -2.2L-2.4 -1.6Q0 -2.6 2.5 -1.4Q3.4 0.4 1.6 1.6Q-1.5 2.0 -3.2 -0.4Z');
+  // Head, scarlet comb & orange beak
+  oval(c, color, 2.5, -2.0, 1.25, 1.2);
+  oval(c, '#cf3d32', 2.4, -3.2, 0.85, 0.55);
+  fill(c, '#e89d2e', 'M3.5 -2.2L4.9 -1.8L3.5 -1.3Z');
+  oval(c, '#1c1816', 2.9, -2.2, 0.26);
+  c.restore();
+}
+
+/** Fluffy red-brown forest squirrel scampering along woodland edges. */
+export function squirrel(c: Brush, t: number) {
+  const hop = Math.abs(Math.sin(t)) * 1.9;
+  const wave = Math.sin(t);
+  shadow(c, 3.8);
+  c.save();
+  c.translate(0, -1.8 - hop);
+  // Big fluffy arched tail
+  fill(c, shade(c, -5, -6, 0, 0, '#d88242', '#a85626', '#723819'),
+    `M-1.5 0.2Q-5.4 -0.4 -5.8 -4.4Q-4.5 -7.2 -1.6 ${-5.4 + wave * 0.6}Q-3.6 -3.8 -1.8 -1.4Z`);
+  // Curled torso & cream belly
+  oval(c, '#b45f2c', 0.2, -0.6, 2.3, 1.5, -0.2);
+  oval(c, '#f6e1c0', 0.9, -0.1, 1.2, 0.85);
+  // Perky head & tiny ear
+  oval(c, '#c46c34', 2.5, -2.0, 1.25, 1.15);
+  fill(c, '#8d431e', 'M1.8 -2.8L2.0 -4.1L2.9 -3.0Z');
+  oval(c, '#1b1715', 3.0, -2.2, 0.28);
+  oval(c, dark, 3.6, -1.8, 0.24);
+  c.restore();
+}
+
+/** Graceful white river heron wading calmly near sandy reeds and dipping its bill. */
+export function heron(c: Brush, t: number) {
+  const dip = Math.max(0, Math.sin(t * 0.65) - 0.55) * 2.1;
+  shadow(c, 4.6);
+  // Slender dark wading legs
+  line(c, '#4f5a60', 0.55, -0.6, -6.5, -0.9, 0.1);
+  line(c, '#4f5a60', 0.55, 0.9, -6.5, 1.4, -0.2);
+  c.save();
+  c.translate(0, -7.2);
+  // Snow-white sleek body & soft grey wing edge
+  fill(c, shade(c, -4, -2, 4, 2, '#ffffff', '#ebf2f6', '#bdcad4'),
+    'M-5.2 -0.6Q-2.2 -2.6 2.2 -1.8Q4.2 -0.6 2.5 1.3Q-1.6 2.1 -5.2 -0.6Z');
+  // S-curved slender neck & golden beak
+  c.save();
+  c.translate(2.4, -1.0);
+  c.rotate(dip * 0.7);
+  stroke(c, '#f7fafc', 1.3, 'M0 0Q1.4 -2.2 0.2 -4.8Q-0.4 -6.4 1.2 -7.2');
+  oval(c, '#ffffff', 1.3, -7.2, 1.15, 0.85);
+  line(c, '#9ba8b4', 0.45, 0.6, -7.6, -1.4, -8.3);
+  fill(c, '#e8a836', 'M2.2 -7.5L5.8 -6.9L2.2 -6.6Z');
+  oval(c, '#1d2226', 1.6, -7.3, 0.26);
+  c.restore();
+  c.restore();
+}

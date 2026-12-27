@@ -440,6 +440,56 @@ export function createWildlife(tiles: Tile[], gridW: number, gridH: number, biom
     }
   }
 
+  // Farmyard chickens, woodland squirrels, and graceful riverside herons!
+  for (let i = 0; i < 3 && grassTiles.length > 0; i++) {
+    const pick = grassTiles[Math.floor(((i + 0.25) / 3) * grassTiles.length)];
+    if (pick) {
+      list.push({
+        id: nextId('wf'),
+        kind: 'chicken',
+        gx: pick.gx,
+        gy: pick.gy,
+        z: 0,
+        vx: 0.2,
+        vy: -0.15,
+        phase: i * 1.8,
+        color: i === 1 ? '#e2a35b' : '#fbf6ea',
+      });
+    }
+  }
+  const forestTiles = tiles.filter((t) => t.unlocked && t.terrain === 'forest_floor' && !t.buildingId);
+  for (let i = 0; i < Math.min(2, forestTiles.length); i++) {
+    const ft = forestTiles[Math.floor(((i + 0.3) / 2) * forestTiles.length)];
+    if (ft) {
+      list.push({
+        id: nextId('wf'),
+        kind: 'squirrel',
+        gx: ft.gx,
+        gy: ft.gy,
+        z: 0,
+        vx: 0.35,
+        vy: 0.2,
+        phase: i * 2.2,
+        color: '#b45f2c',
+      });
+    }
+  }
+  const sandTiles = tiles.filter((t) => t.unlocked && t.terrain === 'sand' && !t.buildingId && !t.resource);
+  if (sandTiles.length > 0) {
+    const ht = sandTiles[Math.floor(sandTiles.length * 0.45)];
+    list.push({
+      id: nextId('wf'),
+      kind: 'heron',
+      gx: ht.gx,
+      gy: ht.gy,
+      z: 0,
+      vx: 0.08,
+      vy: 0.06,
+      phase: 0.9,
+      color: '#ffffff',
+    });
+  }
+
   return list;
 }
 

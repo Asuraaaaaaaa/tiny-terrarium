@@ -383,7 +383,7 @@ export interface SkyCraft {
 
 export interface Wildlife {
   id: string;
-  kind: 'bird' | 'butterfly' | 'firefly' | 'boat' | 'sheep' | 'duck' | 'deer' | 'koi';
+  kind: 'bird' | 'butterfly' | 'firefly' | 'boat' | 'sheep' | 'duck' | 'deer' | 'koi' | 'chicken' | 'squirrel' | 'heron';
   gx: number;
   gy: number;
   z: number;

@@ -1005,14 +1005,20 @@ function updateVillagers(world: WorldState, dt: number): void {
 }
 
 function updateWildlife(world: WorldState, dt: number): void {
-  // Backfill cozy micro-fauna (ducks, forest deer, river koi) for legacy saves too
+  // Backfill cozy micro-fauna (ducks, forest deer, river koi, chickens, squirrels, heron) for legacy saves too
   let duckCount = 0;
   let deerCount = 0;
   let koiCount = 0;
+  let chickenCount = 0;
+  let squirrelCount = 0;
+  let heronCount = 0;
   for (const w of world.wildlife) {
     if (w.kind === 'duck') duckCount++;
     else if (w.kind === 'deer') deerCount++;
     else if (w.kind === 'koi') koiCount++;
+    else if (w.kind === 'chicken') chickenCount++;
+    else if (w.kind === 'squirrel') squirrelCount++;
+    else if (w.kind === 'heron') heronCount++;
   }
   if (duckCount < 2) {
     const waterTile = world.tiles.find((t) => t.unlocked && t.terrain === 'water' && !t.bridge && t.gy > 13 && t.gy < 27);
@@ -1068,6 +1074,57 @@ function updateWildlife(world: WorldState, dt: number): void {
         vy: 0.15,
         phase: Math.random() * 6,
         color: '#b97b49',
+      });
+    }
+  }
+  if (chickenCount < 2) {
+    const farmOrHome = world.buildings.find((b) => b.kind === 'farm' || b.kind === 'house');
+    const spot = farmOrHome
+      ? tileAt(world, farmOrHome.gx + 1, farmOrHome.gy + 1) ?? tileAt(world, farmOrHome.gx - 1, farmOrHome.gy)
+      : world.tiles.find((t) => t.unlocked && t.terrain === 'grass' && !t.buildingId);
+    if (spot && spot.unlocked && spot.terrain !== 'water') {
+      world.wildlife.push({
+        id: `chicken_${chickenCount}_${Math.floor(world.elapsed)}`,
+        kind: 'chicken',
+        gx: spot.gx,
+        gy: spot.gy,
+        z: 0,
+        vx: 0.2,
+        vy: -0.15,
+        phase: Math.random() * 6,
+        color: chickenCount % 2 === 0 ? '#fbf6ea' : '#e2a35b',
+      });
+    }
+  }
+  if (squirrelCount < 2) {
+    const woodTile = world.tiles.find((t) => t.unlocked && t.terrain === 'forest_floor' && !t.buildingId);
+    if (woodTile) {
+      world.wildlife.push({
+        id: `squirrel_${squirrelCount}_${Math.floor(world.elapsed)}`,
+        kind: 'squirrel',
+        gx: woodTile.gx,
+        gy: woodTile.gy,
+        z: 0,
+        vx: 0.4,
+        vy: 0.25,
+        phase: Math.random() * 6,
+        color: '#b45f2c',
+      });
+    }
+  }
+  if (heronCount < 1) {
+    const bankTile = world.tiles.find((t) => t.unlocked && t.terrain === 'sand' && !t.buildingId && !t.resource);
+    if (bankTile) {
+      world.wildlife.push({
+        id: `heron_${Math.floor(world.elapsed)}`,
+        kind: 'heron',
+        gx: bankTile.gx,
+        gy: bankTile.gy,
+        z: 0,
+        vx: 0.08,
+        vy: 0.05,
+        phase: Math.random() * 6,
+        color: '#ffffff',
       });
     }
   }
@@ -1148,6 +1205,60 @@ function updateWildlife(world: WorldState, dt: number): void {
         w.gy = nextY;
         w.gx += (waterAtNext.gx - w.gx) * Math.min(1, dt * 1.6);
       } else {
+        w.vy = -w.vy;
+      }
+    } else if (w.kind === 'chicken') {
+      // Chickens peck happily around farms and cottages
+      if (Math.random() < dt * 0.65) {
+        const homeFarm = world.buildings.find((b) => b.kind === 'farm' || b.kind === 'house');
+        if (homeFarm && Math.hypot(w.gx - homeFarm.gx, w.gy - homeFarm.gy) > 4.5) {
+          w.vx = Math.sign(homeFarm.gx - w.gx) * 0.45;
+          w.vy = Math.sign(homeFarm.gy - w.gy) * 0.45;
+        } else {
+          w.vx = (Math.random() - 0.5) * 0.55;
+          w.vy = (Math.random() - 0.5) * 0.55;
+        }
+      }
+      const nx = w.gx + w.vx * dt;
+      const ny = w.gy + w.vy * dt;
+      const t = tileAt(world, nx, ny);
+      if (t && t.unlocked && (t.terrain === 'grass' || t.terrain === 'farmland') && !t.buildingId) {
+        w.gx = nx;
+        w.gy = ny;
+      } else {
+        w.vx = -w.vx;
+        w.vy = -w.vy;
+      }
+    } else if (w.kind === 'squirrel') {
+      // Squirrels dart briskly around woodland edges & dart away from walkers
+      if (Math.random() < dt * 0.85) {
+        w.vx = (Math.random() - 0.5) * 1.05;
+        w.vy = (Math.random() - 0.5) * 1.05;
+      }
+      const nx = w.gx + w.vx * dt;
+      const ny = w.gy + w.vy * dt;
+      const t = tileAt(world, nx, ny);
+      if (t && t.unlocked && (t.terrain === 'forest_floor' || t.terrain === 'grass') && !t.buildingId) {
+        w.gx = nx;
+        w.gy = ny;
+      } else {
+        w.vx = -w.vx;
+        w.vy = -w.vy;
+      }
+    } else if (w.kind === 'heron') {
+      // Herons wade serenely along sandy riverbanks
+      if (Math.random() < dt * 0.25) {
+        w.vx = (Math.random() - 0.5) * 0.24;
+        w.vy = (Math.random() - 0.5) * 0.24;
+      }
+      const nx = w.gx + w.vx * dt;
+      const ny = w.gy + w.vy * dt;
+      const t = tileAt(world, nx, ny);
+      if (t && t.unlocked && t.terrain === 'sand' && !t.buildingId) {
+        w.gx = nx;
+        w.gy = ny;
+      } else {
+        w.vx = -w.vx;
         w.vy = -w.vy;
       }
     } else if (w.kind === 'boat') {

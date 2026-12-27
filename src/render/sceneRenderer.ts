@@ -197,7 +197,7 @@ export class SceneRenderer {
     world.ceremonies.forEach(mark);
     if (world.activeEvent) mark(world.activeEvent);
     if (world.merchantShip) mark(world.merchantShip);
-    for (const a of world.wildlife) if (a.kind === 'sheep' || a.kind === 'deer' || a.kind === 'boat' || a.kind === 'duck') mark(a);
+    for (const a of world.wildlife) if (a.kind === 'sheep' || a.kind === 'deer' || a.kind === 'boat' || a.kind === 'duck' || a.kind === 'chicken' || a.kind === 'squirrel' || a.kind === 'heron') mark(a);
     const overlaps = (column: number, depth: number, maxSpan = 6) =>
       foreground.get(column)?.some(d => d < depth && d > depth - maxSpan);
 

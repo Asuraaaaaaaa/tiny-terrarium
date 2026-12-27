@@ -1,5 +1,5 @@
 import type { Wildlife } from '../world/types';
-import { deer, duckFlock, koi, sheep } from './actorFauna';
+import { chicken, deer, duckFlock, heron, koi, sheep, squirrel } from './actorFauna';
 import { CYCLE, fill, line, oval, stamp, tone, type Brush } from './actorPaint';
 import { type VesselStyle, watercraft } from './actorVessels';
 
@@ -88,6 +88,15 @@ export function drawWildlife(
     }
     case 'koi':
       stamp(ctx, sx, sy, scale * 0.85, dir, 'koi|' + w.color, [9, 5, 16, 10], 8, w.phase * 1.8, (c, t) => koi(c, t, w.color));
+      break;
+    case 'chicken':
+      stamp(ctx, sx, sy, scale * 0.92, dir, 'chicken|' + w.color, [6, 8, 13, 11], 8, w.phase * 1.7, (c, t) => chicken(c, t, w.color));
+      break;
+    case 'squirrel':
+      stamp(ctx, sx, sy, scale * 0.88, dir, 'squirrel', [8, 11, 14, 13], 8, w.phase * 2.6, (c, t) => squirrel(c, t));
+      break;
+    case 'heron':
+      stamp(ctx, sx, sy, scale * 0.95, dir, 'heron', [8, 17, 17, 20], 8, w.phase * 0.9, (c, t) => heron(c, t));
       break;
   }
 }
