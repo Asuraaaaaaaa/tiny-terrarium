@@ -26,7 +26,20 @@ class SoundEngine {
   private initializedAmbience = false;
   private lastNatureTick = 0;
   private lastFireTick = 0;
+  private lastTribeAccentTick = 0;
   private lastChimeHour = -1;
+
+  public suspend(): void {
+    if (this.ctx && this.ctx.state === 'running') {
+      void this.ctx.suspend();
+    }
+  }
+
+  public resume(): void {
+    if (!this.muted && this.ctx && this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+  }
 
   public isMuted(): boolean {
     return this.muted;
@@ -154,6 +167,8 @@ class SoundEngine {
     isRaining: boolean;
     hasCampfire: boolean;
     hasClocktower: boolean;
+    hasSteamWorks?: boolean;
+    tribeId?: string;
     timeOfDay: number;
   }): void {
     if (this.muted || this.levels.master <= 0.01) return;
@@ -176,12 +191,88 @@ class SoundEngine {
       }
     }
 
+    // Tribe-signature ambient acoustic accents (wind chimes, distant steam puff, astral harp)
+    if (this.levels.nature > 0.05 && opts.nowMs - this.lastTribeAccentTick > 7500 + Math.random() * 7500) {
+      this.lastTribeAccentTick = opts.nowMs;
+      if (opts.tribeId === 'tribe_yingxue') {
+        this.playWindChime(ctx);
+      } else if (opts.tribeId === 'tribe_xingqiong') {
+        this.playAstralHarp(ctx);
+      } else if (opts.tribeId === 'tribe_chitong' || opts.hasSteamWorks) {
+        this.playSteamHiss(ctx);
+      }
+    }
+
     // Gentle clocktower bell on the hour!
     const currentHour = Math.floor(((opts.timeOfDay % 24) + 24) % 24);
     if (opts.hasClocktower && this.levels.chime > 0.05 && this.lastChimeHour !== -1 && currentHour !== this.lastChimeHour) {
       this.playClockBell(ctx);
     }
     this.lastChimeHour = currentHour;
+  }
+
+  private playWindChime(ctx: AudioContext): void {
+    const now = ctx.currentTime;
+    const pentatonic = [1046.5, 1174.66, 1318.51, 1567.98, 1760.0];
+    const vol = 0.02 * this.levels.chime * this.levels.master;
+    for (let i = 0; i < 2; i++) {
+      const freq = pentatonic[Math.floor(Math.random() * pentatonic.length)];
+      const t = now + i * (0.14 + Math.random() * 0.12);
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0005, t);
+      gain.gain.linearRampToValueAtTime(vol, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0004, t + 1.15);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 1.2);
+    }
+  }
+
+  private playAstralHarp(ctx: AudioContext): void {
+    const now = ctx.currentTime;
+    const notes = [587.33, 880.0, 1174.66, 1318.51];
+    const vol = 0.018 * this.levels.nature * this.levels.master;
+    notes.slice(0, 3).forEach((freq, i) => {
+      const t = now + i * 0.16;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0004, t);
+      gain.gain.linearRampToValueAtTime(vol, t + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0004, t + 1.45);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 1.5);
+    });
+  }
+
+  private playSteamHiss(ctx: AudioContext): void {
+    const now = ctx.currentTime;
+    const dur = 0.55;
+    const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.sin((i / data.length) * Math.PI);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1950;
+    filter.Q.value = 1.4;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.022 * this.levels.fire * this.levels.master, now);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + dur);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
   }
 
   private playFireCrackle(ctx: AudioContext): void {

@@ -1197,6 +1197,8 @@ function updateEnvironment(world: WorldState, dt: number, viewW: number, viewH: 
     isRaining: world.weather === 'rain' || world.weather === 'storm',
     hasCampfire: world.buildings.some((b) => b.kind === 'campfire'),
     hasClocktower: world.buildings.some((b) => b.kind === 'clocktower' && b.progress >= 1),
+    hasSteamWorks: world.buildings.some((b) => b.kind === 'steam_works' && b.progress >= 1),
+    tribeId: world.tribeId,
     timeOfDay: world.timeOfDay,
   });
 

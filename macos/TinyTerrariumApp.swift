@@ -609,7 +609,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     private func evalJS(_ script: String) {
         webView.evaluateJavaScript(script, completionHandler: nil)
-        if script.contains("setBiome") || script.contains("setArchStyle") {
+        if script.contains("setBiome") || script.contains("setArchStyle") || script.contains("switchTribe") || script.contains("setTimeMode") {
             secondaryWebView?.evaluateJavaScript(script, completionHandler: nil)
         }
     }
@@ -719,7 +719,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     @objc private func handleResetWorld() {
-        evalJS("window.__TERRARIUM__?.resetWorld()")
+        let alert = NSAlert()
+        alert.messageText = "重塑全新微境世界？"
+        alert.informativeText = "这将清空当前五个部落的发展进度与编年史，重新开启全新的微境群岛。此操作不可撤销。"
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "重塑世界")
+        alert.addButton(withTitle: "取消")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            evalJS("window.__TERRARIUM__?.resetWorld()")
+        }
     }
 
     private func pushSafeAreaInsets(for screen: NSScreen) {

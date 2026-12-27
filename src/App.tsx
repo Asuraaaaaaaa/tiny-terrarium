@@ -669,6 +669,7 @@ export function App() {
         clearSchedule();
         trimActorCache(1 * 1024 * 1024);
         rendererRef.current?.onSuspend();
+        soundEngine.suspend();
         safePersist(w);
         return;
       }
@@ -683,6 +684,7 @@ export function App() {
         }
         suspendedAt = null;
         setSuspended(false);
+        soundEngine.resume();
         saveTimer = 0;
       }
       if (ready && !rafId && !sleepTimerId) {
