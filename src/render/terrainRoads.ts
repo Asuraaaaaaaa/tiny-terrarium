@@ -95,7 +95,15 @@ export function paintRoads(ctx: Brush, world: WorldState, tiles: Tile[], pal: Bi
       path.quadraticCurveTo(bend.x, bend.y, end.x, end.y);
       routes.push({ start, bend, end, stone: paved });
     };
-    if (neighbors.length === 2) segment(neighbors[0], center, neighbors[1]);
+    if (neighbors.length >= 3) {
+      // Soft organic cobble plaza at street intersections so late-game towns feel like real European/canal squares
+      wash(ctx, paved ? '#d5c19e96' : '#c9a6727a', center.x, center.y, paved ? 18 : 14, paved ? 9.5 : 7.5);
+      if (paved) {
+        dab(ctx, '#7e634452', center.x, center.y, 8.5, 4.2);
+        dab(ctx, '#e7d5b5b5', center.x, center.y - 0.5, 6.2, 3.1);
+      }
+      for (const p of neighbors) segment(center, { x: (p.x + center.x) / 2, y: (p.y + center.y) / 2 }, p);
+    } else if (neighbors.length === 2) segment(neighbors[0], center, neighbors[1]);
     else if (neighbors.length) {
       for (const p of neighbors) segment(center, { x: (p.x + center.x) / 2, y: (p.y + center.y) / 2 }, p);
     } else {

@@ -1,7 +1,126 @@
-import type { Building, BuildingKind, WorldState } from '../world/types';
+import { tileAt } from '../world/mapGen';
+import type { Building, BuildingKind, VillagerRole, WorldState } from '../world/types';
+import { type CourtyardDetailKind, drawCourtyardDetail } from './courtyardDetails';
 import { getSprite, groundShadow, paint, variation, type Sheet } from './illustrations';
 import { isHouseLit } from './lightingLayer';
 import type { SampledAtmosphere } from './palette';
+
+interface HouseholdProfile {
+  role: VillagerRole | null;
+  hasChild: boolean;
+  hasCat: boolean;
+  hasPet: boolean;
+  happy: boolean;
+}
+
+const householdCache = new WeakMap<WorldState, { tick: number; map: Map<string, HouseholdProfile> }>();
+
+function getHouseholdProfile(w: WorldState, buildingId: string): HouseholdProfile | undefined {
+  const tick = Math.floor(w.elapsed * 0.5);
+  let entry = householdCache.get(w);
+  if (!entry || entry.tick !== tick) {
+    const map = new Map<string, HouseholdProfile>();
+    const catOwners = new Set<string>();
+    const petOwners = new Set<string>();
+    for (const p of w.pets) {
+      if (p.ownerName) {
+        petOwners.add(p.ownerName);
+        if (p.species === 'cat') catOwners.add(p.ownerName);
+      }
+    }
+    for (const v of w.villagers) {
+      if (!v.homeId) continue;
+      const cur = map.get(v.homeId) ?? {
+        role: null,
+        hasChild: false,
+        hasCat: false,
+        hasPet: false,
+        happy: false,
+      };
+      if (!cur.role && v.stage !== 'child') cur.role = v.role;
+      if (v.stage === 'child' || v.children.length > 0) cur.hasChild = true;
+      if (catOwners.has(v.name)) cur.hasCat = true;
+      if (petOwners.has(v.name)) cur.hasPet = true;
+      if (v.mood >= 78) cur.happy = true;
+      map.set(v.homeId, cur);
+    }
+    entry = { tick, map };
+    householdCache.set(w, entry);
+  }
+  return entry.map.get(buildingId);
+}
+
+interface YardSlot {
+  kind?: CourtyardDetailKind;
+  sheet?: Sheet;
+  idx?: number;
+  dx: number;
+  dy: number;
+  w?: number;
+}
+
+function pickCourtyardProps(w: WorldState, b: Building, seed: number): YardSlot[] {
+  const out: YardSlot[] = [];
+
+  if (b.kind === 'farm') {
+    out.push({ kind: 'scarecrow', dx: 0.34, dy: 0 });
+    return out;
+  }
+  if (b.kind === 'market') {
+    out.push({ kind: 'awning_stall', dx: 0.42, dy: 2 });
+    out.push({ kind: 'signpost', dx: -0.44, dy: 2 });
+    return out;
+  }
+  if (b.kind === 'fountain') {
+    out.push({ kind: 'bench', dx: 0.48, dy: 2 });
+    return out;
+  }
+  if (b.kind === 'clinic' || b.kind === 'library') {
+    out.push({ kind: b.kind === 'clinic' ? 'trellis' : 'bench', dx: 0.44, dy: 2 });
+    return out;
+  }
+  if (b.kind === 'storehouse') {
+    out.push({ sheet: 'props', idx: 4, dx: 0.38, dy: 2, w: 15 });
+    return out;
+  }
+  if (b.kind === 'lumber_camp') {
+    out.push({ kind: 'woodpile', dx: 0.38, dy: 2 });
+    return out;
+  }
+  if (b.kind !== 'house') return out;
+
+  const hh = getHouseholdProfile(w, b.id);
+  const nearWater = [
+    tileAt(w, b.gx + 1, b.gy),
+    tileAt(w, b.gx - 1, b.gy),
+    tileAt(w, b.gx, b.gy + 1),
+    tileAt(w, b.gx, b.gy - 1),
+  ].some((t) => t?.terrain === 'water');
+
+  let primary: CourtyardDetailKind;
+  if (hh?.hasChild) primary = (seed & 1) ? 'swing' : 'laundry';
+  else if (nearWater) primary = 'fish_rack';
+  else if (hh?.role === 'lumberjack' || hh?.role === 'miner') primary = 'woodpile';
+  else if (hh?.role === 'builder' || hh?.role === 'engineer') primary = 'workbench';
+  else if (hh?.role === 'farmer') primary = 'veggie_patch';
+  else if (hh?.role === 'scholar' || hh?.role === 'healer') primary = 'trellis';
+  else if (hh?.happy && b.level >= 3) primary = 'stone_oven';
+  else {
+    const fallbackPool: CourtyardDetailKind[] = [
+      'laundry', 'well', 'veggie_patch', 'bench', 'trellis', 'woodpile', 'stone_oven', 'signpost',
+    ];
+    primary = fallbackPool[seed % fallbackPool.length];
+  }
+  out.push({ kind: primary, dx: 0.42, dy: 2 });
+
+  // Secondary life trace (left side): sleeping cat planter if household owns a cat, or stone well/bench for mature homes
+  if (hh?.hasCat) {
+    out.push({ kind: 'sun_cat', dx: -0.38, dy: 2 });
+  } else if (b.level >= 4 && (seed % 3) === 0) {
+    out.push({ kind: (seed & 2) ? 'well' : 'bench', dx: -0.42, dy: 2 });
+  }
+  return out;
+}
 
 type Brush = CanvasRenderingContext2D;
 type Design = readonly [Sheet, number, number]; // sheet, frame, projected width at zoom 1
@@ -231,10 +350,33 @@ export function drawVillageBuilding(
     paint(ctx, sprite, 0, bottom, width);
   }
   if (b.kind === 'windmill' && b.millDrive === 'water') paddles(ctx, -width/2, top, width, height, time, index);
-  if (b.kind === 'house' || b.kind === 'storehouse' || b.kind === 'lumber_camp') {
-    const prop = b.kind === 'storehouse' ? 4 : b.kind === 'lumber_camp' ? 11 : [5, 6, 7, 10, 2, 14, 11, 3][seed % 8];
-    const detail = getSprite('props', prop);
-    if (detail) paint(ctx, detail, width * .38, bottom + 2, prop === 5 ? 19 : 14);
+  const yardProps = pickCourtyardProps(w, b, seed);
+  for (const yp of yardProps) {
+    if (yp.kind) {
+      drawCourtyardDetail(ctx, yp.kind, width * yp.dx, bottom + yp.dy, time, snowCovered, light.nightFactor);
+    } else if (yp.sheet && yp.idx !== undefined) {
+      const detail = getSprite(yp.sheet, yp.idx);
+      if (detail) paint(ctx, detail, width * yp.dx, bottom + yp.dy, yp.w ?? 15);
+    }
+  }
+  // Subtle weathering moss/vine accents on older cottages (buildings age with the village!)
+  if (b.kind === 'house' && !snowCovered && w.dayCount >= 6 && (seed % 3) === 0) {
+    ctx.save();
+    ctx.fillStyle = '#4e7b44b0';
+    ellipse(ctx, -width * 0.24, bottom - height * 0.14, 3.2, 1.5, '#4e7b44b0');
+    ellipse(ctx, width * 0.2, top + height * 0.36, 2.6, 1.2, '#62914fa6');
+    ctx.restore();
+  }
+  // Irrigated water furrow shimmer beside farmland plots
+  if (b.kind === 'farm' && !snowCovered) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(136, 206, 224, 0.58)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-width * 0.32, bottom + 1);
+    ctx.lineTo(width * 0.3, bottom - 3.5);
+    ctx.stroke();
+    ctx.restore();
   }
   if (b.kind === 'clocktower' && sheet === 'civic') clock(ctx, -width*.045, top+height*.393, width*.092, w.timeOfDay);
   if (b.kind === 'fountain') {
