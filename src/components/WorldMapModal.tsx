@@ -64,6 +64,8 @@ export function WorldMapModal({
         {/* Visual interactive archipelago star-map */}
         <div className="atlas-canvas">
           <svg className="atlas-routes" viewBox="0 0 100 100" preserveAspectRatio="none">
+            <circle cx="48" cy="50" r="22" fill="none" stroke="rgba(244, 218, 168, 0.08)" strokeWidth="0.35" strokeDasharray="1 1.5" />
+            <circle cx="48" cy="50" r="39" fill="none" stroke="rgba(244, 218, 168, 0.06)" strokeWidth="0.35" strokeDasharray="1.2 2" />
             {tribes.slice(1).map((tr) => {
               const hub = tribes[0];
               return (
@@ -134,6 +136,12 @@ export function WorldMapModal({
                   <span>
                     {tr.villagerCount}人 · {tr.buildingCount}筑 · {tr.unlockedZoneCount}/5岛
                   </span>
+                </div>
+                <div className="atlas-era-bar" title={`文明演进进度：时代 ${tr.era}/7 (${ERA_METADATA[tr.era].name})`}>
+                  <div
+                    className="atlas-era-fill"
+                    style={{ width: `${Math.round((tr.era / 7) * 100)}%`, background: tr.color }}
+                  />
                 </div>
                 <div className="atlas-card-foot">
                   <span className="meta-line">第 {tr.dayCount} 天</span>
