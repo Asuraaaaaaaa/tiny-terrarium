@@ -1,0 +1,86 @@
+{
+  "universal_resort": {
+    "sheet": "tongzhou_landmarks_a",
+    "x": 3,
+    "y": 30,
+    "w": 509,
+    "h": 432
+  },
+  "wanli_outlets": {
+    "sheet": "tongzhou_landmarks_a",
+    "x": 517,
+    "y": 95,
+    "w": 506,
+    "h": 377
+  },
+  "taiyiyuan_east": {
+    "sheet": "tongzhou_landmarks_a",
+    "x": 3,
+    "y": 571,
+    "w": 509,
+    "h": 410
+  },
+  "randeng_pagoda": {
+    "sheet": "tongzhou_landmarks_a",
+    "x": 529,
+    "y": 520,
+    "w": 483,
+    "h": 473
+  },
+  "beijing_library": {
+    "sheet": "tongzhou_landmarks_b",
+    "x": 8,
+    "y": 134,
+    "w": 498,
+    "h": 283
+  },
+  "canal_museum": {
+    "sheet": "tongzhou_landmarks_b",
+    "x": 520,
+    "y": 87,
+    "w": 496,
+    "h": 321
+  },
+  "art_center": {
+    "sheet": "tongzhou_landmarks_b",
+    "x": 8,
+    "y": 650,
+    "w": 504,
+    "h": 281
+  },
+  "canal_cbd": {
+    "sheet": "tongzhou_landmarks_b",
+    "x": 512,
+    "y": 533,
+    "w": 504,
+    "h": 449
+  },
+  "modern_apartment": {
+    "sheet": "tongzhou_urban",
+    "x": 8,
+    "y": 23,
+    "w": 499,
+    "h": 474
+  },
+  "beijing_siheyuan": {
+    "sheet": "tongzhou_urban",
+    "x": 513,
+    "y": 75,
+    "w": 508,
+    "h": 391
+  },
+  "batong_station": {
+    "sheet": "tongzhou_urban",
+    "x": 6,
+    "y": 521,
+    "w": 500,
+    "h": 459
+  },
+  "beijing_ginkgo_trees": {
+    "sheet": "tongzhou_urban",
+    "x": 518,
+    "y": 542,
+    "w": 499,
+    "h": 426
+  }
+}

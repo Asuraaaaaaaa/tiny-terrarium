@@ -60,41 +60,7 @@ export function wonderStageName(level: number): string {
   return '星轨奇观 · 永恒之光';
 }
 
-const TONGZHOU_BUILDING_NAMES: Partial<Record<BuildingKind, string>> = {
-  campfire: '运河迎宾广场',
-  storehouse: '通州物流枢纽',
-  farm: '大运河森林公园花田',
-  lumber_camp: '城市绿心苗圃',
-  quarry: '副中心建材基地',
-  clinic: '太医院东区',
-  watchtower: '燃灯佛舍利塔',
-  clocktower: '燃灯佛舍利塔',
-  fence: '运河亲水护栏',
-  memorial: '大运河碑亭',
-  windmill: '运河观景风车',
-  market: '湾里 · 王府井奥莱',
-  fountain: '运河文化广场喷泉',
-  dock: '大运河游船码头',
-  lantern: '长安街延线华灯',
-  library: '北京城市图书馆',
-  steam_works: '北京艺术中心（文化粮仓）',
-  balloon_port: '环球度假区观景站',
-  observatory: '大运河博物馆（运河之舟）',
-  sky_wonder: '北京环球影城',
-};
-
-export function buildingDisplayName(b: Building, tribeId?: string): string {
-  if (tribeId === 'tribe_tongzhou') {
-    if (b.kind === 'house') {
-      const tier =
-        b.level <= 2 ? '老通州灰砖小院' : b.level <= 4 ? '通州现代小区板楼' : '运河商务区玻璃大厦';
-      return `Lv.${b.level} ${tier}`;
-    }
-    if (b.kind === 'sky_wonder') {
-      return b.level >= 3 ? '🌍 北京环球影城（全区盛放）' : '🌍 北京环球影城（建设中）';
-    }
-    return TONGZHOU_BUILDING_NAMES[b.kind] ?? BUILDING_NAMES[b.kind];
-  }
+export function buildingDisplayName(b: Building): string {
   if (b.kind === 'windmill' && b.millDrive === 'water') return '河谷水磨坊';
   if (b.kind === 'house') return `Lv.${b.level} ${houseLevelName(b.level)}`;
   if (b.kind === 'sky_wonder') return wonderStageName(b.level);

@@ -139,6 +139,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     private var summaryMenuItem: NSMenuItem!
     private var modeMenuItem: NSMenuItem!
+    private var universeMenuItem: NSMenuItem!
+    private var currentUniverse = "fantasy"
     private var pomodoroMenuItem: NSMenuItem!
     private var weatherMenuItem: NSMenuItem!
     private var biomeItems: [String: NSMenuItem] = [:]
@@ -361,6 +363,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         modeMenuItem = NSMenuItem(title: "✨ 进入互动模式 (⌥⇧T)", action: #selector(toggleInteractiveMode), keyEquivalent: "")
         modeMenuItem.target = self
         menu.addItem(modeMenuItem)
+
+        universeMenuItem = NSMenuItem(title: "🏙️ 切换至现实城邦（北京 · 通州）", action: #selector(handleToggleUniverse), keyEquivalent: "")
+        universeMenuItem.target = self
+        menu.addItem(universeMenuItem)
 
         pomodoroMenuItem = NSMenuItem(title: "🍅 开启 25 分钟陪跑专注", action: #selector(handleTogglePomodoro), keyEquivalent: "")
         pomodoroMenuItem.target = self
@@ -616,6 +622,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     @objc private func toggleInteractiveMode() {
         applyInteractiveMode(!isInteractive)
+    }
+
+    @objc private func handleToggleUniverse() {
+        currentUniverse = (currentUniverse == "fantasy") ? "city" : "fantasy"
+        universeMenuItem.title = (currentUniverse == "city")
+            ? "🌿 切换回奇幻微境（5 部落）"
+            : "🏙️ 切换至现实城邦（北京 · 通州）"
+        evalJS("window.__TERRARIUM__?.setUniverse('\(currentUniverse)')")
     }
 
     @objc private func handleTogglePomodoro() {

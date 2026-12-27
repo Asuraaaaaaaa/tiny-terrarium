@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { backingRatio, cadence, nextDeadline } from '../../engine/cadence';
+import { createCityWorld, getTrafficSignal, stepCityWorld } from '../../city/citySim';
 import { isChimneySmoking, isHouseLit } from '../../render/lightingLayer';
 import { getSeasonalPalette } from '../../render/palette';
 import { createCamera, gridToScreen } from '../../render/isoCamera';
@@ -9,7 +10,7 @@ import { buildRiverBridge, buildingDisplayName } from '../civilization';
 import { createNewWorld, tileAt } from '../mapGen';
 import { findPath } from '../pathfinding';
 import { hydrateWorldFromJson, serializeWorld } from '../persistence';
-import { createFreshRealm, hydrateRealmFromJson, persistRealm } from '../realm';
+import { persistRealm } from '../realm';
 import { createShowcase } from '../showcase';
 import { advancePomodoro, applyWorldTool } from '../simulation';
 
@@ -156,32 +157,29 @@ describe('Desktop scheduling', () => {
     expect(kinds.has('deer')).toBe(true);
   });
 
-  it('provides distinct tribe palettes and includes realistic Beijing Tongzhou with signature landmarks', () => {
+  it('provides distinct fantasy tribe palettes and runs an independent realistic Beijing Tongzhou city system', () => {
     const pQinglan = getSeasonalPalette('meadow', 'spring', 'tribe_qinglan');
     const pChitong = getSeasonalPalette('meadow', 'spring', 'tribe_chitong');
     const pXingqiong = getSeasonalPalette('sakura', 'spring', 'tribe_xingqiong');
-    const pTongzhou = getSeasonalPalette('meadow', 'autumn', 'tribe_tongzhou');
     expect(pChitong.grassMid).not.toBe(pQinglan.grassMid);
     expect(pXingqiong.grassMid).not.toBe(pQinglan.grassMid);
-    expect(pTongzhou.roadStone).not.toBe(pQinglan.roadStone);
 
-    const { realm } = createFreshRealm('cycle');
-    const tzSlot = realm.tribes.find((t) => t.id === 'tribe_tongzhou');
-    expect(tzSlot).toBeDefined();
-    const tzWorld = hydrateWorldFromJson(tzSlot!.worldJson)!;
-    const names = tzWorld.buildings.map((b) => buildingDisplayName(b, tzWorld.tribeId));
-    expect(names.some((n) => n.includes('北京环球影城'))).toBe(true);
-    expect(names).toContain('湾里 · 王府井奥莱');
+    // Independent realistic city diorama system (Beijing Tongzhou)
+    const city = createCityWorld('beijing_tongzhou', 'cycle');
+    const names = city.landmarks.map((l) => l.name);
+    expect(names).toContain('北京环球影城');
+    expect(names).toContain('湾里 · 王府井 WellTown 奥莱');
     expect(names).toContain('太医院东区');
     expect(names).toContain('燃灯佛舍利塔');
     expect(names).toContain('北京城市图书馆');
+    expect(names).toContain('北京大运河博物馆');
+    expect(names).toContain('北京艺术中心');
+    expect(city.metroTrains.length).toBeGreaterThanOrEqual(2);
+    expect(city.vehicles.length).toBeGreaterThanOrEqual(8);
 
-    // Legacy v4 save without Tongzhou should non-destructively append Tongzhou on load
-    const legacyV4 = JSON.stringify({
-      ...realm,
-      tribes: realm.tribes.filter((t) => t.id !== 'tribe_tongzhou'),
-    });
-    const migrated = hydrateRealmFromJson(legacyV4)!;
-    expect(migrated.realm.tribes.some((t) => t.id === 'tribe_tongzhou')).toBe(true);
+    const sig0 = getTrafficSignal(city);
+    for (let i = 0; i < 200; i++) stepCityWorld(city, 0.08, 1);
+    const sig1 = getTrafficSignal(city);
+    expect(sig1.ew).not.toBe(sig0.ew);
   });
 });

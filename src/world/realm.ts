@@ -1,5 +1,5 @@
-import { buildRiverBridge, evaluateEraProgress, placeProject, planNextCivilizationStep, unlockIslandZone } from './civilization';
-import { createNewWorld, nextId, tileAt } from './mapGen';
+import { evaluateEraProgress, planNextCivilizationStep } from './civilization';
+import { createNewWorld, nextId } from './mapGen';
 import { simulateOfflineProgress } from './offlineSim';
 import {
   clearPersistedWorld,
@@ -122,19 +122,6 @@ export const DEFAULT_TRIBE_BLUEPRINTS: TribeSeedBlueprint[] = [
     maxEra: 7,
     mapX: 66,
     mapY: 76,
-  },
-  {
-    id: 'tribe_tongzhou',
-    name: '北京 · 通州副中心',
-    emblem: '🏙️',
-    color: '#4ea8de',
-    motto: '大运河畔燃灯塔，环球湾里太医院',
-    biome: 'meadow',
-    archStyle: 'euro',
-    minEra: 6,
-    maxEra: 7,
-    mapX: 82,
-    mapY: 64,
   },
 ];
 
@@ -262,74 +249,6 @@ export function summarizeWorldSlot(
   };
 }
 
-function seedTongzhouDistrict(w: WorldState): void {
-  // Ensure iconic Beijing Tongzhou Sub-Center landmarks exist cleanly across the Grand Canal!
-  w.era = 7;
-  w.dayCount = 24;
-  w.season = 'autumn'; // Classic golden Beijing ginkgo autumn along the Grand Canal
-  buildRiverBridge(w, 'east');
-  buildRiverBridge(w, 'south');
-  unlockIslandZone(w, 'north_highland');
-  unlockIslandZone(w, 'sky_isle');
-
-  const ensureLandmark = (kind: Parameters<typeof placeProject>[1], gx: number, gy: number, level: 1 | 2 | 3 | 4 | 5 | 6 = 1, note?: string) => {
-    const existing = w.buildings.find((b) => b.kind === kind);
-    if (existing) {
-      existing.progress = 1;
-      existing.level = Math.max(existing.level, level) as typeof existing.level;
-      existing.targetLevel = existing.level;
-      if (note) existing.note = note;
-      return;
-    }
-    // Find nearest buildable unlocked dry tile
-    let best: { gx: number; gy: number; d: number } | null = null;
-    for (const t of w.tiles) {
-      if (!t.unlocked || t.terrain === 'water' || t.terrain === 'sky_void' || t.buildingId) continue;
-      const d = Math.hypot(t.gx - gx, t.gy - gy);
-      if (!best || d < best.d) best = { gx: t.gx, gy: t.gy, d };
-    }
-    if (!best) return;
-    const b = placeProject(w, kind, best.gx, best.gy);
-    b.progress = 1;
-    b.level = b.targetLevel = level;
-    b.builtBy = [w.villagers[0]?.name ?? '副中心建设者'];
-    if (note) b.note = note;
-  };
-
-  // Signature Tongzhou real-world landmarks!
-  ensureLandmark('sky_wonder', 35, 7, 4, '北京环球度假区标志性旋转地球仪与主题城堡');
-  ensureLandmark('market', 19, 18, 1, '湾里 · 王府井奥莱文旅商业综合体与露台咖啡区');
-  ensureLandmark('clinic', 14, 18, 1, '太医院东区现代化医疗综合院区，守护副中心健康');
-  ensureLandmark('clocktower', 18, 13, 1, '北运河北岸千年古塔——燃灯佛舍利塔');
-  ensureLandmark('library', 29, 17, 1, '北京城市图书馆 · 银杏叶片森林书苑');
-  ensureLandmark('observatory', 31, 21, 1, '北京大运河博物馆 · 运河之舟');
-  ensureLandmark('steam_works', 28, 22, 1, '北京艺术中心 · 文化粮仓');
-  ensureLandmark('dock', 22, 23, 1, '大运河二号码头 · 现代电动游船停靠点');
-  ensureLandmark('fountain', 18, 21, 1, '运河文化广场叠水喷泉');
-
-  // Upgrade residential/CBD towers so Tongzhou looks immediately metropolitan
-  const houseSpots: Array<[number, number, 2 | 4 | 5 | 6]> = [
-    [16, 15, 6],
-    [20, 15, 6],
-    [15, 22, 4],
-    [21, 20, 5],
-    [27, 15, 5],
-    [30, 19, 4],
-    [14, 15, 2],
-  ];
-  for (const [hx, hy, lvl] of houseSpots) {
-    const t = tileAt(w, hx, hy);
-    if (t && t.unlocked && t.terrain !== 'water' && !t.buildingId) {
-      const h = placeProject(w, 'house', hx, hy);
-      h.progress = 1;
-      h.level = h.targetLevel = lvl;
-      h.builtBy = [w.villagers[0]?.name ?? '通州居民'];
-    }
-  }
-  w.skyCrafts = rebuildSkyCrafts(w);
-  w.terrainVersion += 1;
-}
-
 function createTribeFromBlueprint(bp: TribeSeedBlueprint, timeMode: TimeMode): RealmTribeSlot {
   const seed = Math.floor(Math.random() * 999999);
   const w = createNewWorld(bp.biome, timeMode, seed, {
@@ -340,10 +259,6 @@ function createTribeFromBlueprint(bp: TribeSeedBlueprint, timeMode: TimeMode): R
     tribeMotto: bp.motto,
     archStyle: bp.archStyle,
   });
-  if (bp.id === 'tribe_tongzhou') {
-    seedTongzhouDistrict(w);
-    return summarizeWorldSlot(w, bp.mapX, bp.mapY);
-  }
   const randEra = (bp.minEra + Math.floor(Math.random() * (bp.maxEra - bp.minEra + 1))) as EraId;
   evolveTribeToRandomEra(w, randEra);
   return summarizeWorldSlot(w, bp.mapX, bp.mapY);
@@ -428,17 +343,13 @@ export function hydrateRealmFromJson(raw: string): { realm: RealmState; activeWo
     const parsed = JSON.parse(raw) as Partial<RealmState> & { version?: number };
     if (!parsed) return null;
 
-    // Version 4 multi-tribe realm container
+    // Version 4 multi-tribe realm container (keep fantasy tribes strictly separate from realistic cities!)
     if (parsed.version === 4 && Array.isArray(parsed.tribes) && parsed.tribes.length > 0) {
-      const tribes = [...parsed.tribes];
-      // Seamless non-destructive upgrade: add Beijing Tongzhou realistic district to existing saves!
-      if (!tribes.some((t) => t.id === 'tribe_tongzhou')) {
-        const tzBp = DEFAULT_TRIBE_BLUEPRINTS.find((b) => b.id === 'tribe_tongzhou');
-        if (tzBp) {
-          tribes.push(createTribeFromBlueprint(tzBp, 'realtime'));
-        }
-      }
-      const activeId = parsed.activeTribeId ?? tribes[0].id;
+      const tribes = parsed.tribes.filter((t) => t.id !== 'tribe_tongzhou');
+      if (tribes.length === 0) return null;
+      const activeId = parsed.activeTribeId && parsed.activeTribeId !== 'tribe_tongzhou'
+        ? parsed.activeTribeId
+        : tribes[0].id;
       const activeSlot = tribes.find((t) => t.id === activeId) ?? tribes[0];
       const activeWorld = hydrateWorldFromJson(activeSlot.worldJson);
       if (!activeWorld) return null;

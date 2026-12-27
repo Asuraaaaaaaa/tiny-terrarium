@@ -15,7 +15,6 @@ import {
 } from '../world/types';
 
 interface InspectorProps {
-  tribeId?: string;
   selectedVillager: Villager | null;
   selectedPet: Pet | null;
   followingVillagerId: string | null;
@@ -86,7 +85,6 @@ const COAT_LABEL: Record<PetCoat, string> = {
 };
 
 export function Inspector({
-  tribeId,
   selectedVillager,
   selectedPet,
   followingVillagerId,
@@ -354,7 +352,7 @@ export function Inspector({
       {selectedBuilding && (
         <div className="panel-card">
           <div className="panel-header">
-            <div className="panel-title">{buildingDisplayName(selectedBuilding, tribeId)}</div>
+            <div className="panel-title">{buildingDisplayName(selectedBuilding)}</div>
             <button type="button" className="icon-btn" onClick={onCloseBuilding} aria-label="关闭建筑卡">
               <X size={13} />
             </button>

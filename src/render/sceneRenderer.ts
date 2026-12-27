@@ -22,7 +22,6 @@ import { drawGrove } from './grove';
 import { paintSea } from './sea';
 import { getSprite, paint } from './illustrations';
 import { LightingLayer } from './lightingLayer';
-import { drawModernStreetTraffic } from './modernCityArt';
 import { TerrainCache, bridgeElevation } from './terrainCache';
 
 interface DepthItem {
@@ -285,17 +284,15 @@ export class SceneRenderer {
     }
 
     const boatStyle =
-      world.tribeId === 'tribe_tongzhou'
-        ? 'modern'
-        : world.tribeId === 'tribe_xingqiong'
-          ? 'astral'
-          : world.tribeId === 'tribe_chitong'
-            ? 'foundry'
-            : world.archStyle === 'oriental' || world.tribeId === 'tribe_yingxue'
-              ? 'canal'
-              : world.archStyle === 'nordic' || world.tribeId === 'tribe_lindong'
-                ? 'alpine'
-                : 'valley';
+      world.tribeId === 'tribe_xingqiong'
+        ? 'astral'
+        : world.tribeId === 'tribe_chitong'
+          ? 'foundry'
+          : world.archStyle === 'oriental' || world.tribeId === 'tribe_yingxue'
+            ? 'canal'
+            : world.archStyle === 'nordic' || world.tribeId === 'tribe_lindong'
+              ? 'alpine'
+              : 'valley';
     for (const w of world.wildlife) {
       const t = tileAt(world, w.gx, w.gy);
       if (w.kind !== 'bird' && (!t || !t.unlocked)) continue;
@@ -320,8 +317,6 @@ export class SceneRenderer {
     }
 
     items.sort((a, b) => a.depth - b.depth);
-    // Draw modern Tongzhou street cars/buses cleanly on top of asphalt roads before buildings/trees
-    drawModernStreetTraffic(ctx, world, this.terrainCache.roadTiles, cam, viewW, viewH, atmo.nightFactor);
     for (const item of items) {
       item.draw();
     }
