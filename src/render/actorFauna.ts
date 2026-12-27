@@ -1,0 +1,225 @@
+import type { Pet, PetCoat, WildBeast } from '../world/types';
+import { cloth, fill, line, oval, selection, shade, shadow, stamp, stroke, tone, type Brush } from './actorPaint';
+
+const cream = '#fff1d7';
+const dark = '#2e2726';
+const fur: Record<PetCoat, [string, string]> = {
+  orange_tabby: ['#d98736','#9d4820'], calico: ['#faf2d9','#392c29'],
+  tuxedo: ['#303039','#19171c'], cream_cat: ['#f1ddbe','#896357'],
+  shiba: ['#cd7836','#964521'], corgi: ['#df8d40','#93441d'],
+  golden: ['#e6b25c','#aa6529'], spotted_dog: ['#faf0da','#44352b'],
+};
+
+// Forelegs break back at the elbow, hind legs fold forward at the stifle
+// and back again at the hock. Diagonal pairs take weight together.
+function legs(c: Brush, far: boolean, phase: number, stride: number, height: number, color: string, paw: string) {
+  const side = far ? -1 : 1;
+  for (const front of [-1,1]) {
+    const step = side * front;
+    const root = 3.14 * front - .44 * side;
+    const x = root + Math.cos(phase) * stride * step;
+    const y = -.39 - (far ? .38 : 0) - Math.max(0,step * Math.sin(phase)) * stride * .61;
+    const joint = (x + root) * .5 - front * .82;
+    const coat = far ? tone(color,-.47) : color;
+    line(c,coat,1.73,root,-height,joint,-height*.56);
+    line(c,coat,1.04,joint,-height*.56,x-.39*front,-height*.28,x,y);
+    if (!far) {
+      line(c,tone(color,.21),.3,root-.61,-height-.27,joint-.6,-height*.56);
+      line(c,tone(color,-.19),.31,joint+.4,-height*.56,x-.39*front+.33,-height*.28);
+    }
+    line(c,far ? tone(paw,-.46) : paw,.82,x-.05,y-.24,x+.56,y);
+  }
+}
+
+function earsAndMuzzle(c: Brush, p: Pet, asleep: boolean) {
+  const [body, patch] = fur[p.coat];
+  const cat = p.species === 'cat';
+  const pointed = cat || p.coat === 'shiba' || p.coat === 'corgi';
+  const ear = p.coat === 'corgi' ? 3.5 : cat ? 2.75 : 2.98;
+  if (pointed) {
+    fill(c, patch,`M-.6 -.91L.96 -${ear}L1.39 -.8Z`);
+    fill(c, patch,`M-1.84 -.65L-2.22 -${ear}L.07 -1.52Z`);
+    fill(c,'#f2a57c',`M-1.59 -1L-1.96 -${ear-.51}L-.5 -1.46Z`);
+  }
+  fill(c,cloth(c,body,2), 'M-1.98 -.37Q-1.46 -2.15 .5 -1.74Q2 -1.51 2 .2Q1.77 1.81 -.1 1.78Q-2.07 1.3 -1.98 -.37');
+  if (p.coat === 'cream_cat' || p.coat === 'calico' || p.coat === 'spotted_dog') {
+    oval(c,patch,.7,-.29,1.14,1,.33);
+  }
+  if (!pointed) {
+    fill(c,cloth(c,patch,1.82),'M-.21 -1.49Q-2.66 -2 -2.31 1.72Q-1.06 2.5 -.67 .87Z');
+    line(c,'#e4b16596',.28,-1.65,-.7,-1.89,1.08);
+  }
+  if (cat) {
+    oval(c,cream,1.22,.78,1.08,.67,-.25);
+    line(c,'#fff1decc',.14,1.86,.82,.21,.98);
+    line(c,'#fff1decc',.14,1.73,.85,.38,1.58);
+  } else {
+    fill(c,cream,'M-.32 1.37L1 .17L3.15 .05Q3.02 1.86 1.03 1.65L0 2.1Z');
+    if (p.state === 'bark_beast' || p.state === 'play') {
+      line(c,dark,.46,1.51,1.06,2.74,1.35);
+      oval(c,'#dc7969',2.35,1.67,.34,.63);
+    }
+  }
+  oval(c,cat ? '#9d5943' : dark,cat ? 2.06 : 2.94,.22,.44,.33);
+  if (asleep) stroke(c,dark,.21,'M.62 .06Q1 .39 1.46 -.05');
+  else {
+    oval(c,p.coat === 'cream_cat' ? '#6ebec8' : '#d0993b',1.1,-.29,.48);
+    oval(c,'#221b16',1.17,-.29,.32);
+    oval(c,'#fffbeb',1.07,-.42,.12);
+  }
+}
+
+function petFigure(c: Brush, p: Pet, t: number, moving: boolean) {
+  const [body,patch] = fur[p.coat];
+  const cat = p.species === 'cat';
+  const corgi = p.coat === 'corgi';
+  const golden = p.coat === 'golden';
+  const nap = p.state === 'nap';
+  const beg = p.state === 'beg' && !moving;
+  const bark = p.state === 'bark_beast';
+  const play = p.state === 'play';
+  const wave = Math.sin(t);
+  const paws = p.coat === 'tuxedo' || corgi || p.coat === 'shiba' ? cream : body;
+  const height = nap ? 2.19 + .14 * wave : (corgi ? 3.49 : cat ? 4.69 : 5.29) + (moving ? -.28*Math.cos(t*2) : .1*wave);
+  shadow(c,6.46);
+  if (play) c.translate(0,-Math.max(0,wave)*1.84);
+  if (corgi) c.scale(1.16,1);
+  if (cat && p.coat !== 'orange_tabby') c.scale(.92,1);
+  const stride = moving ? (bark || play ? 2.66 : 1.7) : 0;
+  if (!nap && !beg) legs(c,true,t,stride,height,body,paws);
+  c.save();
+  c.translate(0,-height);
+  if (beg) c.rotate(-.62);
+  const coat = shade(c,0,-2.8,0,2.53,tone(body,.41),body,body,tone(body,-.45));
+  if (!nap) {
+    c.save();
+    c.translate(-3.9,-.89);
+    c.rotate(.22*wave);
+    if (corgi) oval(c,cream,-1,-.69,1.18);
+    else if (p.coat === 'shiba') {
+      stroke(c,body,1.88,'M0 .2Q-3.8 -2.8 -1.3 -4Q1.27 -5 1.5 -2.9');
+      line(c,cream,1.55,1.5,-2.9,.72,-2.15);
+    } else if (cat) {
+      stroke(c,body,p.coat === 'cream_cat' ? 2.15 : 1.27,'M0 0C-3 .24 -2 -8 -4 -6.7');
+      line(c,patch,1.26,-3.71,-6.76,-4.21,-6.53);
+    } else {
+      fill(c,coat,'M.72 1Q-3 1 -5 -3.8Q-4.33 -3.14 -4.38 -4.1Q-2 -.52 1 -.46Z');
+      stroke(c,cream,.38,'M-4.29 -3.39Q-3 -1.06 -1.7 -.81');
+    }
+    c.restore();
+  }
+  if (cat && p.coat !== 'orange_tabby') c.scale(1,.9);
+  fill(c,coat,'M-4.77 -1Q-4 -3.12 -1 -2.5Q2.44 -2.5 3.3 -3.3Q6.12 -2.18 4.1 .93Q3 3 0 1.35Q-1.73 .94 -3 2Q-5.5 1.49 -4.77 -1');
+  stroke(c,tone(body,.63),.26,'M-4.41 -1.31Q-3.56 -2.68 -1.43 -2.44L.29 -2.36');
+  if (p.coat === 'orange_tabby') {
+    for (let i=-3; i<=1; i++) {
+      c.save();
+      c.translate(i,0);
+      fill(c,patch,'M-.35 -2.36L.48 -2.41L-.23 .45Z');
+      c.restore();
+    }
+  }
+  if (p.coat === 'calico' || p.coat === 'spotted_dog') {
+    oval(c,patch,-2.81,-.42,1.57,1.93,-.16);
+    oval(c,p.coat === 'calico' ? '#db7b31' : patch,.75,-1.16,1.51,1.34,.21);
+  }
+  fill(c,cream,'M2.78 -1.82L4.82 -2.54L4.93 .36L4.52 .1L4.09 1.84L3.9 1.49L3.1 2.53L2.46 1.43L.68 .93Q3 .71 2.78 -1.82');
+  stroke(c,'#ffefcb93',.31,'M2.81 -1.91L3.14 -1.28M2.49 -.55L2.96 .18M4.21 .54L3.72 1.28');
+  if (p.status === 'adopted') {
+    fill(c,cat ? '#c05b3f' : '#366c83','M2.14 -2.96L4.89 -1.05L4.49 -.26L3.83 -.67L3.68 .61L2.89 -.91L1.82 -2Z');
+    oval(c,'#f6bd4b',4.21,-.07,.46);
+  }
+  if (nap) {
+    stroke(c,body,1.72,'M-4 -.3Q-6 3 1 2');
+    line(c,patch,1.48,-.05,2,1.61,1.91);
+  }
+  c.save();
+  c.translate(nap ? 2.75 : 4.46,nap ? .28 : -2.82 + .18*wave);
+  c.rotate(nap ? .35 : bark ? -.45 + wave*.16 : beg ? -.15 : .09*wave);
+  if (golden) c.scale(1.09,1.07);
+  earsAndMuzzle(c,p,nap);
+  c.restore();
+  if (beg) {
+    line(c,body,1.33,3,0,2,2,3,3.11);
+    oval(c,paws,3.3,3.22,.78,.46);
+  }
+  c.restore();
+  if (beg) {
+    oval(c,body,-2.05,-2,2.39,1.84);
+    line(c,paws,1.16,-2,-.63,.38,-.63);
+  } else if (!nap) legs(c,false,t,stride,height,body,paws);
+}
+
+export function drawPet(ctx: Brush, pet: Pet, sx: number, sy: number, scale: number, isSelected: boolean) {
+  const moving = pet.state === 'bark_beast' || Math.hypot(pet.targetGx-pet.gx,pet.targetGy-pet.gy) > .2;
+  const s = scale * (pet.coat === 'golden' ? 1.14 : pet.species === 'cat' ? .88 : 1);
+  if (isSelected) selection(ctx,sx,sy,s,8.89);
+  stamp(ctx,sx,sy,s,pet.facing,`pet|${pet.coat}|${pet.state}|${pet.status}|${moving}`,[15,17,26,21],
+    pet.state === 'nap' ? 4 : 10,pet.phase*(moving ? 1.93 : .9),(c,t)=>petFigure(c,pet,t,moving),isSelected);
+}
+
+function beastFigure(c: Brush, wolf: boolean, flee: boolean, t: number) {
+  const hide = wolf ? '#485463' : '#735442';
+  const color = shade(c,0,-11,0,-3,tone(hide,.33),hide,tone(hide,-.54));
+  const height = (wolf ? 6.8 : 5.92) - .39*Math.cos(t*2);
+  const stride = flee ? 3.16 : 2.2;
+  shadow(c,8.29);
+  c.scale(1.24,1);
+  legs(c,true,t,stride,height,hide,dark);
+  c.save();
+  c.translate(0,-height);
+  if (wolf) {
+    fill(c,cloth(c,hide),'M-4 -2Q-7.9 -1.45 -10 3.79L-8 3.01L-8.26 3.56Q-6.49 3.66 -4 .3Z');
+    fill(c,'#a1a6a2','M-10 3.79L-8 3.01L-8.26 3.56L-7 2.67L-8 1Z');
+    fill(c,color,'M-5 -.8Q-4 -3 -1 -2.78L2 -3L1.14 -3.64L4 -4.89L3.52 -5.87L6.31 -4.7L7.71 -2.83L9.7 -2L8.53 -.69L6.03 -.78L4.17 3.01L1 2.14L-2 .83L-4.52 2.57Z');
+    fill(c,'#bcc5c4','M3.46 -2.81L7 -1.17L8.46 -1.3L8 -.63L5.59 -.43L4.61 1.95L4.35 .91L3.57 2.5Z');
+    fill(c,'#292938','M4.46 -4.35L4 -7.55L6.28 -4.76L5 -3.83Z');
+    oval(c,'#f4bc4b',6.72,-3.05,.56,.34,-.2);
+    oval(c,dark,9.36,-2,.47);
+  } else {
+    stroke(c,dark,.67,'M-4 -1Q-7 -2 -6 .66');
+    fill(c,color,'M-5.37 -.32Q-5 -3.5 .14 -4.12L-.72 -4.89L1.41 -4.77L1 -5.49L3 -4.61L2.94 -5.01L5.27 -3.88L7.41 -.13L9 .01L8.74 2.15Q6 2.91 4.91 2Q.2 4.32 -4.76 2.66Z');
+    fill(c,'#3e2b27','M3.76 -2.62L2.8 -5.41Q5.85 -5 5.08 -3.31Z');
+    stroke(c,'#bd8a59',.37,'M-4.17 -2.07Q-.16 -4 2 -3.49M-1.56 -2.11L1.6 -2.9');
+    oval(c,'#b6795a',8.62,1.02,.83,1.28);
+    oval(c,dark,8.93,.74,.21,.31);
+    fill(c,cream,'M5.46 1.28Q6.8 2.06 7.55 -.72Q7.66 2.52 5.68 2.39Z');
+    oval(c,'#14141c',5.9,-1.51,.44);
+  }
+  c.restore();
+  legs(c,false,t,stride,height,hide,dark);
+}
+
+// Simulated beasts can move towards a target without vx/vy being set.
+const bearings = new WeakMap<WildBeast, { x: number; dir: number }>();
+
+export function drawWildBeast(ctx: Brush, beast: WildBeast, sx: number, sy: number, scale: number) {
+  const x = beast.gx-beast.gy;
+  const bearing = bearings.get(beast) ?? { x, dir: beast.vx < beast.vy ? -1 : 1 };
+  if (Math.abs(x-bearing.x) > .004) bearing.dir = Math.sign(x-bearing.x);
+  bearing.x = x;
+  bearings.set(beast,bearing);
+  const flee = beast.state === 'flee';
+  stamp(ctx,sx,sy,scale,bearing.dir,`beast|${beast.kind}|${flee}`,[14,17,28,21],10,beast.phase*(flee ? 3 : 1.86),
+    (c,t)=>beastFigure(c,beast.kind === 'wolf',flee,t));
+}
+
+export function sheep(c: Brush, t: number, still: boolean) {
+  const graze = Math.max(0,Math.sin(t));
+  const stride = still ? 0 : 1.26;
+  shadow(c,6.53);
+  legs(c,true,t*2,stride,5.18,'#71614f',dark);
+  legs(c,false,t*2,stride,5.18,'#ad9878',dark);
+  c.translate(0,-5.73);
+  const wool = shade(c,0,-3.8,0,3.84,'#fffcdf','#f0dfba','#aa9276');
+  fill(c,wool,'M-5.21 -1.45Q-5.04 -3.59 -2.77 -3.08Q-2 -4.08 -.51 -3.52Q1 -4 2.03 -3.27Q3.43 -3.53 4 -2.07Q6 -.45 4.52 .57Q4.35 2.66 2.15 2.88Q1.21 3.77 -.21 3Q-2 3.5 -2.9 2.57Q-4.92 2.69 -4.79 1.07Q-6 .25 -5.21 -1.45');
+  stroke(c,'#fff9ddad',.47,'M-4 -1Q-3 -2.34 -2 -1.35M-.41 -1.29Q.51 -2.11 1.23 -1.15M1.1 .23Q2 -.37 2.66 .32');
+  oval(c,cream,-5.21,.31,.91,1.21,.37);
+  c.translate(3.44,-1.52+graze*2.67);
+  c.rotate(graze*.87);
+  fill(c,'#5a4436','M-.8 -1Q1 -2.7 2.69 -.81L4.65 1.71Q4.16 3 3 2.62L1.16 1.79L-.57 1.6Z');
+  oval(c,dark,.31,.1,1.31,.62,-.48);
+  oval(c,cream,1.11,-1.29,1.34,.89);
+  oval(c,'#130f10',2.58,.07,.36);
+  oval(c,'#ffedd2',2.47,-.04,.12);
+}

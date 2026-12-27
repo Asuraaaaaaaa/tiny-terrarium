@@ -1,5 +1,6 @@
 import { tileAt } from '../world/mapGen';
 import type { Tile, WorldCeremony, WorldState } from '../world/types';
+import { drawFestivalBalloon } from './actorVessels';
 import { drawBuilding } from './buildingRenderer';
 import {
   drawMerchantShip,
@@ -18,7 +19,10 @@ import {
   sampleAtmosphere,
 } from './palette';
 import { spriteAtlas, type NatureSpriteKey } from './spriteAtlas';
-import { TerrainCache } from './terrainCache';
+import { drawGrove } from './grove';
+import { paintSea } from './sea';
+import { getSprite, paint } from './illustrations';
+import { TerrainCache, bridgeElevation } from './terrainCache';
 
 interface DepthItem {
   depth: number;
@@ -45,8 +49,8 @@ export class SceneRenderer {
     world: WorldState,
     cam: CameraState,
     showBubbles: boolean,
+    dpr = Math.min(window.devicePixelRatio || 1, 2),
   ): void {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const viewW = canvas.clientWidth;
     const viewH = canvas.clientHeight;
     if (viewW === 0 || viewH === 0) return;
@@ -58,7 +62,7 @@ export class SceneRenderer {
       canvas.height = targetH;
     }
 
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
 
     const isOvercast = world.weather === 'rain' || world.weather === 'blizzard';
@@ -114,6 +118,11 @@ export class SceneRenderer {
       } else if (t.terrain === 'sand' && !t.buildingId && !t.resource && (t.gx * 13 + t.gy * 7) % 5 === 0) {
         const pos = gridToScreen(t.gx, t.gy, t.elevation, cam, viewW, viewH, world.gridW, world.gridH);
         if (pos.x < -40 || pos.x > viewW + 40 || pos.y < -40 || pos.y > viewH + 40) continue;
+        const reeds = getSprite('props', 13);
+        if (reeds && !pal.snowCovered) {
+          paint(ctx, reeds, pos.x, pos.y + s * 3, s * (15 + (t.gx * 7 + t.gy) % 9));
+          continue;
+        }
         const sway = Math.sin(world.elapsed * 2.1 + t.gx) * 1.8 * s;
         ctx.save();
         ctx.strokeStyle = pal.snowCovered ? '#92a8b8' : '#659650';
@@ -130,17 +139,43 @@ export class SceneRenderer {
 
     // 4. Collect & Z-sort all visible vertical objects (with viewport frustum culling!)
     const items: DepthItem[] = [];
-    const margin = 90 * s;
+    const margin = 124 * s;
     const inView = (x: number, y: number) =>
       x > -margin && x < viewW + margin && y > -margin && y < viewH + margin;
 
+    // Repaint a canopy in front of moving subjects only while they cross it.
+    // Index by projected column instead of testing every subject against every tree.
+    const foreground = new Map<number, number[]>();
+    const mark = ({ gx, gy }: { gx: number; gy: number }) => {
+      const column = Math.round(gx - gy);
+      const depths = foreground.get(column);
+      if (depths) depths.push(gx + gy);
+      else foreground.set(column, [gx + gy]);
+    };
+    world.villagers.forEach(mark);
+    world.pets.forEach(mark);
+    world.beasts.forEach(mark);
+    world.ceremonies.forEach(mark);
+    if (world.activeEvent) mark(world.activeEvent);
+    for (const a of world.wildlife) if (a.kind === 'sheep') mark(a);
+    const overlaps = (column: number, depth: number) =>
+      foreground.get(column)?.some(d => d < depth && d > depth - 8);
+
     for (const tile of world.tiles) {
       if (!tile.unlocked || !tile.resource || tile.buildingId) continue;
+      const baked = this.terrainCache.baked(tile);
+      if (baked) {
+        if (tile.resource.type !== 'tree') continue;
+        const u = tile.gx - tile.gy, d = tile.gx + tile.gy + .15;
+        if (!overlaps(u, d) && !overlaps(u - 1, d) && !overlaps(u + 1, d)) continue;
+      }
       const pos = gridToScreen(tile.gx, tile.gy, tile.elevation, cam, viewW, viewH, world.gridW, world.gridH);
       if (!inView(pos.x, pos.y)) continue;
       items.push({
         depth: tile.gx + tile.gy + 0.15,
-        draw: () => this.drawResource(ctx, world, tile, pos.x, pos.y, s, pal, atmo),
+        draw: () => baked
+          ? drawGrove(ctx, world, tile, pos.x, pos.y, s, pal.snowCovered, atmo, true)
+          : this.drawResource(ctx, world, tile, pos.x, pos.y, s, pal, atmo),
       });
     }
 
@@ -202,7 +237,7 @@ export class SceneRenderer {
     const rainUmbrellas = (world.weather === 'rain' || world.weather === 'storm') && !pal.snowCovered;
     for (const v of world.villagers) {
       const t = tileAt(world, v.gx, v.gy);
-      const pos = gridToScreen(v.gx, v.gy, t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
+      const pos = gridToScreen(v.gx, v.gy, t?.bridge ? bridgeElevation(world, t, v.gx, v.gy) : t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
       if (!inView(pos.x, pos.y)) continue;
       const wRole = weddingBrideNames.has(v.name)
         ? 'bride'
@@ -218,7 +253,7 @@ export class SceneRenderer {
 
     for (const pet of world.pets) {
       const t = tileAt(world, pet.gx, pet.gy);
-      const pos = gridToScreen(pet.gx, pet.gy, t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
+      const pos = gridToScreen(pet.gx, pet.gy, t?.bridge ? bridgeElevation(world, t, pet.gx, pet.gy) : t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
       if (!inView(pos.x, pos.y)) continue;
       items.push({
         depth: pet.gx + pet.gy + 0.44,
@@ -228,7 +263,7 @@ export class SceneRenderer {
 
     for (const beast of world.beasts) {
       const t = tileAt(world, beast.gx, beast.gy);
-      const pos = gridToScreen(beast.gx, beast.gy, t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
+      const pos = gridToScreen(beast.gx, beast.gy, t?.bridge ? bridgeElevation(world, t, beast.gx, beast.gy) : t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
       if (!inView(pos.x, pos.y)) continue;
       items.push({
         depth: beast.gx + beast.gy + 0.46,
@@ -247,10 +282,11 @@ export class SceneRenderer {
       }
     }
 
-    const orientalBoats = world.archStyle === 'oriental' || world.unlockedZones.includes('south_harbor');
+    const orientalBoats = world.archStyle === 'oriental' || world.tribeId === 'tribe_yingxue';
     for (const w of world.wildlife) {
       const t = tileAt(world, w.gx, w.gy);
       if (w.kind !== 'bird' && (!t || !t.unlocked)) continue;
+      if (w.kind === 'boat' && t?.bridge) continue;
       const baseElev = w.kind === 'boat' ? 0 : t?.elevation ?? 1;
       const pos = gridToScreen(w.gx, w.gy, baseElev + w.z, cam, viewW, viewH, world.gridW, world.gridH);
       if (!inView(pos.x, pos.y)) continue;
@@ -276,7 +312,7 @@ export class SceneRenderer {
 
     // 5. Global atmospheric time-of-day grading
     if (atmo.tintAlpha > 0.01) {
-      ctx.fillStyle = rgbCss(atmo.tint, atmo.tintAlpha * 0.65);
+      ctx.fillStyle = rgbCss(atmo.tint, atmo.tintAlpha * (atmo.nightFactor > .25 ? 1.13 : .78));
       ctx.fillRect(0, 0, viewW, viewH);
     }
 
@@ -309,20 +345,25 @@ export class SceneRenderer {
     world: WorldState,
     atmo: SampledAtmosphere,
   ): void {
-    const grad = ctx.createLinearGradient(0, 0, 0, viewH);
-    grad.addColorStop(0, rgbCss(atmo.bgTop));
-    grad.addColorStop(1, rgbCss(atmo.bgBottom));
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, viewW, viewH);
-
-    const rad = ctx.createRadialGradient(viewW * 0.5, viewH * 0.48, 20, viewW * 0.5, viewH * 0.48, viewW * 0.55);
-    rad.addColorStop(0, atmo.nightFactor > 0.5 ? 'rgba(92, 130, 198, 0.14)' : 'rgba(255, 248, 224, 0.24)');
-    rad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = rad;
-    ctx.fillRect(0, 0, viewW, viewH);
+    const floating = world.tribeId === 'tribe_xingqiong';
+    if (!floating) {
+      const pal = getSeasonalPalette(world.biome, world.season);
+      paintSea(ctx, viewW, viewH, pal.waterDeep, pal.waterShallow, atmo.nightFactor > .5);
+    } else {
+      const grad = ctx.createLinearGradient(0, 0, 0, viewH);
+      grad.addColorStop(0, rgbCss(atmo.bgTop));
+      grad.addColorStop(1, rgbCss(atmo.bgBottom));
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, viewW, viewH);
+      const rad = ctx.createRadialGradient(viewW * 0.5, viewH * 0.48, 20, viewW * 0.5, viewH * 0.48, viewW * 0.55);
+      rad.addColorStop(0, atmo.nightFactor > 0.5 ? 'rgba(92, 130, 198, 0.14)' : 'rgba(255, 248, 224, 0.24)');
+      rad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = rad;
+      ctx.fillRect(0, 0, viewW, viewH);
+    }
 
     if (atmo.nightFactor > 0.2) {
-      for (const st of this.stars) {
+      if (floating) for (const st of this.stars) {
         const tw = 0.45 + 0.55 * Math.sin(world.elapsed * 2 + st.phase);
         ctx.fillStyle = `rgba(255, 250, 232, ${(atmo.nightFactor * tw * 0.85).toFixed(3)})`;
         ctx.beginPath();
@@ -425,6 +466,7 @@ export class SceneRenderer {
       ctx.restore();
     }
 
+    if (!floating) return;
     const cloudAlpha = atmo.nightFactor > 0.6 ? 0.07 : 0.22;
     ctx.fillStyle = `rgba(255, 252, 245, ${cloudAlpha})`;
     for (let i = 0; i < 6; i++) {
@@ -450,6 +492,7 @@ export class SceneRenderer {
     const res = tile.resource;
     if (!res) return;
 
+    if (drawGrove(ctx, world, tile, sx, sy, s, pal.snowCovered, atmo)) return;
     if (res.type === 'tree') {
       const g = Math.max(0.36, res.growth);
       const swayRad =
@@ -676,11 +719,11 @@ export class SceneRenderer {
           drawBloom(b.gx, b.gy, elev + 0.8, 44, `rgba(255, 206, 108, ${(0.36 * strength).toFixed(3)})`);
         }
       } else if (b.kind === 'house' && atmo.nightFactor > 0.22) {
-        drawBloom(b.gx, b.gy, elev + 0.5, 34 + b.level * 8, `rgba(255, 204, 118, ${(0.24 * strength).toFixed(3)})`);
+        drawBloom(b.gx, b.gy, elev + 0.5, 20 + b.level * 4, `rgba(255, 204, 118, ${(0.22 * strength).toFixed(3)})`);
       } else if (b.kind === 'sky_wonder' && b.level >= 3) {
-        drawBloom(b.gx, b.gy, elev + 2.2, 85, `rgba(148, 232, 255, ${(0.36 * strength).toFixed(3)})`);
+        drawBloom(b.gx, b.gy, elev + 2.2, 56, `rgba(148, 232, 255, ${(0.36 * strength).toFixed(3)})`);
       } else if ((b.kind === 'clocktower' || b.kind === 'observatory' || b.kind === 'library') && atmo.nightFactor > 0.2) {
-        drawBloom(b.gx, b.gy, elev + 1.4, 60, `rgba(195, 224, 255, ${(0.24 * strength).toFixed(3)})`);
+        drawBloom(b.gx, b.gy, elev + 1.4, 60, `rgba(195, 224, 255, ${(0.22 * strength).toFixed(3)})`);
       }
     }
 
@@ -735,8 +778,8 @@ export class SceneRenderer {
     if ((!isDawn && !isDusk) || world.weather === 'rain' || world.weather === 'blizzard') return;
 
     const strength = isDawn
-      ? Math.sin(((h - 5.8) / 2.8) * Math.PI) * 0.12
-      : Math.sin(((h - 16.4) / 2.5) * Math.PI) * 0.14;
+      ? Math.sin(((h - 5.8) / 2.8) * Math.PI) * 0.065
+      : Math.sin(((h - 16.4) / 2.5) * Math.PI) * 0.078;
     if (strength <= 0.01) return;
 
     ctx.save();
@@ -746,17 +789,15 @@ export class SceneRenderer {
 
     for (let i = 0; i < 4; i++) {
       const rx = viewW * (0.18 + i * 0.22) + Math.sin(world.elapsed * 0.2 + i) * 28;
-      const grad = ctx.createLinearGradient(rx, 0, rx + tilt, viewH * 0.85);
-      grad.addColorStop(0, rayColor);
+      ctx.save();
+      ctx.transform(1, 0, tilt / viewH, 1, rx, 0);
+      const grad = ctx.createLinearGradient(-65, 0, 100, 0);
+      grad.addColorStop(0, 'rgba(255, 200, 140, 0)');
+      grad.addColorStop(.43, rayColor);
       grad.addColorStop(1, 'rgba(255, 200, 140, 0)');
       ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.moveTo(rx - 45, 0);
-      ctx.lineTo(rx + 65, 0);
-      ctx.lineTo(rx + 150 + tilt, viewH * 0.85);
-      ctx.lineTo(rx - 10 + tilt, viewH * 0.85);
-      ctx.closePath();
-      ctx.fill();
+      ctx.fillRect(-65, 0, 165, viewH);
+      ctx.restore();
     }
     ctx.restore();
   }
@@ -829,22 +870,13 @@ export class SceneRenderer {
       for (let i = 0; i < 5; i++) {
         const bx = ((i * 210 + world.elapsed * (16 + i * 3)) % (viewW + 120)) - 60;
         const by = viewH * (0.2 + (i % 3) * 0.14) + Math.sin(world.elapsed * 1.5 + i) * 14;
-        ctx.fillStyle = '#7c5334';
-        ctx.fillRect(bx - 3, by + 13, 6, 4);
-        ctx.fillStyle = cols[i % cols.length];
-        ctx.beginPath();
-        ctx.arc(bx, by, 12, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = 'rgba(255, 246, 224, 0.85)';
-        ctx.beginPath();
-        ctx.ellipse(bx, by, 5, 12, 0, 0, Math.PI * 2);
-        ctx.fill();
+        drawFestivalBalloon(ctx, bx, by, 1 + .18*(i % 3), cols[i]);
       }
     } else if (world.festival || (world.era >= 7 && nightFactor > 0.45)) {
       ctx.save();
       for (let i = 0; i < 12; i++) {
         const lx = ((i * 137 + world.elapsed * (12 + (i % 4) * 3)) % (viewW + 80)) - 40;
-        const ly = viewH - (((world.elapsed * (18 + (i % 3) * 6) + i * 95) % (viewH + 60)));
+        const ly = viewH - (((world.elapsed * (18 + (i % 3) * 6) + i * i * 47 + i * 59) % (viewH + 60)));
         const glow = ctx.createRadialGradient(lx, ly, 0, lx, ly, 14);
         glow.addColorStop(0, 'rgba(255, 224, 130, 0.85)');
         glow.addColorStop(1, 'rgba(255, 165, 65, 0)');
@@ -852,8 +884,12 @@ export class SceneRenderer {
         ctx.beginPath();
         ctx.arc(lx, ly, 14, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#ffe599';
-        ctx.fillRect(lx - 2.2, ly - 3, 4.4, 5.5);
+        ctx.fillStyle = '#f39c51';
+        ctx.beginPath();
+        ctx.roundRect(lx-2.8, ly-4, 5.6, 7, 1.65);
+        ctx.fill();
+        ctx.fillStyle = '#fff4b3';
+        ctx.fillRect(lx-1.6, ly-1, 3.2, 3.5);
       }
       ctx.restore();
     }
@@ -941,16 +977,26 @@ export class SceneRenderer {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
+    const occupied: { x: number; y: number; width: number; text: string }[] = [];
+    function reserve(x: number, y: number, width: number, text: string) {
+      if (occupied.length >= 3 || x < width/2 || x > viewW - width/2 || y < 12 || y > viewH - 12) return false;
+      if (occupied.some(b => b.text === text ||
+        (Math.abs(b.y - y) < 32 && Math.abs(b.x - x) < (b.width + width) / 2 + 18))) return false;
+      occupied.push({ x, y, width, text });
+      return true;
+    }
+
     for (const v of world.villagers) {
       if (!v.bubble) continue;
       const t = tileAt(world, v.gx, v.gy);
-      const pos = gridToScreen(v.gx, v.gy, t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
+      const pos = gridToScreen(v.gx, v.gy, t?.bridge ? bridgeElevation(world, t, v.gx, v.gy) : t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
       const bx = pos.x;
-      const by = pos.y - 26 * cam.zoom;
+      const by = pos.y - (world.weather === 'rain' || world.weather === 'storm' ? 37 : 30) * cam.zoom - 10;
       const alpha = Math.min(1, v.bubble.ttl * 1.4);
       const textW = ctx.measureText(v.bubble.text).width;
       const bw = textW + 14;
       const bh = 21;
+      if (!reserve(bx, by, bw, v.bubble.text)) continue;
 
       ctx.globalAlpha = alpha;
       ctx.fillStyle = 'rgba(22, 21, 19, 0.8)';
@@ -968,13 +1014,14 @@ export class SceneRenderer {
     for (const pet of world.pets) {
       if (!pet.bubble) continue;
       const t = tileAt(world, pet.gx, pet.gy);
-      const pos = gridToScreen(pet.gx, pet.gy, t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
+      const pos = gridToScreen(pet.gx, pet.gy, t?.bridge ? bridgeElevation(world, t, pet.gx, pet.gy) : t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
       const bx = pos.x;
-      const by = pos.y - 16 * cam.zoom;
+      const by = pos.y - 14 * cam.zoom - 9;
       const alpha = Math.min(1, pet.bubble.ttl * 1.4);
       const textW = ctx.measureText(pet.bubble.text).width;
       const bw = textW + 12;
       const bh = 18;
+      if (!reserve(bx, by, bw, pet.bubble.text)) continue;
       ctx.globalAlpha = alpha;
       ctx.fillStyle = 'rgba(28, 24, 20, 0.78)';
       ctx.beginPath();
@@ -1181,31 +1228,35 @@ export class SceneRenderer {
       ctx.lineWidth = 1.0 * s;
       ctx.stroke();
 
-      // Sculpted floral arch frame
-      ctx.strokeStyle = '#5a8e54';
-      ctx.lineWidth = 3.2 * s;
-      ctx.beginPath();
-      ctx.arc(sx, sy - 11 * s, 14 * s, Math.PI, 0);
-      ctx.stroke();
-      ctx.strokeStyle = '#6c4d35';
-      ctx.lineWidth = 2.0 * s;
-      ctx.beginPath();
-      ctx.moveTo(sx - 14 * s, sy + 2 * s);
-      ctx.lineTo(sx - 14 * s, sy - 11 * s);
-      ctx.moveTo(sx + 14 * s, sy + 2 * s);
-      ctx.lineTo(sx + 14 * s, sy - 11 * s);
-      ctx.stroke();
-
-      // Rose & sakura blossoms clustered along the arch
-      const archCols = ['#ff85a8', '#fff4f7', '#ffb5c8', '#ffe085'];
-      for (let i = 0; i <= 8; i++) {
-        const a = Math.PI + (i / 8) * Math.PI;
-        const bx = sx + Math.cos(a) * 14 * s;
-        const by = sy - 11 * s + Math.sin(a) * 14 * s;
-        ctx.fillStyle = archCols[i % archCols.length];
+      const arch = getSprite('props', 15);
+      if (arch) paint(ctx, arch, sx, sy + 4*s, 44*s);
+      else {
+        // Sculpted floral arch frame
+        ctx.strokeStyle = '#5a8e54';
+        ctx.lineWidth = 3.2 * s;
         ctx.beginPath();
-        ctx.arc(bx, by, 2.5 * s, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.arc(sx, sy - 11 * s, 14 * s, Math.PI, 0);
+        ctx.stroke();
+        ctx.strokeStyle = '#6c4d35';
+        ctx.lineWidth = 2.0 * s;
+        ctx.beginPath();
+        ctx.moveTo(sx - 14 * s, sy + 2 * s);
+        ctx.lineTo(sx - 14 * s, sy - 11 * s);
+        ctx.moveTo(sx + 14 * s, sy + 2 * s);
+        ctx.lineTo(sx + 14 * s, sy - 11 * s);
+        ctx.stroke();
+
+        // Rose & sakura blossoms clustered along the arch
+        const archCols = ['#ff85a8', '#fff4f7', '#ffb5c8', '#ffe085'];
+        for (let i = 0; i <= 8; i++) {
+          const a = Math.PI + (i / 8) * Math.PI;
+          const bx = sx + Math.cos(a) * 14 * s;
+          const by = sy - 11 * s + Math.sin(a) * 14 * s;
+          ctx.fillStyle = archCols[i % archCols.length];
+          ctx.beginPath();
+          ctx.arc(bx, by, 2.5 * s, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       // Floating twin festive balloons
       const bob = Math.sin(world.elapsed * 2.4) * 2 * s;

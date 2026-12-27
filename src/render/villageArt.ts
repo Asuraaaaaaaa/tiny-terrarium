@@ -1,0 +1,267 @@
+import type { Building, BuildingKind, WorldState } from '../world/types';
+import { getSprite, groundShadow, paint, variation, type Sheet } from './illustrations';
+import type { SampledAtmosphere } from './palette';
+
+type Brush = CanvasRenderingContext2D;
+type Design = readonly [Sheet, number, number]; // sheet, frame, projected width at zoom 1
+type District = 'valley' | 'canal' | 'alpine' | 'foundry' | 'astral';
+
+const civic: Record<Exclude<BuildingKind, 'house'>, Design> = {
+  campfire: ['props', 8, 25], fence: ['props', 6, 42], farm: ['props', 0, 56], lantern: ['props', 9, 15],
+  storehouse: ['civic', 0, 51], lumber_camp: ['civic', 1, 51], quarry: ['civic', 2, 53],
+  clinic: ['civic', 3, 46], watchtower: ['civic', 4, 40], windmill: ['civic', 5, 47],
+  market: ['civic', 6, 42], dock: ['civic', 7, 51], clocktower: ['civic', 8, 43],
+  library: ['civic', 9, 64], steam_works: ['civic', 10, 62], balloon_port: ['civic', 11, 55],
+  observatory: ['civic', 12, 58], sky_wonder: ['civic', 13, 70], fountain: ['civic', 14, 42],
+  memorial: ['civic', 15, 28],
+};
+
+const landmarks: Record<District, Partial<Record<BuildingKind, Design>>> = {
+  valley: {},
+  canal: { watchtower: ['scenic', 0, 46], market: ['scenic', 1, 41], library: ['scenic', 2, 65], clinic: ['scenic', 3, 51] },
+  alpine: { lumber_camp: ['scenic', 4, 50], market: ['scenic', 5, 42], clocktower: ['scenic', 6, 36], library: ['scenic', 7, 65] },
+  foundry: { market: ['scenic', 8, 40], observatory: ['scenic', 9, 54], storehouse: ['scenic', 10, 53], library: ['scenic', 11, 66] },
+  astral: { market: ['scenic', 12, 44], clocktower: ['scenic', 13, 32], library: ['scenic', 14, 62], clinic: ['scenic', 15, 49] },
+};
+const homeTypes = [[0, 1], [2, 3, 15], [4, 5], [6, 7], [8, 9, 14], [10, 11]];
+// Higher levels gain a yard and varied wings. Even fully upgraded neighbourhoods
+// retain cottages, workshops and courtyard houses in the local roof palette.
+const stages = [[0], [1], [1, 2], [2, 3], [2, 3], [1, 2, 3, 3]];
+const districtRows = { canal: 0, alpine: 4, foundry: 8, astral: 12 };
+
+function district(w: WorldState, b: Building): District {
+  if (w.archStyle === 'oriental') return 'canal';
+  if (w.archStyle === 'nordic') return 'alpine';
+  if (w.tribeId === 'tribe_xingqiong') return 'astral';
+  if (w.tribeId === 'tribe_chitong') return 'foundry';
+  if (w.archStyle === 'mixed') {
+    const z = w.tiles[b.gy * w.gridW + b.gx]?.zone;
+    if (z === 'sky_isle') return 'astral';
+    if (z === 'north_highland') return 'alpine';
+    if (z === 'south_harbor') return 'canal';
+  }
+  return 'valley';
+}
+
+export function houseFacesLeft(w: WorldState, b: Building) {
+  return b.kind === 'house' && (variation(w.seed, b.gx, b.gy) & 4) !== 0;
+}
+
+export function buildingDesign(w: WorldState, b: Building): Design {
+  const region = district(w, b);
+  if (b.kind === 'house') {
+    const choice = variation(w.seed ^ b.variant, b.gx, b.gy);
+    const width = [35, 40, 44, 47, 52, 54][b.level - 1] + choice % 4;
+    if (region !== 'valley') {
+      const choices = stages[b.level - 1];
+      const index = choices[choice % choices.length];
+      return ['regions', districtRows[region] + index, width * 1.15];
+    }
+    const row = homeTypes[b.level - 1];
+    return ['homes', row[choice % row.length], width];
+  }
+  if (b.kind === 'windmill' && b.millDrive === 'water') return ['homes', 12 + b.variant % 2, 64];
+  if (b.kind === 'sky_wonder') return ['civic', 13, 57 + b.level * 5];
+  if (b.kind === 'farm') {
+    const i = (b.gx + 2*b.gy + w.seed) % 4;
+    const crop = w.season === 'winter' ? 1 : w.season === 'autumn' ? 3 : 2;
+    return ['props', i === 1 ? crop : i === 2 ? 1 : i === 3 ? 2 : 0, 49 + i * 2];
+  }
+  if (b.kind === 'fence' && b.variant % 2) return ['props', 7, 39];
+  return landmarks[region][b.kind] ?? civic[b.kind];
+}
+
+function ellipse(ctx: Brush, x: number, y: number, rx: number, ry: number, color: string) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function paddles(ctx: Brush, left: number, top: number, w: number, h: number, time: number, index: number) {
+  ctx.save();
+  ctx.translate(left + w * (index === 12 ? .215 : .175), top + h * .79);
+  ctx.scale(w * .172, h * .204);
+  ctx.rotate(time * .58);
+  ellipse(ctx, 0, 0, 1, 1, '#42291be8');
+  for (let i = 0; i < 10; i++) {
+    ctx.fillStyle = '#996235';
+    ctx.fillRect(-.058, -.93, .116, .92);
+    ctx.fillStyle = '#deb372';
+    ctx.fillRect(-.058, -.93, .026, .88);
+    ctx.fillRect(-.145, -1.03, .29, .065);
+    ctx.rotate(Math.PI / 5);
+  }
+  ctx.lineWidth = .12;
+  ctx.strokeStyle = '#ba8a50';
+  ctx.beginPath(); ctx.arc(0, 0, .91, 0, Math.PI * 2); ctx.stroke();
+  ellipse(ctx, 0, 0, .19, .19, '#764727');
+  ellipse(ctx, -.03, -.04, .115, .115, '#ddb576');
+  ctx.restore();
+  for (let i = 0; i < 6; i++) {
+    const t = (time * 1.8 + i * .43) % 1;
+    ellipse(ctx, left + w * (.27 + t * .2), top + h * .98 - Math.sin(t * Math.PI) * (3 + i), 1.1, .65, '#f2fff9af');
+  }
+}
+
+function windmill(ctx: Brush, width: number, y: number, elapsed: number) {
+  ctx.save();
+  ctx.translate(-width * .06, y);
+  const brick = ctx.createLinearGradient(-11, 0, 11, 0);
+  brick.addColorStop(0, '#e9ad75'); brick.addColorStop(.5, '#c1734b'); brick.addColorStop(1, '#653b34');
+  ctx.fillStyle = brick;
+  ctx.beginPath(); ctx.moveTo(-8, -1); ctx.lineTo(8, -1);
+  ctx.lineTo(12, 16); ctx.lineTo(-12, 16); ctx.fill();
+  ctx.fillStyle = '#4e3024'; ctx.fillRect(-1.8, 6, 3.6, 5.6);
+  ctx.fillStyle = '#fff0bb'; ctx.fillRect(-1.4, 6.4, 2.8, 4.5);
+  ctx.fillStyle = '#6f4932'; ctx.fillRect(-15, 14, 30, 2);
+  ctx.fillStyle = '#dfb678'; ctx.fillRect(-15, 14, 30, .7);
+  ctx.fillStyle = '#50362a'; ctx.beginPath(); ctx.moveTo(-12, 0);
+  ctx.quadraticCurveTo(0,-19,12,0); ctx.fill();
+  ctx.fillStyle = '#946045'; ctx.beginPath(); ctx.moveTo(-11, -.5);
+  ctx.quadraticCurveTo(-5,-10,1,-9); ctx.lineTo(0,-.5); ctx.fill();
+  ctx.rotate(elapsed * .41);
+  for (let i = 0; i < 4; i++) {
+    ctx.rotate(Math.PI / 2);
+    ctx.fillStyle = '#553424';
+    ctx.fillRect(-1, -34, 2, 35);
+    ctx.fillStyle = '#fff2ce';
+    ctx.fillRect(1, -33, 6.3, 23);
+    ctx.fillStyle = '#976538';
+    for (let j = 0; j < 7; j++) ctx.fillRect(0, -33 + j * 3.8, 7.5, .7);
+    ctx.fillRect(7, -33, .65, 23);
+  }
+  ellipse(ctx, 0, 0, 2.7, 2.7, '#d8a363');
+  ctx.restore();
+}
+
+function clock(ctx: Brush, x: number, y: number, r: number, hour: number) {
+  ellipse(ctx, x, y, r + 1, r + 1, '#66472e');
+  ellipse(ctx, x, y, r, r, '#fff3cf');
+  ctx.strokeStyle = '#42302a'; ctx.lineWidth = .95;
+  ctx.beginPath();
+  for (const [period, length] of [[12, .58], [1, .85]]) {
+    const a = hour * Math.PI * 2 / period;
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.sin(a) * r * length, y - Math.cos(a) * r * length);
+  }
+  ctx.stroke();
+}
+
+// Window anchors in frame space. Houses light up in different order every dusk.
+const windows = [
+  [.29, .7], [.39, .74], [.59, .7], [.28, .67], [.27, .51], [.33, .56],
+  [.42, .54], [.25, .53], [.24, .53], [.32, .31], [.53, .43], [.2, .51],
+  [.41, .43], [.37, .43], [.33, .63], [.35, .46],
+];
+
+export function drawVillageBuilding(ctx: Brush, w: WorldState, b: Building, x: number, y: number,
+  scale: number, light: SampledAtmosphere, selected: boolean): boolean {
+  const [sheet, index, width] = buildingDesign(w, b);
+  const sprite = getSprite(sheet, index);
+  if (!sprite) return false;
+  const seed = variation(w.seed, b.gx, b.gy);
+  const height = width * sprite.h / sprite.w;
+  const bottom = Math.min(9, width * .15);
+  const top = bottom - height;
+  const time = w.elapsed + (seed % 71) * .1;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  const shadow = Math.min(26, width * .45);
+  groundShadow(ctx, light.shadowDx * 8, 2 + light.shadowDy * 4, shadow * 1.6, shadow * .81);
+  if (selected) {
+    ctx.strokeStyle = '#ffe7a1'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(0, 2, shadow + 5, shadow * .51, 0, 0, Math.PI * 2); ctx.stroke();
+  }
+  if (b.progress < 1) {
+    // Reveal courses from the foundation upwards, with a braced timber scaffold.
+    const built = Math.max(.12, b.progress);
+    const deck = bottom - height * built;
+    ctx.drawImage(sprite.image, sprite.x, sprite.y + sprite.h * (1 - built), sprite.w, sprite.h * built,
+      -width/2, deck, width, height * built);
+    const span = width * .43;
+    for (const [ink, thickness] of [['#563423', 1.9], ['#d2a56b', .85]] as const) {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = thickness;
+      ctx.beginPath();
+      for (const u of [-span, 0, span]) {
+        ctx.moveTo(u, deck - 5); ctx.lineTo(u, bottom);
+        if (u < span) { ctx.moveTo(u, bottom); ctx.lineTo(u+span, deck); }
+      }
+      ctx.moveTo(-span-2, deck); ctx.lineTo(span+2, deck);
+      ctx.moveTo(-span-2, bottom-3); ctx.lineTo(span+2, bottom-3);
+      ctx.stroke();
+    }
+    const logs = getSprite('props',11);
+    if (logs) paint(ctx, logs, span, bottom + 2, 16);
+    ctx.fillStyle = '#423022c2'; ctx.fillRect(-12, deck-11, 24, 2.6);
+    ctx.fillStyle = '#d5ed81'; ctx.fillRect(-12, deck-11, 24*b.progress, 2.6);
+    ctx.restore();
+    return true;
+  }
+  if (houseFacesLeft(w, b)) ctx.scale(-1, 1);
+  if (b.kind === 'house' && sheet === 'regions' && b.level >= 4) {
+    const wing = getSprite('regions', index - index % 4 + (seed >> 8 & 1));
+    if (wing) paint(ctx, wing, -width * .33, bottom - 3, width * (.44 + (seed % 4) * .045));
+  }
+  if (b.kind === 'windmill' && !b.millDrive) {
+    // Only draw the masonry. A separate set of four sails pivots at the hub.
+    const crop = Math.round(sprite.h * .69);
+    ctx.drawImage(sprite.image, sprite.x, sprite.y + crop, sprite.w, sprite.h - crop,
+      -width / 2, bottom - height * .31, width, height * .31);
+    windmill(ctx, width, bottom - height * .31 - 15, time);
+  } else if (b.kind === 'sky_wonder' && b.level < 3) {
+    const ratio = b.level === 1 ? .18 : .62;
+    ctx.drawImage(sprite.image, sprite.x, sprite.y + sprite.h * (1 - ratio), sprite.w, sprite.h * ratio,
+      -width / 2, bottom - height * ratio, width, height * ratio);
+    ellipse(ctx, 0, bottom - height * ratio, width * .46, width * .12, '#ebc578');
+    ellipse(ctx, 0, bottom - height * ratio - 1, width * .4, width * .1, '#fff1ce');
+  } else {
+    paint(ctx, sprite, 0, bottom, width);
+  }
+  if (b.kind === 'windmill' && b.millDrive === 'water') paddles(ctx, -width/2, top, width, height, time, index);
+  if (b.kind === 'house' || b.kind === 'storehouse' || b.kind === 'lumber_camp') {
+    const prop = b.kind === 'storehouse' ? 4 : b.kind === 'lumber_camp' ? 11 : [5, 6, 7, 10, 2, 14, 11, 3][seed % 8];
+    const detail = getSprite('props', prop);
+    if (detail) paint(ctx, detail, width * .38, bottom + 2, prop === 5 ? 19 : 14);
+  }
+  if (b.kind === 'clocktower' && sheet === 'civic') clock(ctx, -width*.045, top+height*.393, width*.092, w.timeOfDay);
+  if (b.kind === 'fountain') {
+    for (let i = 0; i < 8; i++) {
+      const t = (time * 1.2 + i * .29) % 1;
+      ellipse(ctx, (i % 2 ? -1 : 1) * t * 9, top + 5 + t * t * 18 - 10 * Math.sin(t * Math.PI), .65, 1, '#cdf6ffcf');
+    }
+  }
+  if (b.kind === 'campfire' || b.burning > 0) {
+    for (let i = 0; i < 4; i++) {
+      const t = (time * 1.4 + i * .27) % 1;
+      ellipse(ctx, 3 * Math.sin(t * 4 + i), -8 - t * 14, 1.65 - t, (1 - t) * 7, i % 2 ? '#ffb62bcc' : '#fff191ad');
+    }
+  }
+  if (b.kind === 'sky_wonder' && b.level >= 3) {
+    ctx.save();
+    ctx.translate(0, top - 4 + 2 * Math.sin(time));
+    ctx.rotate(time * .7);
+    ctx.strokeStyle = '#f7db87'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.ellipse(0, 0, 12, 4, 0, 0, Math.PI*2); ctx.stroke();
+    ellipse(ctx, 0, 0, 3, 3, b.level === 4 ? '#d4ffff' : '#ffe492');
+    ctx.restore();
+  }
+  if (b.kind === 'house' && sheet === 'regions' && index < 4 && b.level >= 3) {
+    const px = width * .31, py = top + height * .49;
+    ctx.fillStyle = '#785533'; ctx.fillRect(px, py - 3, .65, 8);
+    ellipse(ctx, px, py+2, 1.85, 2.65, '#c43c24');
+    ellipse(ctx, px-.49, py+2, .78, 2.3, light.nightFactor > .25 ? '#ffbc54' : '#ed6740');
+  }
+  if (light.nightFactor > .18 + (seed % 7) * .052 && b.kind === 'house') {
+    const [wx, wy] = sheet === 'homes' ? windows[index] : [.36, .64];
+    const px = width * (wx - .5), py = top + height * wy;
+    const glow = ctx.createRadialGradient(px, py, 0, px, py, 9);
+    glow.addColorStop(0, '#ffb538c7'); glow.addColorStop(1, '#ff9e2600');
+    ctx.fillStyle = glow; ctx.fillRect(px - 9, py - 9, 18, 18);
+    ctx.fillStyle = '#ffe9a0'; ctx.fillRect(px - 1.5, py - 1.8, 1.3, 3.6); ctx.fillRect(px + .25, py - 1.8, 1.3, 3.6);
+  }
+  ctx.restore();
+  return true;
+}

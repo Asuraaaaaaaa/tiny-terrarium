@@ -1,0 +1,41 @@
+# macOS 壁纸渲染对照
+
+在同一台有 Retina 屏的 Mac 上，从仓库根目录运行。需安装 Xcode Command Line Tools、pnpm 和项目依赖。以下命令保留当前分支，另用临时目录构建旧版。两版依赖相同才可共用 `node_modules`。
+
+```bash
+lab=$(mktemp -d /tmp/tiny-terrarium-perf.XXXXXX)
+echo "$lab"
+mkdir "$lab/main"
+git archive 269c665 | tar -x -C "$lab/main"
+ln -s "$PWD/node_modules" "$lab/main/node_modules"
+(cd "$lab/main" && pnpm build)
+pnpm build
+bash scripts/perf/run.sh "$lab/main/dist" "$lab/before" 20
+bash scripts/perf/run.sh dist "$lab/after" 20
+```
+
+第二个参数须为尚不存在的输出目录。启动后先预热 5 秒，再计时 1–99 秒，默认 20 秒。每轮输出 `report.json` 与测完后从 WKWebView 本身截取的 `scene.png`。建议在相同电源模式、屏幕刷新率和后台负载下交替串行跑三轮，核对两版的 `scene.seed`、`scene.viewport`、`scene.dpr` 和截图，再比较中位数。画布像素数见 `scene.pixels`。
+
+- 测试壳使用独立临时 bundle、非持久化 WebKit 存储和空的原生消息处理器。仅加载给定构建，固定随机序列，从本地中午新建世界。无菜单、快捷键和存档文件操作。窗口不可激活、鼠标穿透，位于桌面背后，仅向测试页报告可见以维持调度。
+- `cpuPercent` 是测试壳和归属它的 WebKit 进程累计 CPU 时间除以墙钟时间，100% 表示一个核心。GPU 进程一栏也是 CPU 用量。脚本依赖 macOS 非公开的进程归属查询，查询不可用或进程组不完整时会退出。数据不包含 WindowServer、实际 GPU 负载或整机瓦数。
+- `meanFootprintMiB` 和 `peakFootprintMiB` 取各进程物理内存占用之和的均值与最大采样值，约每秒一次。
+- `fps` 与 `p95FrameIntervalMs` 按主画布的渲染次数和相邻渲染间隔计算。当前 `SceneRenderer.render` 每帧获取一次主画布 2D 上下文。如改为缓存上下文或多画布，需要同步调整计数。该指标不能衡量显示器最终呈现的帧数。
+
+## 同一城镇与电源状态
+
+指定 `TT_FIXTURE` 可加载一份 v4 存档快照。先复制一次，两版共用这一份。测试壳把副本放在临时应用的 Web 根目录之外，在注入时关闭真实天气同步、更新各部落的保存时间以跳过离线推进。使用可信的本地构建和存档，避免把城镇数据放进仓库。测试结束后删除自建的快照副本。
+
+```bash
+export TT_FIXTURE="$lab/town.json"
+cp "$HOME/Library/Application Support/TinyTerrarium/world_save.json" "$TT_FIXTURE"
+for i in 1 2 3; do
+  bash scripts/perf/run.sh "$lab/main/dist" "$lab/old-$i" 30
+  bash scripts/perf/run.sh dist "$lab/new-$i" 30
+done
+TT_PROFILE=battery bash scripts/perf/run.sh dist "$lab/battery" 12
+TT_PROFILE=saver bash scripts/perf/run.sh dist "$lab/saver" 12
+TT_PROFILE=covered bash scripts/perf/run.sh dist "$lab/covered" 10
+unset TT_FIXTURE
+```
+
+默认 `desktop`。其余三个档位只适用于新版，通过与原生壳相同的接口模拟状态。报告中 `scene.profile` 表示注入的状态，`lowPowerMode` 是主机实际设置。遮挡测试先完成一次可见预热，要求测量期间零绘制，恢复后 500 毫秒内至少两帧。截图在恢复后采集。测试不会切换整机电源设置，不能代替实际拔电、息屏和多屏遮挡验证。

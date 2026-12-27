@@ -191,6 +191,7 @@ export interface Building {
   builtBy: string[];
   burning: number; // >0 = on fire, villagers rush to extinguish
   smokePhase: number;
+  millDrive?: 'water'; // riverside variant of the existing windmill production building
   note?: string; // e.g. epitaph on memorial or master signature
   curedCount?: number;
 }

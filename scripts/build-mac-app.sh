@@ -55,6 +55,7 @@ swiftc -O \
   -framework AppKit \
   -framework WebKit \
   -framework Carbon \
+  -framework IOKit \
   -framework ServiceManagement \
   "$ROOT_DIR/macos/TinyTerrariumApp.swift" \
   -o "$MACOS_DIR/$APP_NAME"

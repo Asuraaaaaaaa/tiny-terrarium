@@ -1,6 +1,7 @@
 import AppKit
 import Carbon
 import Foundation
+import IOKit.ps
 import ServiceManagement
 import WebKit
 
@@ -79,6 +80,7 @@ final class TerrariumSchemeHandler: NSObject, WKURLSchemeHandler {
         case "css": return "text/css"
         case "svg": return "image/svg+xml"
         case "png": return "image/png"
+        case "webp": return "image/webp"
         case "jpg", "jpeg": return "image/jpeg"
         case "json": return "application/json"
         case "woff2": return "font/woff2"
@@ -114,13 +116,16 @@ private func globalHotKeyHandler(
 // MARK: - AppDelegate (Desktop Wallpaper Layer + MenuBar + Global Hotkey + Launch at Login + Power Save)
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler {
+final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
     private var statusItem: NSStatusItem!
     private var window: TerrariumWindow!
     private var webView: WKWebView!
     private var secondaryWindow: TerrariumWindow?
     private var secondaryWebView: WKWebView?
     private var dualDisplayEnabled = false
+    private var screensAsleep = false
+    private var powerSource: CFRunLoopSource?
+    private var lastRuntime: [ObjectIdentifier: String] = [:]
     private var hotKeyRef: EventHotKeyRef?
 
     private var isInteractive = false
@@ -157,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let powerSource { CFRunLoopSourceInvalidate(powerSource) }
         if let hk = hotKeyRef {
             UnregisterEventHotKey(hk)
         }
@@ -219,19 +225,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             name: NSNotification.Name.NSProcessInfoPowerStateDidChange,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handlePowerStateChanged),
+            name: NSWindow.didChangeOcclusionStateNotification, object: nil
+        )
+        if let source = IOPSNotificationCreateRunLoopSource({ _ in
+            DispatchQueue.main.async { sharedAppDelegate?.handlePowerStateChanged() }
+        }, nil)?.takeRetainedValue() {
+            powerSource = source
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        }
     }
 
     @objc private func handleScreensDidSleep() {
-        evalJS("window.__TERRARIUM__?.setPowerSave(true)")
+        screensAsleep = true
+        handlePowerStateChanged()
     }
 
     @objc private func handleScreensDidWake() {
-        evalJS("window.__TERRARIUM__?.setPowerSave(\(ProcessInfo.processInfo.isLowPowerModeEnabled ? "true" : "false"))")
+        screensAsleep = false
+        handlePowerStateChanged()
+    }
+
+    func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
+        lastRuntime.removeValue(forKey: ObjectIdentifier(view))
+        handlePowerStateChanged()
     }
 
     @objc private func handlePowerStateChanged() {
         let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-        evalJS("window.__TERRARIUM__?.setPowerSave(\(lowPower ? "true" : "false"))")
+        var battery = false
+        if let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+           let type = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() {
+            battery = (type as String) == kIOPSBatteryPowerValue
+        }
+        // The two desktops can be covered independently. App activation does
+        // not tell us whether a strip of wallpaper is still visible.
+        for view in [webView, secondaryWebView].compactMap({ $0 }) {
+            guard let host = view.window else { continue }
+            let hidden = screensAsleep || !host.occlusionState.contains(.visible)
+            let state = "[\(hidden),\(lowPower),\(battery)]"
+            let key = ObjectIdentifier(view)
+            if lastRuntime[key] == state { continue }
+            lastRuntime[key] = state
+            view.evaluateJavaScript("""
+                window.__TERRARIUM_RUNTIME__ = \(state);
+                window.__TERRARIUM__?.setRuntimeState(...window.__TERRARIUM_RUNTIME__);
+                """, completionHandler: nil)
+        }
     }
 
     private func targetScreen() -> NSScreen {
@@ -283,6 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
 
         let wv = WKWebView(frame: window.contentView!.bounds, configuration: config)
+        wv.navigationDelegate = self
         wv.autoresizingMask = [.width, .height]
         wv.setValue(false, forKey: "drawsBackground")
 
@@ -472,6 +514,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     private func teardownSecondaryWindow() {
+        if let view = secondaryWebView { lastRuntime.removeValue(forKey: ObjectIdentifier(view)) }
         secondaryWindow?.orderOut(nil)
         secondaryWindow = nil
         secondaryWebView = nil
@@ -502,7 +545,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         let webRoot = Bundle.main.resourceURL!.appendingPathComponent("web")
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(TerrariumSchemeHandler(webRootURL: webRoot), forURLScheme: "terrarium")
-        config.websiteDataStore = .default()
+        config.websiteDataStore = .nonPersistent()
 
         if let savedJson = WorldDiskStore.loadRawJSON(),
            let encodedData = try? JSONSerialization.data(withJSONObject: [savedJson], options: []),
@@ -513,6 +556,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
 
         let wv = WKWebView(frame: win.contentView!.bounds, configuration: config)
+        wv.navigationDelegate = self
         wv.autoresizingMask = [.width, .height]
         wv.setValue(false, forKey: "drawsBackground")
         win.contentView?.addSubview(wv)
@@ -551,7 +595,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
-            evalJS("window.__TERRARIUM__?.setPowerSave(false); window.__TERRARIUM__?.setMode('interactive')")
+            evalJS("window.__TERRARIUM__?.setMode('interactive')")
         } else {
             modeMenuItem.title = "✨ 进入互动模式 (⌥⇧T)"
             evalJS("window.__TERRARIUM__?.setMode('wallpaper')")
@@ -565,7 +609,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     private func evalJS(_ script: String) {
         webView.evaluateJavaScript(script, completionHandler: nil)
-        if script.contains("setPowerSave") || script.contains("setBiome") || script.contains("setArchStyle") {
+        if script.contains("setBiome") || script.contains("setArchStyle") {
             secondaryWebView?.evaluateJavaScript(script, completionHandler: nil)
         }
     }

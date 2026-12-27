@@ -865,6 +865,18 @@ function updateWildlife(world: WorldState, dt: number): void {
       w.gx = Math.max(4, Math.min(world.gridW - 4, w.gx + Math.sin(w.phase * 0.9) * 0.4 * dt));
       w.gy = Math.max(4, Math.min(world.gridH - 4, w.gy + Math.cos(w.phase * 0.7) * 0.4 * dt));
     } else if (w.kind === 'sheep') {
+      // Construction or planting can occupy the pasture while a sheep rests.
+      const standing = tileAt(world, w.gx, w.gy);
+      if (standing?.buildingId || standing?.resource || standing?.terrain !== 'grass') {
+        let nearest = Infinity;
+        let field = null;
+        for (const t of world.tiles) {
+          if (!t.unlocked || t.terrain !== 'grass' || t.buildingId || t.resource) continue;
+          const d = (t.gx - w.gx)**2 + (t.gy - w.gy)**2;
+          if (d < nearest) { nearest = d; field = t; }
+        }
+        if (field) { w.gx = field.gx; w.gy = field.gy; }
+      }
       if (Math.random() < dt * 0.35) {
         w.vx = (Math.random() - 0.5) * 0.5;
         w.vy = (Math.random() - 0.5) * 0.5;
@@ -882,7 +894,7 @@ function updateWildlife(world: WorldState, dt: number): void {
     } else if (w.kind === 'boat') {
       const nextY = w.gy + w.vy * dt;
       const waterAtNext = world.tiles.find(
-        (t) => t.unlocked && t.terrain === 'water' && Math.round(t.gy) === Math.round(nextY),
+        (t) => t.unlocked && t.terrain === 'water' && Math.abs(t.gx - w.gx) < 1.5 && t.gy === Math.round(nextY),
       );
       if (waterAtNext && nextY > 11 && nextY < 29) {
         w.gy = nextY;
@@ -972,7 +984,7 @@ function updateEnvironment(world: WorldState, dt: number, viewW: number, viewH: 
   // Weather & seasonal particles
   if (world.weather === 'rain' || world.weather === 'blizzard') {
     const rate = isColdSnow ? (world.weather === 'blizzard' ? 32 : 16) : 44;
-    if (Math.random() < dt * rate) {
+    for (let drops = Math.floor(dt * rate + Math.random()); drops > 0; drops--) {
       spawnParticle(world, {
         kind: isColdSnow ? 'snow' : 'rain',
         x: Math.random() * (viewW + 140) - 40,
@@ -1160,12 +1172,12 @@ function updateEnvironment(world: WorldState, dt: number, viewW: number, viewH: 
   }
 }
 
-export function applyWorldTool(world: WorldState, tool: ToolType, gx: number, gy: number): void {
+export function applyWorldTool(world: WorldState, tool: ToolType, gx: number, gy: number, subjectId?: string): void {
   const tile = tileAt(world, gx, gy);
   if (!tile || !tile.unlocked) return;
 
   if (tool === 'inspect') {
-    const hitPet = world.pets.find((p) => Math.hypot(p.gx - gx, p.gy - gy) < 1.15);
+    const hitPet = world.pets.find((p) => subjectId ? p.id === subjectId : Math.hypot(p.gx - gx, p.gy - gy) < 1.15);
     if (hitPet) {
       world.selectedPetId = hitPet.id;
       world.selectedVillagerId = null;
@@ -1173,7 +1185,7 @@ export function applyWorldTool(world: WorldState, tool: ToolType, gx: number, gy
       petAnimalByUser(world, hitPet);
       return;
     }
-    const hitVillager = world.villagers.find((v) => Math.hypot(v.gx - gx, v.gy - gy) < 1.2);
+    const hitVillager = world.villagers.find((v) => subjectId ? v.id === subjectId : Math.hypot(v.gx - gx, v.gy - gy) < 1.2);
     if (hitVillager) {
       world.selectedVillagerId = hitVillager.id;
       world.selectedBuildingId = null;
@@ -1495,7 +1507,11 @@ export function stepWorld(
     }
   }
 
-  // Pomodoro real-time countdown (uses real wall-clock rawDt regardless of simulation speed!)
+  advancePomodoro(world, rawDt);
+}
+
+// A sleeping desktop can finish one active countdown without replaying thousands of ticks.
+export function advancePomodoro(world: WorldState, rawDt: number): void {
   if (world.pomodoro.active) {
     world.pomodoro.remainingSec = Math.max(0, world.pomodoro.remainingSec - rawDt);
     if (world.pomodoro.remainingSec <= 0) {

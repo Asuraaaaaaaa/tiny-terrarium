@@ -1,3 +1,4 @@
+import { drawVillageBuilding } from './villageArt';
 import { tileAt } from '../world/mapGen';
 import type { ArchStyle, Building, WorldState } from '../world/types';
 import type { SampledAtmosphere } from './palette';
@@ -179,6 +180,7 @@ export function drawBuilding(
   snowCap: boolean,
   isSelected: boolean,
 ): void {
+  if (drawVillageBuilding(ctx, world, b, sx, sy, scale, atmo, isSelected)) return;
   const s = scale;
   const lit = atmo.nightFactor > 0.25 || world.weather === 'rain' || world.weather === 'blizzard';
 

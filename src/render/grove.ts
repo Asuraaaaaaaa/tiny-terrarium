@@ -1,0 +1,56 @@
+import type { Tile, WorldState } from '../world/types';
+import { getSprite, groundShadow, paint, variation } from './illustrations';
+import type { SampledAtmosphere } from './palette';
+
+const spring = [0, 2, 0, 1, 4, 5, 2, 0];
+const heights = [57, 67, 43, 51, 48, 51, 61, 53, 55, 64, 59, 53];
+
+export function drawGrove(ctx: CanvasRenderingContext2D, w: WorldState, tile: Tile, x: number, y: number,
+  s: number, snow: boolean, light: SampledAtmosphere, canopyOnly = false) {
+  const r = tile.resource!;
+  const seed = variation(w.seed, tile.gx, tile.gy);
+  const tree = r.type === 'tree';
+  const stone = r.type === 'rock';
+  const conifer = tile.terrain === 'forest_floor' || r.variant === 2;
+  const park = tile.protectedPark;
+  let index: number;
+  if (tree) {
+    if (snow) index = 10 + seed % 2;
+    else if (w.season === 'autumn' && !conifer) index = (seed % 5 === 0 ? 0 : 6 + seed % 2);
+    else if (park || w.biome === 'sakura' && seed % 3) index = seed % 3 ? 5 : 4;
+    else if (conifer && seed % 4) index = 8 + seed % 2;
+    else if (tile.zone === 'south_harbor' || seed % 9 === 0) index = 3;
+    else index = spring[(seed >> 4) & (w.season === 'summer' ? 3 : 7)];
+  } else if (stone) index = r.variant === 0 || w.tribeId === 'tribe_chitong' ? 15 : 14;
+  else index = r.type === 'herb' ? 13 : 12;
+  const flowers = !tree && !stone && r.type === 'herb' && seed % 2;
+  const sprite = flowers ? getSprite('props', w.season === 'autumn' ? 12 : 14) : getSprite('nature', index);
+  if (!sprite) return false;
+  const size = (.78 + ((seed >> 8) & 31) / 77) * Math.max(.28, r.growth) * s;
+  const height = (heights[index] ?? (stone ? 12 : 10)) * size;
+  const width = height * sprite.w / sprite.h;
+  // Jitter within the footprint, retaining the original tile for selection/pathing.
+  x += (((seed >> 16) & 15) - 7) * s;
+  y += (((seed >> 20) & 7) - 3) * s;
+  const shadowW = width * (tree ? .41 : .57);
+  const lean = height * light.shadowDx * .43;
+  if (!canopyOnly) groundShadow(ctx, x + lean * .52, y + height * light.shadowDy * .12, shadowW * 1.45, shadowW * .62);
+  if (tree && w.weather !== 'clear' && !snow) {
+    // Only wind changes a canopy's silhouette. Calm stands don't quiver in unison.
+    const breeze = Math.sin(w.elapsed * 1.55 + tile.gx * .32 + tile.gy * .57) * (w.weather === 'storm' ? .052 : .018);
+    ctx.save(); ctx.transform(1, 0, breeze, 1, x, y);
+    paint(ctx, sprite, 0, 2 * s, width, height); ctx.restore();
+  } else paint(ctx, sprite, x, y + 2 * s, width, height);
+  if (!canopyOnly && tree && (seed & 3) === 2 && !snow) {
+    const roots = getSprite('nature', 13);
+    if (roots) paint(ctx, roots, x - 5 * s, y + 3 * s, 13 * size);
+  }
+  if (r.burning > 0) {
+    const flame = Math.sin(w.elapsed * 18 + tile.gx);
+    ctx.fillStyle = '#ff7520d9';
+    ctx.beginPath(); ctx.ellipse(x, y - height * .56, 7*s, (12 + flame*4)*s, -.13, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#ffea72';
+    ctx.beginPath(); ctx.ellipse(x, y - height * .5, 4*s, (8 - flame*2)*s, .1, 0, Math.PI*2); ctx.fill();
+  }
+  return true;
+}

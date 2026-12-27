@@ -31,9 +31,9 @@ export function Minimap({
   const draggingRef = useRef(false);
 
   useEffect(() => {
-    let rafId = 0;
+    let timer = 0;
     const draw = () => {
-      rafId = requestAnimationFrame(draw);
+      timer = window.setTimeout(draw, 100);
       const cvs = canvasRef.current;
       if (!cvs || !world) return;
       const ctx = cvs.getContext('2d');
@@ -140,8 +140,8 @@ export function Minimap({
       ctx.lineWidth = 1.3;
       ctx.strokeRect(camGx * scale - boxR, camGy * scale - boxR, boxR * 2, boxR * 2);
     };
-    rafId = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(rafId);
+    draw();
+    return () => window.clearTimeout(timer);
   }, [camera, followingVillagerId, world]);
 
   const jumpFromPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {

@@ -1,0 +1,131 @@
+import { describe, expect, it, vi } from 'vitest';
+import { backingRatio, cadence, nextDeadline } from '../../engine/cadence';
+import { createCamera, gridToScreen } from '../../render/isoCamera';
+import { pickSubject } from '../../render/picking';
+import { buildingDesign } from '../../render/villageArt';
+import { buildRiverBridge, buildingDisplayName } from '../civilization';
+import { createNewWorld, tileAt } from '../mapGen';
+import { findPath } from '../pathfinding';
+import { hydrateWorldFromJson, serializeWorld } from '../persistence';
+import { persistRealm } from '../realm';
+import { createShowcase } from '../showcase';
+import { advancePomodoro, applyWorldTool } from '../simulation';
+
+describe('Miniature villages', () => {
+  it('composes five playable settlements with distinct architecture and no submerged plots', () => {
+    const { realm } = createShowcase('qinglan');
+    const styles = new Set<string>();
+    for (const tribe of realm.tribes) {
+      const w = hydrateWorldFromJson(tribe.worldJson)!;
+      expect(w.villagers).toHaveLength(14);
+      expect(w.pets.length).toBeGreaterThan(0);
+      expect(w.buildings.map(b => b.kind)).toEqual(expect.arrayContaining(['dock','fountain','windmill','market','farm']));
+      for (const b of w.buildings) {
+        const t = tileAt(w, b.gx, b.gy)!;
+        expect(t.unlocked).toBe(true);
+        expect(t.terrain).not.toBe('water');
+        expect(t.buildingId).toBe(b.id);
+        const [, frame, width] = buildingDesign(w,b);
+        expect(frame).toBeGreaterThanOrEqual(0);
+        expect(frame).toBeLessThan(16);
+        expect(width).toBeGreaterThan(0);
+      }
+      const market = w.buildings.find(b => b.kind === 'market')!;
+      styles.add(buildingDesign(w,market).join('/'));
+    }
+    expect(styles.size).toBe(5);
+  });
+
+  it('preserves riverside mills and legacy windmills without changing save version', () => {
+    const { activeWorld: w } = createShowcase('qinglan');
+    const mill = w.buildings.find(b => b.kind === 'windmill')!;
+    expect(tileAt(w, mill.gx - 1, mill.gy)?.terrain).toBe('water');
+    const restored = hydrateWorldFromJson(serializeWorld(w))!;
+    expect(buildingDisplayName(restored.buildings.find(b => b.id === mill.id)!)).toBe('河谷水磨坊');
+    delete mill.millDrive;
+    expect(buildingDesign(w, mill).slice(0,2)).toEqual(['civic', 5]);
+  });
+
+  it('keeps preview saves in memory and varies mature homes deterministically', () => {
+    const { realm, activeWorld: w } = createShowcase('yingxue');
+    const setItem = vi.fn();
+    vi.stubGlobal('localStorage', { setItem });
+    try {
+      persistRealm(realm, w, true);
+      expect(setItem).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+    const homes = w.buildings.filter(b => b.kind === 'house');
+    const variants = homes.map(b => buildingDesign(w,{ ...b, level:6 })[1]);
+    expect(new Set(variants).size).toBeGreaterThan(1);
+    expect(homes.map(b => buildingDesign(w,{ ...b, level:6 })[1])).toEqual(variants);
+  });
+
+  it('keeps east and south bridge routes for all river phases after carving coves', () => {
+    for (let seed = 0; seed < 25; seed++) {
+      const w = createNewWorld('meadow','cycle',seed);
+      expect(buildRiverBridge(w,'east')).toBe(true);
+      expect(buildRiverBridge(w,'south')).toBe(true);
+      expect(findPath(w,17,19,30,19).length).toBeGreaterThan(6);
+      expect(findPath(w,17,19,18,35).length).toBeGreaterThan(8);
+    }
+  });
+
+  it('picks a villager above the feet even with a pet on the same tile', () => {
+    const w = createNewWorld();
+    const v = w.villagers[0];
+    w.villagers = [v];
+    Object.assign(w.pets[0], { gx: v.gx, gy: v.gy });
+    const cam = createCamera();
+    const pos = gridToScreen(v.gx,v.gy,tileAt(w,v.gx,v.gy)!.elevation,cam,900,720,w.gridW,w.gridH);
+    const hit = pickSubject(w,cam,900,720,pos.x,pos.y-18)!;
+    applyWorldTool(w,'inspect',hit.gx,hit.gy,hit.id);
+    expect(w.selectedVillagerId).toBe(v.id);
+  });
+});
+
+describe('Desktop scheduling', () => {
+  it('bounds backing pixels on Retina and 4K without lowering interactive scale', () => {
+    for (const profile of [cadence('wallpaper',false,false), cadence('wallpaper',false,true), cadence('wallpaper',true,true)]) {
+      for (const [w,h,dpr] of [[1800,1169,2],[3840,2160,1],[1024,768,2]]) {
+        const ratio = backingRatio(profile,dpr,w,h);
+        expect(w*h*ratio*ratio).toBeLessThanOrEqual(profile.pixels + 1);
+        expect(ratio).toBeLessThanOrEqual(dpr);
+      }
+    }
+    expect(backingRatio(cadence('interactive',true,true),2,1800,1169)).toBe(2);
+  });
+
+  it('prioritizes power state, then cruising and crowd size', () => {
+    expect(cadence('interactive',true,true).fps).toBe(60);
+    expect(cadence('wallpaper',true,true,true).fps).toBe(6);
+    expect(cadence('wallpaper',false,true,true).fps).toBe(10);
+    expect(cadence('wallpaper',false,false,true,37).fps).toBe(20);
+    expect(cadence('wallpaper',false,false,false,37).fps).toBe(12);
+    expect(cadence('wallpaper',false,false,false,5).fps).toBe(15);
+  });
+
+  it('does not lose frames to vsync rounding or replay a long stall', () => {
+    for (const fps of [6,10,12,15,20,60]) {
+      let deadline = 0, count = 0;
+      for (let frame = 0; frame < 600; frame++) {
+        const now = frame * 1000 / 60;
+        if (now + .5 < deadline) continue;
+        count++;
+        deadline = nextDeadline(deadline, now, fps);
+      }
+      expect(count).toBe(fps * 10);
+      expect(nextDeadline(deadline,40000,fps)).toBeGreaterThan(40000);
+    }
+  });
+
+  it('settles only one running focus countdown on wake', () => {
+    const w = createNewWorld();
+    w.pomodoro.active = true;
+    advancePomodoro(w, 10);
+    expect(w.pomodoro.remainingSec).toBe(w.pomodoro.durationSec - 10);
+    advancePomodoro(w, 86400);
+    advancePomodoro(w, 86400);
+    expect(w.pomodoro.completedCount).toBe(1);
+    expect(w.pomodoro.active).toBe(false);
+  });
+});

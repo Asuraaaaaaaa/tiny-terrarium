@@ -26,99 +26,68 @@ export interface BiomeArtPalette {
   snowCovered: boolean;
 }
 
+// Store the twelve combinations once. The scene requests this palette on every frame.
+const spring: BiomeArtPalette = {
+  grassLight: '#c5cd70', grassMid: '#94af55', grassDark: '#628044', forestFloor: '#476443',
+  sand: '#e1c795', stoneTop: '#aca394', waterShallow: '#76bba8', waterDeep: '#327d83',
+  cliffLeft: '#887560', cliffRight: '#51514a', soilLeft: '#a8895b', soilRight: '#705334',
+  roadDirt: '#d7b37a', roadStone: '#c9b594',
+  treeCanopy: ['#437441', '#7eab49', '#e8a4a2'], treeHighlight: '#fee4ae', snowCovered: false,
+};
+const summer: BiomeArtPalette = {
+  ...spring,
+  grassLight: '#b3c95a', grassMid: '#80a441', grassDark: '#4c773b', forestFloor: '#37563b',
+  sand: '#e4c285', stoneTop: '#afa894', waterShallow: '#66bbaa', waterDeep: '#267780',
+  treeCanopy: ['#315e39', '#578437', '#8ea63e'], treeHighlight: '#cad956',
+};
+const autumn: BiomeArtPalette = {
+  ...spring,
+  grassLight: '#ebca62', grassMid: '#bc9f48', grassDark: '#90692d', forestFloor: '#734c2d',
+  sand: '#dfb97a', stoneTop: '#a69481', waterShallow: '#7ab4a4', waterDeep: '#39777d',
+  cliffLeft: '#937556', cliffRight: '#5a483e', soilLeft: '#b78552', soilRight: '#78502f',
+  roadDirt: '#dcb483', roadStone: '#c7b092',
+  treeCanopy: ['#a33824', '#ce5f26', '#e7a339'], treeHighlight: '#ffda6b',
+};
+const winter: BiomeArtPalette = {
+  grassLight: '#fffefa', grassMid: '#dce9ef', grassDark: '#a3bfd3', forestFloor: '#829fb5',
+  sand: '#b7c7cb', stoneTop: '#8994a0', waterShallow: '#80bac4', waterDeep: '#356c81',
+  cliffLeft: '#706f72', cliffRight: '#40475b', soilLeft: '#957f6e', soilRight: '#58525a',
+  roadDirt: '#b89e88', roadStone: '#a29b96',
+  treeCanopy: ['#254a48', '#3f635f', '#618782'], treeHighlight: '#f7fcff', snowCovered: true,
+};
+
+const palettes: Record<BiomeType, Record<SeasonType, BiomeArtPalette>> = {
+  meadow: { spring, summer, autumn, winter },
+  sakura: {
+    spring: {
+      ...spring, grassLight: '#d1ce76', grassMid: '#a3b866', forestFloor: '#546d52',
+      waterShallow: '#91cabc', waterDeep: '#477f8a', cliffLeft: '#866c66', roadStone: '#c9b6aa',
+      treeCanopy: ['#c15b78', '#ec99ac', '#ffbec6'], treeHighlight: '#ffebde',
+    },
+    summer: {
+      ...summer, grassMid: '#8fa957', grassDark: '#517959', waterDeep: '#297a80',
+      treeCanopy: ['#587640', '#94ae50', '#ef9b9a'], treeHighlight: '#fff3b6',
+    },
+    autumn: {
+      ...autumn, grassMid: '#bea258', forestFloor: '#704035', stoneTop: '#af988c',
+      treeCanopy: ['#a63533', '#cb4739', '#e88d47'], treeHighlight: '#ffe39a',
+    },
+    winter: {
+      ...winter, grassLight: '#fff5ee', grassDark: '#b0bfd1', stoneTop: '#95888c',
+      treeCanopy: ['#745561', '#977181', '#ba899b'],
+    },
+  },
+  // Alpine settlements retain snow, with warmer sunlit slopes in summer and autumn.
+  alpine: {
+    spring: { ...winter, grassLight: '#fffdee', grassMid: '#dae5e4', waterShallow: '#89caba' },
+    summer: { ...winter, grassMid: '#d6e0d9', grassDark: '#92aca4', forestFloor: '#628979', waterDeep: '#287782' },
+    autumn: { ...winter, grassLight: '#fff0d7', grassMid: '#e9e2d6', stoneTop: '#9f897b', roadDirt: '#b58b65' },
+    winter: { ...winter, grassDark: '#90acca', forestFloor: '#7087a1', waterDeep: '#2a5a75' },
+  },
+};
+
 export function getSeasonalPalette(biome: BiomeType, season: SeasonType): BiomeArtPalette {
-  // Winter or Alpine transforms the archipelago into a snowy storybook wonderland
-  if (biome === 'alpine' || season === 'winter') {
-    return {
-      grassLight: '#e6eff7',
-      grassMid: '#dce8f2',
-      grassDark: '#d0deec',
-      forestFloor: '#c5d7e6',
-      sand: '#cbd4dc',
-      stoneTop: '#8f9ba8',
-      waterShallow: '#63a6c2',
-      waterDeep: '#4580a6',
-      cliffLeft: '#647284',
-      cliffRight: '#465263',
-      soilLeft: '#768496',
-      soilRight: '#546172',
-      roadDirt: '#b8c3cd',
-      roadStone: '#aeb8c4',
-      treeCanopy: ['#35625d', '#497c74', '#63968c'],
-      treeHighlight: '#eef6fc',
-      snowCovered: true,
-    };
-  }
-
-  // Autumn paints the valley in rich amber, maple crimson, and golden ochre!
-  if (season === 'autumn') {
-    return {
-      grassLight: '#b9b55c',
-      grassMid: '#aba853',
-      grassDark: '#9a984b',
-      forestFloor: '#8a7a42',
-      sand: '#dec79b',
-      stoneTop: '#a4a4a6',
-      waterShallow: '#58a3b8',
-      waterDeep: '#4083a0',
-      cliffLeft: '#7e604a',
-      cliffRight: '#5a4334',
-      soilLeft: '#916e50',
-      soilRight: '#6b4e38',
-      roadDirt: '#ccb085',
-      roadStone: '#c8c2b6',
-      treeCanopy: ['#c9573b', '#df853b', '#ebba4c'],
-      treeHighlight: '#fce082',
-      snowCovered: false,
-    };
-  }
-
-  // Sakura biome or Spring blossoms
-  if (biome === 'sakura' || season === 'spring') {
-    const isFullSakura = biome === 'sakura';
-    return {
-      grassLight: '#97c470',
-      grassMid: '#8dba67',
-      grassDark: '#82af5e',
-      forestFloor: '#6e9656',
-      sand: '#e8d4b2',
-      stoneTop: '#aba6ad',
-      waterShallow: '#63b4cc',
-      waterDeep: '#4a96b8',
-      cliffLeft: '#84655c',
-      cliffRight: '#5f4541',
-      soilLeft: '#967268',
-      soilRight: '#70514b',
-      roadDirt: '#d6bc98',
-      roadStone: '#d0c8c4',
-      treeCanopy: isFullSakura
-        ? ['#e68faa', '#f5b1c7', '#ffd0de']
-        : ['#5e9a54', '#79b363', '#f5b8cb'],
-      treeHighlight: isFullSakura ? '#ffe8f0' : '#ffdce8',
-      snowCovered: false,
-    };
-  }
-
-  // Lush Summer Meadow
-  return {
-    grassLight: '#8cbd66',
-    grassMid: '#82b35d',
-    grassDark: '#77a754',
-    forestFloor: '#638f48',
-    sand: '#e0cb9f',
-    stoneTop: '#a3a8ad',
-    waterShallow: '#54b2c7',
-    waterDeep: '#3d95b5',
-    cliffLeft: '#7e634c',
-    cliffRight: '#5a4435',
-    soilLeft: '#917053',
-    soilRight: '#6b503b',
-    roadDirt: '#ceb286',
-    roadStone: '#cbc6bb',
-    treeCanopy: ['#488346', '#5c9a50', '#77b25c'],
-    treeHighlight: '#a6d177',
-    snowCovered: false,
-  };
+  return palettes[biome][season];
 }
 
 interface AtmosphereStop {
@@ -131,14 +100,14 @@ interface AtmosphereStop {
 }
 
 const ATMO_STOPS: AtmosphereStop[] = [
-  { hour: 0, bgTop: { r: 14, g: 22, b: 44 }, bgBottom: { r: 28, g: 40, b: 70 }, tint: { r: 16, g: 28, b: 64 }, tintAlpha: 0.42, nightFactor: 1 },
-  { hour: 5.2, bgTop: { r: 34, g: 42, b: 76 }, bgBottom: { r: 118, g: 92, b: 122 }, tint: { r: 62, g: 56, b: 102 }, tintAlpha: 0.24, nightFactor: 0.65 },
-  { hour: 6.8, bgTop: { r: 114, g: 164, b: 210 }, bgBottom: { r: 248, g: 204, b: 166 }, tint: { r: 255, g: 196, b: 138 }, tintAlpha: 0.12, nightFactor: 0.1 },
-  { hour: 11.0, bgTop: { r: 132, g: 192, b: 230 }, bgBottom: { r: 226, g: 242, b: 240 }, tint: { r: 255, g: 252, b: 240 }, tintAlpha: 0.02, nightFactor: 0 },
+  { hour: 0, bgTop: { r: 14, g: 22, b: 44 }, bgBottom: { r: 28, g: 40, b: 70 }, tint: { r: 10, g: 22, b: 51 }, tintAlpha: 0.54, nightFactor: 1 },
+  { hour: 5.2, bgTop: { r: 34, g: 42, b: 76 }, bgBottom: { r: 118, g: 92, b: 122 }, tint: { r: 56, g: 54, b: 97 }, tintAlpha: 0.32, nightFactor: 0.65 },
+  { hour: 6.8, bgTop: { r: 128, g: 167, b: 192 }, bgBottom: { r: 248, g: 204, b: 166 }, tint: { r: 255, g: 200, b: 128 }, tintAlpha: 0.14, nightFactor: 0.1 },
+  { hour: 11.0, bgTop: { r: 134, g: 191, b: 204 }, bgBottom: { r: 226, g: 242, b: 240 }, tint: { r: 255, g: 252, b: 240 }, tintAlpha: 0.02, nightFactor: 0 },
   { hour: 16.2, bgTop: { r: 134, g: 184, b: 222 }, bgBottom: { r: 242, g: 234, b: 208 }, tint: { r: 255, g: 226, b: 175 }, tintAlpha: 0.06, nightFactor: 0 },
-  { hour: 18.4, bgTop: { r: 68, g: 80, b: 132 }, bgBottom: { r: 246, g: 158, b: 114 }, tint: { r: 240, g: 124, b: 76 }, tintAlpha: 0.2, nightFactor: 0.35 },
-  { hour: 20.4, bgTop: { r: 20, g: 30, b: 60 }, bgBottom: { r: 58, g: 56, b: 96 }, tint: { r: 24, g: 34, b: 74 }, tintAlpha: 0.36, nightFactor: 0.88 },
-  { hour: 24, bgTop: { r: 14, g: 22, b: 44 }, bgBottom: { r: 28, g: 40, b: 70 }, tint: { r: 16, g: 28, b: 64 }, tintAlpha: 0.42, nightFactor: 1 },
+  { hour: 18.4, bgTop: { r: 68, g: 80, b: 132 }, bgBottom: { r: 246, g: 158, b: 114 }, tint: { r: 234, g: 119, b: 74 }, tintAlpha: 0.2, nightFactor: 0.35 },
+  { hour: 20.4, bgTop: { r: 20, g: 30, b: 60 }, bgBottom: { r: 58, g: 56, b: 96 }, tint: { r: 24, g: 34, b: 74 }, tintAlpha: 0.46, nightFactor: 0.88 },
+  { hour: 24, bgTop: { r: 14, g: 22, b: 44 }, bgBottom: { r: 28, g: 40, b: 70 }, tint: { r: 10, g: 22, b: 51 }, tintAlpha: 0.54, nightFactor: 1 },
 ];
 
 function lerp(a: number, b: number, t: number): number {
@@ -181,14 +150,15 @@ export function sampleAtmosphere(timeOfDay: number, isOvercast: boolean): Sample
   const t = (h - a.hour) / Math.max(0.001, b.hour - a.hour);
   let bgTop = lerpRGB(a.bgTop, b.bgTop, t);
   let bgBottom = lerpRGB(a.bgBottom, b.bgBottom, t);
-  const tint = lerpRGB(a.tint, b.tint, t);
+  let tint = lerpRGB(a.tint, b.tint, t);
   let tintAlpha = lerp(a.tintAlpha, b.tintAlpha, t);
   const nightFactor = lerp(a.nightFactor, b.nightFactor, t);
 
   if (isOvercast) {
     bgTop = lerpRGB(bgTop, { r: 64, g: 82, b: 102 }, 0.45);
     bgBottom = lerpRGB(bgBottom, { r: 120, g: 136, b: 150 }, 0.42);
-    tintAlpha = Math.min(0.5, tintAlpha + 0.1);
+    tint = lerpRGB(tint, { r: 59, g: 85, b: 103 }, 0.8 - nightFactor * 0.7);
+    tintAlpha = Math.min(0.58, tintAlpha + 0.11);
   }
 
   const sunProgress = Math.max(0, Math.min(1, (h - 6) / 12));

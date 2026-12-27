@@ -57,7 +57,7 @@ interface TribeSeedBlueprint {
   mapY: number;
 }
 
-const DEFAULT_TRIBE_BLUEPRINTS: TribeSeedBlueprint[] = [
+export const DEFAULT_TRIBE_BLUEPRINTS: TribeSeedBlueprint[] = [
   {
     id: 'tribe_qinglan',
     name: '青岚河谷部落',
@@ -319,7 +319,7 @@ export function serializeRealm(realm: RealmState, currentWorld: WorldState): str
   return JSON.stringify(payload);
 }
 
-export function persistRealm(realm: RealmState, currentWorld: WorldState): void {
+export function persistRealm(realm: RealmState, currentWorld: WorldState, inMemoryOnly = false): void {
   currentWorld.lastSavedAt = Date.now();
   // Sync in-memory slot summary immediately
   const idx = realm.tribes.findIndex((t) => t.id === currentWorld.tribeId);
@@ -328,6 +328,7 @@ export function persistRealm(realm: RealmState, currentWorld: WorldState): void 
   }
   realm.activeTribeId = currentWorld.tribeId;
 
+  if (inMemoryOnly) return;
   const json = JSON.stringify(realm);
   try {
     localStorage.setItem(REALM_STORAGE_KEY, json);

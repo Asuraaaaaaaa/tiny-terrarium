@@ -596,6 +596,30 @@ export function createNewWorld(
     }
   }
 
+  // Cut coves after generation so the random sequence in the settled valley
+  // stays intact. Leave the river crossings and the eastern quarry connected.
+  for (const t of tiles) {
+    const { gx: x, gy: y, zone } = t;
+    if (t.terrain === 'sky_void' || zone === 'sky_isle') continue;
+    const wave = Math.sin(x * .89 + y * .46 + seed) * .7 + Math.sin(y * 1.04 - x * .24) * .55;
+    const west = Math.max(0, 12 - x);
+    const cut = zone === 'heartland'
+      ? x < 6.6 + wave + Math.max(0, y-25) * .65 ||
+        y < 10.1 + west * west * .13 + wave + Math.max(0, x - 20) * .6 ||
+        y > 30 - west * .6 + wave
+      : zone === 'east_farmland'
+        ? x > 38 - Math.max(0, y-22) * .7 + wave || y < 11 + Math.abs(x - 32) * .42 + wave
+        : zone === 'north_highland'
+          ? y < 2.5 + (x-18)**2 * .032 + wave
+          : y > 38.5 - (x-18)**2 * .042 + wave;
+    if (!cut) continue;
+    t.terrain = 'sky_void';
+    t.elevation = 0;
+    t.resource = null;
+    t.protectedPark = false;
+    t.unlocked = false;
+  }
+
   // Starter heartland camp: campfire at (17, 19) + Lv.1 Thatch Hut at (15, 18)
   const buildings: Building[] = [];
   const campTile = tiles[19 * GRID_W + 17];

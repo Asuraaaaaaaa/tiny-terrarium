@@ -61,6 +61,7 @@ export function wonderStageName(level: number): string {
 }
 
 export function buildingDisplayName(b: Building): string {
+  if (b.kind === 'windmill' && b.millDrive === 'water') return '河谷水磨坊';
   if (b.kind === 'house') return `Lv.${b.level} ${houseLevelName(b.level)}`;
   if (b.kind === 'sky_wonder') return wonderStageName(b.level);
   return BUILDING_NAMES[b.kind];
@@ -275,7 +276,7 @@ function connectWithRoad(world: WorldState, gx: number, gy: number): void {
   if (changed) world.terrainVersion += 1;
 }
 
-function placeProject(world: WorldState, kind: BuildingKind, gx: number, gy: number): Building {
+export function placeProject(world: WorldState, kind: BuildingKind, gx: number, gy: number): Building {
   const t = tileAt(world, gx, gy);
   if (t) {
     t.resource = null;
@@ -572,12 +573,16 @@ export function planNextCivilizationStep(world: WorldState): void {
     }
 
     if (!world.buildings.some((b) => b.kind === 'windmill') && wood >= 14 && stone >= 10) {
-      const spot = findBuildSite(world, { zone: 'east_farmland', minBuildingDist: 2.5 });
+      const bank = world.tribeId === 'tribe_qinglan'
+        ? findBuildSite(world, { zone: 'east_farmland', preferNearWater: true, minBuildingDist: 2.5 })
+        : null;
+      const spot = bank ?? findBuildSite(world, { zone: 'east_farmland', minBuildingDist: 2.5 });
       if (spot) {
         world.resources.wood -= 14;
         world.resources.stone -= 10;
-        placeProject(world, 'windmill', spot.gx, spot.gy);
-        addChronicle(world, '东岸高坡竖起「风车磨坊」，巨大布帆迎风旋转！', 'milestone');
+        const mill = placeProject(world, 'windmill', spot.gx, spot.gy);
+        if (bank) mill.millDrive = 'water';
+        addChronicle(world, bank ? '东岸的河谷水磨开始转动，溪水带着石磨碾出新麦。' : '东岸高坡竖起「风车磨坊」，巨大布帆迎风旋转！', 'milestone');
         return;
       }
     }
