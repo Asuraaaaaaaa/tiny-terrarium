@@ -126,10 +126,10 @@ function rockFace(ctx: Brush, rand: Random, pal: BiomeArtPalette, shape: Contour
         boulder(ctx, rand, pal, mx, by + rand() * 3, w);
         if (!ridge && rand() < 0.72) dab(ctx, '#efffd5a6', mx - 2, by + 3, w, 0.57);
       }
-      if (floating && rand() < 0.13) {
-        const length = 5 + rand() * 16;
-        polygon(ctx, '#54839b', footA - 3, ay - 7, footA + 4, ay - 10, footA, ay + length);
-        polygon(ctx, '#b0e6ed', footA - 3, ay - 7, footA, ay - 11, footA, ay + length);
+      if (floating && rand() < 0.22) {
+        const length = 6 + rand() * 19;
+        polygon(ctx, '#4f85a8', footA - 3.2, ay - 7, footA + 4.2, ay - 10, footA, ay + length);
+        polygon(ctx, '#c0f0fa', footA - 3.2, ay - 7, footA, ay - 11, footA, ay + length);
       }
     }
   }
@@ -214,8 +214,15 @@ function ground(ctx: Brush, world: WorldState, pal: BiomeArtPalette, tiles: Tile
   ctx.fill(shape.path);
 
   ctx.restore();
-  const flowers = world.season === 'autumn' ? ['#f7722f', '#ffd52a', '#fff4da']
-    : world.biome === 'sakura' ? ['#ff758d', '#ffd0e5', '#fff5f1'] : ['#fd732e', '#ffe247', '#ffecbf', '#cc95e8'];
+  const flowers = world.tribeId === 'tribe_xingqiong'
+    ? ['#96d4ff', '#ffe9a8', '#e6efff', '#c8b4ff']
+    : world.tribeId === 'tribe_chitong'
+      ? ['#e89048', '#f5c76a', '#c95c38']
+      : world.tribeId === 'tribe_yingxue' || world.biome === 'sakura'
+        ? ['#ff758d', '#ffd0e5', '#fff5f1']
+        : world.season === 'autumn'
+          ? ['#f7722f', '#ffd52a', '#fff4da']
+          : ['#fd732e', '#ffe247', '#ffecbf', '#cc95e8'];
   for (const t of tiles) {
     const { x, y } = project(world, t, z);
     const stone = t.terrain === 'stone', sand = t.terrain === 'sand';

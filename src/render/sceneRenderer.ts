@@ -493,16 +493,25 @@ export class SceneRenderer {
     }
 
     if (!floating) return;
-    const cloudAlpha = atmo.nightFactor > 0.6 ? 0.07 : 0.22;
-    ctx.fillStyle = `rgba(255, 252, 245, ${cloudAlpha})`;
-    for (let i = 0; i < 6; i++) {
-      const cx = ((world.elapsed * (5 + i * 1.4) + i * 260) % (viewW + 260)) - 130;
-      const cy = 54 + (i % 3) * 48;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, 56 + (i % 2) * 24, 15, 0, 0, Math.PI * 2);
-      ctx.ellipse(cx + 28, cy - 6, 36, 13, 0, 0, Math.PI * 2);
-      ctx.fill();
+    // Layered sunlit sea of clouds drifting lazily beneath & around the floating Astral archipelago
+    const cloudAlpha = atmo.nightFactor > 0.6 ? 0.1 : 0.28;
+    ctx.fillStyle = atmo.nightFactor > 0.6 ? `rgba(174, 200, 240, ${cloudAlpha})` : `rgba(255, 252, 246, ${cloudAlpha})`;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const layer = i < 5 ? 0 : 1;
+      const speed = layer === 0 ? 3.8 + i * 0.9 : 7.5 + (i - 5) * 1.4;
+      const cx = ((world.elapsed * speed + i * 215) % (viewW + 320)) - 160;
+      const cy = layer === 0 ? viewH * (0.09 + (i % 3) * 0.08) : viewH * (0.72 + (i % 3) * 0.09);
+      const rx = (layer === 0 ? 64 : 96) + (i % 2) * 28;
+      const ry = layer === 0 ? 16 : 22;
+      ctx.moveTo(cx + rx, cy);
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.moveTo(cx + 32 + rx * 0.65, cy - 8);
+      ctx.ellipse(cx + 32, cy - 8, rx * 0.65, ry * 0.82, 0, 0, Math.PI * 2);
+      ctx.moveTo(cx - 28 + rx * 0.55, cy - 4);
+      ctx.ellipse(cx - 28, cy - 4, rx * 0.55, ry * 0.72, 0, 0, Math.PI * 2);
     }
+    ctx.fill();
   }
 
   private drawResource(

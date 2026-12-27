@@ -29,8 +29,9 @@ function paving(
   tribeId: string,
 ): void {
   const length = Math.hypot(bend.x - start.x, bend.y - start.y) + Math.hypot(end.x - bend.x, end.y - bend.y);
-  const isFoundry = tribeId === 'tribe_chitong';
+    const isFoundry = tribeId === 'tribe_chitong';
   const isAstral = tribeId === 'tribe_xingqiong';
+  const isCanal = tribeId === 'tribe_yingxue';
 
   const count = Math.max(2, Math.round(length / (stone ? 4.4 : 6)));
   for (let i = 0; i < count; i++) {
@@ -49,15 +50,23 @@ function paving(
       continue;
     }
     if (stone) {
-      const stoneA = snowCovered ? '#eef5fb' : isAstral ? '#f2f7ff' : '#e1cca7';
-      const stoneB = snowCovered ? '#c9d7e3' : isAstral ? '#cbd9f0' : '#cdb797';
-      const mortar = snowCovered ? '#8ea0b258' : '#68533e70';
+      const stoneA = snowCovered ? '#eef5fb' : isAstral ? '#f4f8ff' : isCanal ? '#bec7d0' : '#e1cca7';
+      const stoneB = snowCovered ? '#c9d7e3' : isAstral ? '#cfdcf2' : isCanal ? '#9aa5b0' : '#cdb797';
+      const mortar = snowCovered ? '#8ea0b258' : isAstral ? '#b89f6868' : isCanal ? '#4f5d6b66' : '#68533e70';
       for (let row = -1; row <= 1; row++) {
         const along = row === 0 ? 0 : 2.2 * rand() - 1.6;
         const px = x + 2.8 * row * h + along * w, py = y - 2.8 * row * w + along * h;
         const size = 1.6 + rand() * 0.86;
         dab(ctx, mortar, px, py + 0.5, size + 0.15, 1.5, angle);
         dab(ctx, rand() > 0.5 ? stoneA : stoneB, px, py, size, 1.32, angle);
+      }
+      if (isAstral && i % 3 === 1) {
+        // Subtle champagne-gold inlaid celestial avenue trim
+        dab(ctx, '#ebd28ea8', x, y, 1.9, 0.45, angle);
+      } else if (isCanal && !snowCovered && rand() < 0.24) {
+        // Stray sakura petals resting on Jiangnan blue-grey flagstone alleys
+        const side = rand() < 0.5 ? 1 : -1;
+        dab(ctx, '#ffc2d6c4', x + side * 4.2 * h, y - side * 4.2 * w, 1.35, 0.8, angle);
       }
     } else {
       const side = rand() < 0.5 ? 1 : -1;
@@ -119,8 +128,24 @@ export function paintRoads(ctx: Brush, world: WorldState, tiles: Tile[], pal: Bi
       routes.push({ start, bend, end, stone: paved });
     };
     if (neighbors.length >= 3) {
-      const plazaBase = pal.snowCovered ? '#c4d2de88' : paved ? '#d5c19e82' : '#c9a6726a';
+      const plazaBase = pal.snowCovered
+        ? '#c4d2de88'
+        : world.tribeId === 'tribe_chitong'
+          ? '#6f5b4e88'
+          : world.tribeId === 'tribe_xingqiong'
+            ? '#dce8fb90'
+            : paved
+              ? '#d5c19e82'
+              : '#c9a6726a';
       wash(ctx, plazaBase, center.x, center.y, paved ? 16 : 13, paved ? 8.5 : 6.8);
+      if (world.tribeId === 'tribe_chitong' && paved) {
+        // Brass railway turntable ring at steam-city intersections!
+        dab(ctx, '#4f3a2e90', center.x, center.y, 7.2, 3.8);
+        dab(ctx, '#c8925288', center.x, center.y, 5.2, 2.6);
+      } else if (world.tribeId === 'tribe_xingqiong' && paved) {
+        // Star-compass mosaic at celestial plazas!
+        dab(ctx, '#f2d98e88', center.x, center.y, 6.4, 3.2);
+      }
       for (const p of neighbors) segment(center, { x: (p.x + center.x) / 2, y: (p.y + center.y) / 2 }, p);
     } else if (neighbors.length === 2) segment(neighbors[0], center, neighbors[1]);
     else if (neighbors.length) {

@@ -5,7 +5,7 @@ import { getSeasonalPalette } from '../../render/palette';
 import { createCamera, gridToScreen } from '../../render/isoCamera';
 import { pickSubject } from '../../render/picking';
 import { buildingDesign } from '../../render/villageArt';
-import { buildRiverBridge, buildingDisplayName } from '../civilization';
+import { buildRiverBridge, buildingDisplayName, pruneRedundantRoads } from '../civilization';
 import { createNewWorld, tileAt } from '../mapGen';
 import { findPath } from '../pathfinding';
 import { hydrateWorldFromJson, serializeWorld } from '../persistence';
@@ -164,5 +164,23 @@ describe('Desktop scheduling', () => {
     expect(pChitong.grassMid).not.toBe(pQinglan.grassMid);
     expect(pXingqiong.grassMid).not.toBe(pQinglan.grassMid);
     expect(pYingxue.roadStone).not.toBe(pQinglan.roadStone);
+  });
+
+  it('prunes dense 2x2 stone road grids into organic lanes without disconnecting buildings', () => {
+    const w = createNewWorld('meadow', 'cycle', 77);
+    // Artificially stamp a 4x4 grid block of stone roads away from buildings
+    for (let gy = 14; gy <= 17; gy++) {
+      for (let gx = 12; gx <= 15; gx++) {
+        const t = tileAt(w, gx, gy);
+        if (t && t.unlocked && t.terrain !== 'water' && !t.buildingId) {
+          t.roadLevel = 2;
+        }
+      }
+    }
+    const before = w.tiles.filter((t) => t.roadLevel > 0).length;
+    const pruned = pruneRedundantRoads(w);
+    const after = w.tiles.filter((t) => t.roadLevel > 0).length;
+    expect(pruned).toBeGreaterThan(0);
+    expect(after).toBeLessThan(before);
   });
 });

@@ -165,3 +165,145 @@ export function findPath(
   result.reverse();
   return result;
 }
+
+/**
+ * Organic village street planner: strongly prefers reusing existing roads and
+ * discourages laying double-wide parallel stone lanes or carving through forests.
+ */
+export function findOrganicRoadPath(
+  world: Pick<WorldState, 'tiles' | 'gridW' | 'gridH'>,
+  startGx: number,
+  startGy: number,
+  goalGx: number,
+  goalGy: number,
+): GridPoint[] {
+  const sx = Math.max(0, Math.min(world.gridW - 1, Math.round(startGx)));
+  const sy = Math.max(0, Math.min(world.gridH - 1, Math.round(startGy)));
+  const gx = Math.max(0, Math.min(world.gridW - 1, Math.round(goalGx)));
+  const gy = Math.max(0, Math.min(world.gridH - 1, Math.round(goalGy)));
+  if (sx === gx && sy === gy) return [];
+
+  const total = world.gridW * world.gridH;
+  ensureScratch(total);
+  const gScore = gScoreBuf;
+  const fScore = fScoreBuf;
+  const cameFrom = cameFromBuf;
+  const closed = closedBuf;
+  const inOpen = inOpenBuf;
+
+  const idx = (x: number, y: number) => y * world.gridW + x;
+  const startIdx = idx(sx, sy);
+  const goalIdx = idx(gx, gy);
+
+  const open: number[] = [startIdx];
+  inOpen[startIdx] = 1;
+  gScore[startIdx] = 0;
+  fScore[startIdx] = Math.abs(gx - sx) + Math.abs(gy - sy);
+
+  // Cardinal-first with light diagonal shortcuts avoids jagged zig-zags while allowing organic bends
+  const dirs = [
+    [1, 0, 1],
+    [-1, 0, 1],
+    [0, 1, 1],
+    [0, -1, 1],
+    [1, 1, 1.55],
+    [1, -1, 1.55],
+    [-1, 1, 1.55],
+    [-1, -1, 1.55],
+  ];
+
+  let bestIdx = startIdx;
+  let bestDist = Math.hypot(gx - sx, gy - sy);
+  let iterations = 0;
+
+  while (open.length > 0 && iterations < 640) {
+    iterations += 1;
+    let lowestPos = 0;
+    let current = open[0];
+    let lowestF = fScore[current];
+    for (let i = 1; i < open.length; i++) {
+      const candidate = open[i];
+      if (fScore[candidate] < lowestF) {
+        lowestF = fScore[candidate];
+        current = candidate;
+        lowestPos = i;
+      }
+    }
+    if (current === goalIdx) {
+      bestIdx = current;
+      break;
+    }
+
+    open.splice(lowestPos, 1);
+    inOpen[current] = 0;
+    closed[current] = 1;
+
+    const cx = current % world.gridW;
+    const cy = Math.floor(current / world.gridW);
+    const curTile = tileAt(world, cx, cy);
+    const dGoal = Math.hypot(gx - cx, gy - cy);
+    if (dGoal < bestDist) {
+      bestDist = dGoal;
+      bestIdx = current;
+    }
+
+    for (const [dx, dy, baseCost] of dirs) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= world.gridW || ny >= world.gridH) continue;
+      const nIdx = idx(nx, ny);
+      if (closed[nIdx]) continue;
+
+      const nTile = tileAt(world, nx, ny);
+      const isGoal = nIdx === goalIdx;
+      if (!isWalkable(nTile, isGoal ? nTile?.buildingId ?? null : null)) continue;
+      if (nTile?.protectedPark && !isGoal) continue;
+
+      if (dx !== 0 && dy !== 0) {
+        const sideA = tileAt(world, cx + dx, cy);
+        const sideB = tileAt(world, cx, cy + dy);
+        if (!isWalkable(sideA) || !isWalkable(sideB)) continue;
+      }
+
+      let stepCost = baseCost;
+      if (nTile) {
+        if (nTile.roadLevel > 0 || nTile.bridge) {
+          // Heavily favor snapping onto existing village trunks!
+          stepCost *= 0.24;
+        } else {
+          // Penalize laying a new road directly parallel to existing roads (prevents 2x2 grid blocks)
+          let adjRoads = 0;
+          if (tileAt(world, nx + 1, ny)?.roadLevel) adjRoads++;
+          if (tileAt(world, nx - 1, ny)?.roadLevel) adjRoads++;
+          if (tileAt(world, nx, ny + 1)?.roadLevel) adjRoads++;
+          if (tileAt(world, nx, ny - 1)?.roadLevel) adjRoads++;
+          if (adjRoads >= 2 && !isGoal) stepCost += 2.6;
+          else if (adjRoads === 1 && !curTile?.roadLevel && !isGoal) stepCost += 1.2;
+
+          if (nTile.resource?.type === 'tree') stepCost += 1.6;
+          if (curTile && Math.abs(nTile.elevation - curTile.elevation) > 0) stepCost += 0.55;
+        }
+      }
+
+      const tentativeG = gScore[current] + stepCost;
+      if (tentativeG < gScore[nIdx]) {
+        cameFrom[nIdx] = current;
+        gScore[nIdx] = tentativeG;
+        fScore[nIdx] = tentativeG + Math.hypot(gx - nx, gy - ny) * 0.9;
+        if (!inOpen[nIdx]) {
+          open.push(nIdx);
+          inOpen[nIdx] = 1;
+        }
+      }
+    }
+  }
+
+  const result: GridPoint[] = [];
+  let cursor = bestIdx;
+  while (cursor !== -1 && cursor !== startIdx) {
+    result.push({ gx: cursor % world.gridW, gy: Math.floor(cursor / world.gridW) });
+    cursor = cameFrom[cursor];
+  }
+  result.reverse();
+  return result;
+}

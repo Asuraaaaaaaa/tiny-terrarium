@@ -15,7 +15,11 @@ export function drawGrove(ctx: CanvasRenderingContext2D, w: WorldState, tile: Ti
   const park = tile.protectedPark;
   let index: number;
   if (tree) {
-    if (snow) index = 10 + seed % 2;
+    if (snow || (w.tribeId === 'tribe_lindong' && seed % 3 === 0)) index = 10 + seed % 2;
+    else if (w.tribeId === 'tribe_lindong') index = 8 + seed % 2;
+    else if (w.tribeId === 'tribe_chitong') index = seed % 4 === 0 ? 8 : 6 + seed % 2;
+    else if (w.tribeId === 'tribe_yingxue') index = seed % 5 === 0 ? 3 : seed % 3 ? 5 : 4;
+    else if (w.tribeId === 'tribe_xingqiong') index = seed % 3 === 0 ? 4 : seed % 2 ? 10 : 5;
     else if (w.season === 'autumn' && !conifer) index = (seed % 5 === 0 ? 0 : 6 + seed % 2);
     else if (park || w.biome === 'sakura' && seed % 3) index = seed % 3 ? 5 : 4;
     else if (conifer && seed % 4) index = 8 + seed % 2;

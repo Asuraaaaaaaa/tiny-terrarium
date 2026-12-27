@@ -140,10 +140,23 @@ function stepVillagerMovement(world: WorldState, v: Villager, dt: number): boole
 
     const stepped = tileAt(world, v.gx, v.gy);
     if (stepped && stepped.unlocked && stepped.terrain === 'grass' && !stepped.buildingId && !stepped.protectedPark && stepped.roadLevel === 0) {
-      stepped.footTraffic += 1;
-      if (stepped.footTraffic >= 12) {
-        stepped.roadLevel = 1;
-        world.terrainVersion += 1;
+      // Only wear natural footpaths inside active residential/work zones and never widen into 2x2 grids
+      const inVillage = world.buildings.some((b) => Math.hypot(b.gx - stepped.gx, b.gy - stepped.gy) <= 4.6);
+      if (inVillage) {
+        stepped.footTraffic += 1;
+        if (stepped.footTraffic >= 22) {
+          let adjRoads = 0;
+          if (tileAt(world, stepped.gx + 1, stepped.gy)?.roadLevel) adjRoads++;
+          if (tileAt(world, stepped.gx - 1, stepped.gy)?.roadLevel) adjRoads++;
+          if (tileAt(world, stepped.gx, stepped.gy + 1)?.roadLevel) adjRoads++;
+          if (tileAt(world, stepped.gx, stepped.gy - 1)?.roadLevel) adjRoads++;
+          if (adjRoads <= 1) {
+            stepped.roadLevel = 1;
+            world.terrainVersion += 1;
+          } else {
+            stepped.footTraffic = 0;
+          }
+        }
       }
     }
     return v.path.length === 0;

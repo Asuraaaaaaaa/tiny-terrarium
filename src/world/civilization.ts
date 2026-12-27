@@ -1,5 +1,5 @@
 import { createVillager, nextId, tileAt } from './mapGen';
-import { findPath } from './pathfinding';
+import { findOrganicRoadPath } from './pathfinding';
 import { rebuildSkyCrafts } from './persistence';
 import { addChronicle } from './storyteller';
 import {
@@ -261,19 +261,108 @@ function findBuildSite(
 }
 
 function connectWithRoad(world: WorldState, gx: number, gy: number): void {
-  const anchor = world.buildings.find((b) => b.kind === 'fountain') ?? world.buildings.find((b) => b.kind === 'campfire');
-  if (!anchor) return;
-  const path = findPath(world, anchor.gx, anchor.gy, gx, gy, null);
+  // Attach to the nearest existing road or bridge tile in the same zone/neighborhood
+  // before falling back to the village hub so streets form organic branching lanes, not grids!
+  let anchorGx: number | null = null;
+  let anchorGy: number | null = null;
+  let bestDist = Infinity;
+
+  for (const t of world.tiles) {
+    if (!t.unlocked || (!t.roadLevel && !t.bridge)) continue;
+    const d = Math.hypot(t.gx - gx, t.gy - gy);
+    if (d > 0.5 && d < bestDist) {
+      bestDist = d;
+      anchorGx = t.gx;
+      anchorGy = t.gy;
+    }
+  }
+
+  if (anchorGx === null || anchorGy === null || bestDist > 16) {
+    const hub = world.buildings.find((b) => b.kind === 'fountain') ?? world.buildings.find((b) => b.kind === 'campfire');
+    if (!hub) return;
+    anchorGx = hub.gx;
+    anchorGy = hub.gy;
+  }
+
+  const path = findOrganicRoadPath(world, anchorGx, anchorGy, gx, gy);
   const roadLv: 1 | 2 = world.era >= 3 ? 2 : 1;
   let changed = false;
   for (const pt of path) {
     const t = tileAt(world, pt.gx, pt.gy);
-    if (t && t.unlocked && t.terrain !== 'water' && !t.buildingId && t.roadLevel < roadLv) {
+    if (t && t.unlocked && t.terrain !== 'water' && !t.buildingId && !t.protectedPark && t.roadLevel < roadLv) {
       t.roadLevel = roadLv;
       changed = true;
     }
   }
   if (changed) world.terrainVersion += 1;
+}
+
+/**
+ * Reclaims redundant 2x2 stone road blocks and far-flung wilderness dead-ends
+ * into natural meadow/garden pockets while preserving every building & bridge link.
+ */
+export function pruneRedundantRoads(world: WorldState): number {
+  let reclaimed = 0;
+  const nearBuilding = (gx: number, gy: number, r: number) =>
+    world.buildings.some((b) => Math.hypot(b.gx - gx, b.gy - gy) <= r);
+  const nearBridge = (gx: number, gy: number) => {
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (tileAt(world, gx + dx, gy + dy)?.bridge) return true;
+      }
+    }
+    return false;
+  };
+
+  // Pass 1: Break dense 2x2 stone plazas away from the central hub into organic lanes + pocket gardens
+  for (let gy = 1; gy < world.gridH - 1; gy++) {
+    for (let gx = 1; gx < world.gridW - 1; gx++) {
+      const a = tileAt(world, gx, gy);
+      const b = tileAt(world, gx + 1, gy);
+      const c = tileAt(world, gx, gy + 1);
+      const d = tileAt(world, gx + 1, gy + 1);
+      if (!a || !b || !c || !d) continue;
+      if (a.roadLevel > 0 && b.roadLevel > 0 && c.roadLevel > 0 && d.roadLevel > 0) {
+        // Pick a safe corner tile inside the 2x2 block that doesn't touch a bridge or building directly
+        const candidate = [d, c, b, a].find(
+          (t) => !t.bridge && !t.buildingId && !nearBridge(t.gx, t.gy) && !nearBuilding(t.gx, t.gy, 1.45),
+        );
+        if (candidate) {
+          candidate.roadLevel = 0;
+          candidate.footTraffic = 0;
+          if ((candidate.gx * 13 + candidate.gy * 7 + world.seed) % 4 === 0 && !candidate.resource) {
+            candidate.protectedPark = true;
+          }
+          reclaimed += 1;
+        }
+      }
+    }
+  }
+
+  // Pass 2: Soften outer wilderness stone spurs (>5.5 tiles from any building & bridge) back to grass/dirt
+  for (const t of world.tiles) {
+    if (!t.unlocked || t.bridge || t.buildingId || t.roadLevel === 0) continue;
+    if (nearBridge(t.gx, t.gy) || nearBuilding(t.gx, t.gy, 5.2)) continue;
+    let cardinalRoads = 0;
+    if (tileAt(world, t.gx + 1, t.gy)?.roadLevel) cardinalRoads++;
+    if (tileAt(world, t.gx - 1, t.gy)?.roadLevel) cardinalRoads++;
+    if (tileAt(world, t.gx, t.gy + 1)?.roadLevel) cardinalRoads++;
+    if (tileAt(world, t.gx, t.gy - 1)?.roadLevel) cardinalRoads++;
+    if (cardinalRoads <= 1) {
+      t.roadLevel = 0;
+      t.footTraffic = 0;
+      reclaimed += 1;
+    } else if (t.roadLevel === 2) {
+      // Keep scenic backcountry trails as warm dirt footpaths instead of heavy stone slabs
+      t.roadLevel = 1;
+      reclaimed += 1;
+    }
+  }
+
+  if (reclaimed > 0) {
+    world.terrainVersion += 1;
+  }
+  return reclaimed;
 }
 
 export function placeProject(world: WorldState, kind: BuildingKind, gx: number, gy: number): Building {
@@ -551,10 +640,16 @@ export function planNextCivilizationStep(world: WorldState): void {
     }
   }
 
-  // Era 3+: Cobblestones, Windmill, Market, Fountain, Dock, Lv.3 Red Brick Houses
+  // Era 3+: Upgrade village core footpaths (within 5 tiles of buildings) to stone, keeping wilderness trails earthy
   if (world.era >= 3) {
     if (stone >= 6) {
-      const dirt = world.tiles.find((t) => t.unlocked && t.roadLevel === 1 && !t.buildingId);
+      const dirt = world.tiles.find(
+        (t) =>
+          t.unlocked &&
+          t.roadLevel === 1 &&
+          !t.buildingId &&
+          world.buildings.some((b) => Math.hypot(b.gx - t.gx, b.gy - t.gy) <= 5.2),
+      );
       if (dirt) {
         dirt.roadLevel = 2;
         world.resources.stone -= 1;

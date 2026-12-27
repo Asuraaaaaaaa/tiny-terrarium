@@ -46,6 +46,7 @@ import {
 } from './world/realm';
 import { fetchLocalLiveWeather } from './world/realWeather';
 import { advancePomodoro, applyWorldTool, stepWorld, triggerQuickMiracle } from './world/simulation';
+import { pruneRedundantRoads } from './world/civilization';
 import { addChronicle } from './world/storyteller';
 import {
   captureCanvasFrame,
@@ -578,6 +579,18 @@ export function App() {
     if (loaded) {
       realm = loaded.realm;
       world = loaded.activeWorld;
+      // Softly reclaim overly dense legacy 2x2 stone road grids into organic lanes & pocket gardens
+      let landTiles = 0;
+      let roadTiles = 0;
+      for (const t of world.tiles) {
+        if (t.unlocked && t.terrain !== 'water' && t.terrain !== 'sky_void') {
+          landTiles++;
+          if (t.roadLevel > 0) roadTiles++;
+        }
+      }
+      if (!preview && landTiles > 80 && roadTiles / landTiles > 0.18) {
+        pruneRedundantRoads(world);
+      }
       simulateOfflineProgress(world, Date.now());
       persistRealm(realm, world);
     } else {
