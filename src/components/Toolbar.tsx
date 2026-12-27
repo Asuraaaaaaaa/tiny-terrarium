@@ -46,6 +46,7 @@ import {
 
 export interface HudSnapshot {
   clock: string;
+  timeOfDay: number;
   dayCount: number;
   era: EraId;
   season: SeasonType;
@@ -96,6 +97,7 @@ interface ToolbarProps {
   onCycleArchStyle: () => void;
   onCycleSeason: () => void;
   onToggleTimeMode: () => void;
+  onScrubTimeOfDay: (hour: number) => void;
   onToggleRealWeather: () => void;
   onTogglePomodoro: () => void;
   onOpenTimelapse: () => void;
@@ -221,6 +223,7 @@ export function Toolbar({
   onCycleArchStyle,
   onCycleSeason,
   onToggleTimeMode,
+  onScrubTimeOfDay,
   onToggleRealWeather,
   onTogglePomodoro,
   onOpenTimelapse,
@@ -432,6 +435,26 @@ export function Toolbar({
                   <Landmark size={12} />
                   {STYLE_LABEL[hud.archStyle]}
                 </button>
+              </div>
+
+              <div className="studio-section-title">晨昏光影时刻（{hud.clock}）</div>
+              <div className="time-scrubber-box">
+                <input
+                  type="range"
+                  min={0}
+                  max={23.9}
+                  step={0.1}
+                  value={Number(hud.timeOfDay.toFixed(1))}
+                  onChange={(e) => onScrubTimeOfDay(parseFloat(e.target.value))}
+                  className="time-range-input"
+                  aria-label="微调晨昏光影时间"
+                />
+                <div className="studio-row">
+                  <button type="button" className="icon-btn" onClick={() => onScrubTimeOfDay(6.9)}>🌅 晨雾</button>
+                  <button type="button" className="icon-btn" onClick={() => onScrubTimeOfDay(12.4)}>☀️ 晴午</button>
+                  <button type="button" className="icon-btn" onClick={() => onScrubTimeOfDay(18.1)}>🌇 晚霞</button>
+                  <button type="button" className="icon-btn" onClick={() => onScrubTimeOfDay(21.4)}>🌌 灯夜</button>
+                </div>
               </div>
 
               <div className="studio-section-title">时间、天气与航拍</div>

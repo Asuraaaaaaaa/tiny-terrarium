@@ -152,6 +152,7 @@ export function App() {
 
   const [hud, setHud] = useState<HudSnapshot>({
     clock: '09:00',
+    timeOfDay: 9,
     dayCount: 1,
     era: 1,
     season: 'spring',
@@ -287,6 +288,7 @@ export function App() {
   const syncHudFromWorld = useCallback((w: WorldState) => {
     setHud({
       clock: formatClock(w.timeOfDay),
+      timeOfDay: ((w.timeOfDay % 24) + 24) % 24,
       dayCount: w.dayCount,
       era: w.era,
       season: w.season,
@@ -1291,6 +1293,13 @@ export function App() {
           onToggleTimeMode={() =>
             handleSetTimeMode(hud.timeMode === 'realtime' ? 'cycle' : 'realtime')
           }
+          onScrubTimeOfDay={(hour) => {
+            const w = worldRef.current;
+            if (!w) return;
+            w.timeMode = 'cycle';
+            w.timeOfDay = hour;
+            syncHudFromWorld(w);
+          }}
           onToggleRealWeather={handleToggleRealWeather}
           onTogglePomodoro={handleTogglePomodoro}
           onOpenTimelapse={() => setShowTimelapse(true)}
@@ -1398,6 +1407,23 @@ export function App() {
           followingVillagerId={followingVillagerId}
           followingPetId={followingPetId}
           selectedBuilding={selectedBuilding}
+          buildingResidents={
+            selectedBuilding && worldRef.current
+              ? worldRef.current.villagers.filter((v) => v.homeId === selectedBuilding.id)
+              : []
+          }
+          buildingPets={
+            selectedBuilding && worldRef.current
+              ? (() => {
+                  const names = new Set(
+                    worldRef.current!.villagers
+                      .filter((v) => v.homeId === selectedBuilding.id)
+                      .map((v) => v.name),
+                  );
+                  return worldRef.current!.pets.filter((p) => p.ownerName && names.has(p.ownerName));
+                })()
+              : []
+          }
           pendingDilemma={pendingDilemma}
           chronicle={chronicle}
           showChronicle={showChronicle}
@@ -1409,6 +1435,29 @@ export function App() {
           onToggleFollowPet={(id) => {
             setFollowingVillagerId(null);
             setFollowingPetId((prev) => (prev === id ? null : id));
+          }}
+          onFocusVillager={(id) => {
+            const w = worldRef.current;
+            if (!w) return;
+            w.selectedVillagerId = id;
+            w.selectedBuildingId = null;
+            w.selectedPetId = null;
+            setFollowingPetId(null);
+            setFollowingVillagerId(id);
+            syncHudFromWorld(w);
+          }}
+          onFocusPet={(id) => {
+            const w = worldRef.current;
+            if (!w) return;
+            w.selectedPetId = id;
+            w.selectedVillagerId = null;
+            w.selectedBuildingId = null;
+            setFollowingVillagerId(null);
+            setFollowingPetId(id);
+            syncHudFromWorld(w);
+          }}
+          onFocusBuilding={(b) => {
+            jumpCameraToGrid(b.gx, b.gy, 1.9);
           }}
           onPetAnimal={(id) => {
             if (!worldRef.current) return;

@@ -20,12 +20,17 @@ interface InspectorProps {
   followingVillagerId: string | null;
   followingPetId: string | null;
   selectedBuilding: Building | null;
+  buildingResidents: Villager[];
+  buildingPets: Pet[];
   pendingDilemma: PendingDilemma | null;
   chronicle: ChronicleEntry[];
   showChronicle: boolean;
   offlineReport: OfflineReport | null;
   onToggleFollowVillager: (id: string) => void;
   onToggleFollowPet: (id: string) => void;
+  onFocusVillager: (id: string) => void;
+  onFocusPet: (id: string) => void;
+  onFocusBuilding: (b: Building) => void;
   onPetAnimal: (id: string) => void;
   onResolveDilemma: (optionId: string) => void;
   onCloseVillager: () => void;
@@ -90,12 +95,17 @@ export function Inspector({
   followingVillagerId,
   followingPetId,
   selectedBuilding,
+  buildingResidents,
+  buildingPets,
   pendingDilemma,
   chronicle,
   showChronicle,
   offlineReport,
   onToggleFollowVillager,
   onToggleFollowPet,
+  onFocusVillager,
+  onFocusPet,
+  onFocusBuilding,
   onPetAnimal,
   onResolveDilemma,
   onCloseVillager,
@@ -353,9 +363,20 @@ export function Inspector({
         <div className="panel-card">
           <div className="panel-header">
             <div className="panel-title">{buildingDisplayName(selectedBuilding)}</div>
-            <button type="button" className="icon-btn" onClick={onCloseBuilding} aria-label="关闭建筑卡">
-              <X size={13} />
-            </button>
+            <div style={{ display: 'flex', gap: 2 }}>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => onFocusBuilding(selectedBuilding)}
+                title="拉近特写镜头欣赏这座建筑"
+              >
+                <Crosshair size={12} />
+                特写
+              </button>
+              <button type="button" className="icon-btn" onClick={onCloseBuilding} aria-label="关闭建筑卡">
+                <X size={13} />
+              </button>
+            </div>
           </div>
           <div className="meta-line">
             {selectedBuilding.progress < 1
@@ -370,6 +391,44 @@ export function Inspector({
           {selectedBuilding.kind === 'clinic' && (
             <div className="meta-line" style={{ marginTop: 4 }}>
               累计治愈病患：<strong>{selectedBuilding.curedCount ?? 0}</strong> 人次
+            </div>
+          )}
+          {buildingResidents.length > 0 && (
+            <div className="family-box" style={{ marginTop: 8 }}>
+              <div className="diary-title" style={{ marginBottom: 4 }}>
+                本户居民（{buildingResidents.length} 人）
+              </div>
+              <div className="resident-chip-row">
+                {buildingResidents.map((res) => (
+                  <button
+                    key={res.id}
+                    type="button"
+                    className="resident-chip-btn"
+                    onClick={() => onFocusVillager(res.id)}
+                    title="点击查看履历并飞镜跟随"
+                  >
+                    <span className="color-dot" style={{ background: res.tunicColor }} />
+                    <span>{res.name}</span>
+                    <span className="resident-chip-role">{roleLabel(res.role)}</span>
+                  </button>
+                ))}
+              </div>
+              {buildingPets.length > 0 && (
+                <div className="resident-chip-row" style={{ marginTop: 5 }}>
+                  {buildingPets.map((pet) => (
+                    <button
+                      key={pet.id}
+                      type="button"
+                      className="resident-chip-btn pet"
+                      onClick={() => onFocusPet(pet.id)}
+                      title="点击查看这只萌宠"
+                    >
+                      <PawPrint size={10} />
+                      <span>{pet.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           {selectedBuilding.note ? (
