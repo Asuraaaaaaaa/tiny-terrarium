@@ -3,6 +3,7 @@ import type { Building, BuildingKind, VillagerRole, WorldState } from '../world/
 import { type CourtyardDetailKind, drawCourtyardDetail } from './courtyardDetails';
 import { getSprite, groundShadow, paint, variation, type Sheet } from './illustrations';
 import { isHouseLit } from './lightingLayer';
+import { drawModernCityBuilding } from './modernCityArt';
 import type { SampledAtmosphere } from './palette';
 
 interface HouseholdProfile {
@@ -286,6 +287,7 @@ export function drawVillageBuilding(
   selected: boolean,
   snowCovered = false,
 ): boolean {
+  if (drawModernCityBuilding(ctx, w, b, x, y, scale, light, selected, snowCovered)) return true;
   const [sheet, index, width] = buildingDesign(w, b);
   const sprite = getSprite(sheet, index);
   if (!sprite) return false;

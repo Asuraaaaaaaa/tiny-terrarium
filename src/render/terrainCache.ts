@@ -37,6 +37,7 @@ export class TerrainCache {
   public waterShimmerTiles: Tile[] = [];
   public sandReedTiles: Tile[] = [];
   public resourceTiles: Tile[] = [];
+  public roadTiles: Tile[] = [];
   public waterfrontReflections: WaterfrontReflection[] = [];
   private buildingIndexKey = '';
 
@@ -102,12 +103,13 @@ export class TerrainCache {
     if (!changed && world.terrainVersion === this.version && !this.plantsChanged(world)) return this.composite.canvas;
 
     const visible = world.tiles.filter(t => t.unlocked && t.terrain !== 'sky_void');
-    const pal = getSeasonalPalette(world.biome, world.season);
+    const pal = getSeasonalPalette(world.biome, world.season, world.tribeId);
 
     // Rebuild lightweight per-frame dynamic tile lists only when terrain invalidates
     const shimmers: Tile[] = [];
     const reeds: Tile[] = [];
     const resources: Tile[] = [];
+    const roads: Tile[] = [];
     for (const t of visible) {
       if (t.terrain === 'water' && !t.bridge && (t.gx + t.gy) % 2 === 0) {
         shimmers.push(t);
@@ -117,10 +119,14 @@ export class TerrainCache {
       if (t.resource && !t.buildingId) {
         resources.push(t);
       }
+      if (t.roadLevel > 0 && !t.bridge && !t.buildingId) {
+        roads.push(t);
+      }
     }
     this.waterShimmerTiles = shimmers;
     this.sandReedTiles = reeds;
     this.resourceTiles = resources;
+    this.roadTiles = roads;
     this.buildingIndexKey = '';
 
     // Scan topology only on invalidation. Farming a meadow changes its building

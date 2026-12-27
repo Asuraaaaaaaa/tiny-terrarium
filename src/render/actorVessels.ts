@@ -62,7 +62,20 @@ function rig(c: Brush, wave: number, merchant: boolean) {
   }
 }
 
-export type VesselStyle = 'valley' | 'canal' | 'alpine' | 'foundry' | 'astral';
+export type VesselStyle = 'valley' | 'canal' | 'alpine' | 'foundry' | 'astral' | 'modern';
+
+function modernCanalCruise(c: Brush) {
+  // Modern white-and-sky-blue Grand Canal electric sightseeing boat
+  fill(c, shade(c, -12, -4, 12, 1, '#f4f8fc', '#dbe8f2', '#9fb7cb'),
+    'M-12 -3.2Q0 -5.4 13 -4.0L10.4 -0.3Q4 1.6 -9 0.5Z');
+  line(c, '#2d7db8', 1.1, -11.4, -2.0, 11.4, -2.6);
+  // Panoramic glass sightseeing cabin
+  fill(c, '#3e779c', 'M-7.8 -3.4V-7.8H6.5L8.2 -3.4Z');
+  fill(c, '#d6f2ff', 'M-6.6 -6.8H5.6L6.6 -4.4H-6.6Z');
+  // Sleek white canopy roof + warm deck light
+  fill(c, '#ffffff', 'M-8.6 -7.8H7.2L6.2 -9.1H-7.8Z');
+  oval(c, '#ffe48f', 10.6, -4.4, 1.0, 1.0);
+}
 
 function steamWheelBoat(c: Brush, t: number) {
   // Riveted bronze steamboat cabin + rotating paddle wheel + puffing brass funnel
@@ -122,6 +135,11 @@ export function watercraft(
   if (resolved === 'astral' && !merchant) {
     oval(c, '#1c373c52', 0, 0.9, 11.5, 1.9);
     astralSkiff(c, t);
+    return;
+  }
+  if (resolved === 'modern' && !merchant) {
+    oval(c, '#1c373c50', 0, 0.9, 12.2, 2.0);
+    modernCanalCruise(c);
     return;
   }
   hull(c, moving, wave);

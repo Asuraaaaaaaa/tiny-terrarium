@@ -118,6 +118,49 @@ export function generateCommunityGossip(world: WorldState): CommunityNewsItem | 
     vA;
   const hood: NeighborhoodId = activeHoods.includes(vA.neighborhood) ? vA.neighborhood : activeHoods[0];
   const meta = NEIGHBORHOOD_META[hood];
+
+  if (world.tribeId === 'tribe_tongzhou') {
+    const tzStories: Array<{ category: CommunityNewsItem['category']; headline: string; body: string; bubble: string }> = [
+      {
+        category: 'event',
+        headline: `🌍 环球影城地球仪前打卡热潮：${vA.name}与${vB.name}偶遇花车巡游！`,
+        body: `今天通州天蓝风轻，${vA.name}趁着午后逛进北京环球影城，在旋转地球仪前拍到了金色晚霞，顺手给邻里带回了黄油啤酒。`,
+        bubble: '环球影城打卡🌍',
+      },
+      {
+        category: 'event',
+        headline: `🛍️ 湾里 · 王府井奥莱周末超热闹，露台咖啡座无虚席！`,
+        body: `${vA.name}在湾里王府井奥莱逛完折扣店，坐在阳光中庭喝了一杯拿铁，顺便碰见正在挑运动鞋的${vB.name}。`,
+        bubble: '去逛湾里奥莱🛍️',
+      },
+      {
+        category: 'award',
+        headline: `🏥 太医院东区今日秩序井然，全区居民点赞暖心义诊！`,
+        body: `太医院东区上午开展了贴心健康科普与问诊服务，${vA.name}顺路做了个血压检查，直夸新院区宽敞明亮、大夫专业耐心。`,
+        bubble: '太医院东区很赞🏥',
+      },
+      {
+        category: 'gossip',
+        headline: `🍂 大运河森林公园银杏全黄，${vA.name}在千荷泻露桥偶遇白鹭！`,
+        body: `傍晚的北运河水波温柔，${vA.name}沿着运河绿道慢跑经过燃灯塔和千荷泻露桥，还去北京城市图书馆抢到了临窗好座。`,
+        bubble: '运河夜跑好惬意🍂',
+      },
+      {
+        category: 'gossip',
+        headline: `🚇 八通线早高峰一路顺畅，${vB.name}在南大街买到了刚出炉糖火烧！`,
+        body: `今天通州通勤丝滑顺畅，${vB.name}下班路过南大街顺手买了一袋热乎乎的糖火烧和咯吱盒，整条街都飘着麻酱香。`,
+        bubble: '南大街糖火烧真香',
+      },
+    ];
+    const pick = tzStories[Math.floor(Math.random() * tzStories.length)];
+    vA.bubble = { text: pick.bubble, ttl: 3.4 };
+    return pushCommunityNews(world, {
+      neighborhood: hood,
+      category: pick.category,
+      headline: pick.headline,
+      body: pick.body,
+    });
+  }
   const randomPet = world.pets.length > 0 ? world.pets[Math.floor(Math.random() * world.pets.length)] : null;
   const strayPet = world.pets.find((p) => p.status === 'stray') ?? null;
 

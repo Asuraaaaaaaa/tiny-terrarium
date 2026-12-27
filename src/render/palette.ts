@@ -52,7 +52,7 @@ const winter: BiomeArtPalette = {
   grassLight: '#fffefa', grassMid: '#dce9ef', grassDark: '#a3bfd3', forestFloor: '#829fb5',
   sand: '#b7c7cb', stoneTop: '#8994a0', waterShallow: '#80bac4', waterDeep: '#356c81',
   cliffLeft: '#706f72', cliffRight: '#40475b', soilLeft: '#957f6e', soilRight: '#58525a',
-  roadDirt: '#b89e88', roadStone: '#a29b96',
+  roadDirt: '#aebbc4', roadStone: '#c2ced8',
   treeCanopy: ['#254a48', '#3f635f', '#618782'], treeHighlight: '#f7fcff', snowCovered: true,
 };
 
@@ -86,8 +86,129 @@ const palettes: Record<BiomeType, Record<SeasonType, BiomeArtPalette>> = {
   },
 };
 
-export function getSeasonalPalette(biome: BiomeType, season: SeasonType): BiomeArtPalette {
-  return palettes[biome][season];
+export function getSeasonalPalette(biome: BiomeType, season: SeasonType, tribeId?: string): BiomeArtPalette {
+  const base = palettes[biome][season];
+  if (!tribeId) return base;
+
+  // Distinct ground, water, cliff & road identity per tribe so every realm reads at a glance without UI!
+  if (tribeId === 'tribe_chitong') {
+    // Copper-rust foundry highlands + verdigris canal + basalt industrial rail-roads
+    if (base.snowCovered) {
+      return {
+        ...base,
+        grassMid: '#d5cdc8',
+        grassDark: '#9e8e86',
+        stoneTop: '#6b605c',
+        cliffLeft: '#7c5646',
+        cliffRight: '#47332e',
+        waterShallow: '#689390',
+        waterDeep: '#2b4d52',
+        roadDirt: '#8b7b72',
+        roadStone: '#6c6866',
+      };
+    }
+    return {
+      ...base,
+      grassLight: '#d39a62',
+      grassMid: '#b07446',
+      grassDark: '#824f31',
+      forestFloor: '#5d3b2b',
+      sand: '#c99b6a',
+      stoneTop: '#6d5e57',
+      waterShallow: '#5d968d',
+      waterDeep: '#264d54',
+      cliffLeft: '#8a523c',
+      cliffRight: '#4c3028',
+      soilLeft: '#915738',
+      soilRight: '#593322',
+      roadDirt: '#8c6a54',
+      roadStone: '#5a5654',
+      treeCanopy: ['#8f3e26', '#be6530', '#dfa248'],
+    };
+  }
+
+  if (tribeId === 'tribe_xingqiong') {
+    // Floating moonlit celestial jade lawns + luminous starlit waterways + ivory marble avenues
+    return {
+      ...base,
+      grassLight: base.snowCovered ? '#f6f9ff' : '#dce8fa',
+      grassMid: base.snowCovered ? '#d8e4f5' : '#b2c8ea',
+      grassDark: base.snowCovered ? '#a0b6d6' : '#7f9bc9',
+      forestFloor: '#5d76a8',
+      sand: '#d4dff2',
+      stoneTop: '#96a8c8',
+      waterShallow: '#7de3f2',
+      waterDeep: '#3574b2',
+      cliffLeft: '#73799c',
+      cliffRight: '#3f4970',
+      soilLeft: '#8793b8',
+      soilRight: '#52618a',
+      roadDirt: '#cad6eb',
+      roadStone: '#e5ecf8',
+      treeCanopy: ['#5272ad', '#7ea3d8', '#d4e8ff'],
+    };
+  }
+
+  if (tribeId === 'tribe_yingxue') {
+    // Jiangnan canal town: misty jade canal + blue-grey flagstone alleys + sakura banks
+    return {
+      ...base,
+      waterShallow: base.snowCovered ? '#84bbc4' : '#6cb8aa',
+      waterDeep: base.snowCovered ? '#316274' : '#236670',
+      roadStone: base.snowCovered ? '#bcc8d4' : '#9ea8b2',
+      roadDirt: base.snowCovered ? '#b0bcc6' : '#c6bca8',
+    };
+  }
+
+  if (tribeId === 'tribe_tongzhou') {
+    // Realistic Beijing Tongzhou Sub-Center: Grand Canal parks, asphalt avenues & golden ginkgo autumn!
+    if (base.snowCovered) {
+      return {
+        ...base,
+        grassLight: '#f6f9fc',
+        grassMid: '#dce6ee',
+        grassDark: '#afc1d1',
+        waterShallow: '#6ba0b2',
+        waterDeep: '#325f73',
+        roadDirt: '#68717a',
+        roadStone: '#555e68',
+      };
+    }
+    if (season === 'autumn') {
+      return {
+        ...base,
+        grassLight: '#d8c96c',
+        grassMid: '#8fa858',
+        grassDark: '#647f42',
+        forestFloor: '#686b3a',
+        sand: '#d5c7a8',
+        stoneTop: '#92989e',
+        waterShallow: '#5da0ae',
+        waterDeep: '#2e687a',
+        roadDirt: '#6a7078',
+        roadStone: '#4d545d',
+        treeCanopy: ['#c48c1d', '#eab832', '#ffe066'],
+      };
+    }
+    return {
+      ...base,
+      grassLight: '#9bc268',
+      grassMid: '#76a452',
+      grassDark: '#507d3f',
+      forestFloor: '#42663c',
+      sand: '#d5c8ae',
+      stoneTop: '#959ca3',
+      waterShallow: '#58a3b2',
+      waterDeep: '#296b7d',
+      cliffLeft: '#7d8288',
+      cliffRight: '#50565e',
+      roadDirt: '#697078',
+      roadStone: '#4c535c',
+      treeCanopy: ['#3b7042', '#64984a', '#96be5c'],
+    };
+  }
+
+  return base;
 }
 
 interface AtmosphereStop {

@@ -39,6 +39,20 @@ const villages: Record<string, Plot[]> = {
     ['observatory', 34, 5, 1], ['sky_wonder', 36, 7, 4], ['house', 37, 5, 6],
     ['lantern', 34, 7, 1], ['lantern', 27, 16, 1],
   ],
+  tribe_tongzhou: [
+    ['house', 16, 15, 6], ['house', 20, 15, 6], ['house', 15, 22, 4],
+    ['house', 21, 20, 5], ['house', 27, 15, 5], ['house', 30, 19, 4],
+    ['house', 14, 15, 2],
+    ['market', 19, 18, 1],      // 湾里 · 王府井奥莱
+    ['clinic', 14, 18, 1],      // 太医院东区
+    ['clocktower', 18, 13, 1],  // 燃灯佛舍利塔
+    ['library', 29, 17, 1],     // 北京城市图书馆
+    ['observatory', 31, 21, 1], // 大运河博物馆
+    ['steam_works', 28, 22, 1], // 北京艺术中心（文化粮仓）
+    ['fountain', 18, 21, 1],    // 运河文化广场
+    ['sky_wonder', 36, 7, 4],   // 北京环球影城
+    ['lantern', 27, 18, 1],
+  ],
 };
 const roles: VillagerRole[] = ['scholar', 'miner', 'engineer', 'pioneer', 'healer', 'farmer', 'lumberjack', 'builder', 'guard'];
 
@@ -48,13 +62,14 @@ function makeVillage(blueprint: typeof DEFAULT_TRIBE_BLUEPRINTS[number]): WorldS
     tribeEmblem: blueprint.emblem, tribeMotto: blueprint.motto, archStyle: blueprint.archStyle,
   });
   const sky = w.tribeId === 'tribe_xingqiong';
+  const tongzhou = w.tribeId === 'tribe_tongzhou';
   const copper = w.tribeId === 'tribe_chitong';
-  w.era = sky ? 7 : copper ? 6 : 4;
+  w.era = sky || tongzhou ? 7 : copper ? 6 : 4;
   w.dayCount = 18;
-  w.timeOfDay = sky ? 21 : copper ? 16.5 : w.biome === 'sakura' ? 17.8 : 8.2;
-  w.season = w.biome === 'alpine' ? 'winter' : copper ? 'autumn' : 'spring';
+  w.timeOfDay = sky ? 21 : tongzhou ? 15.8 : copper ? 16.5 : w.biome === 'sakura' ? 17.8 : 8.2;
+  w.season = w.biome === 'alpine' ? 'winter' : copper || tongzhou ? 'autumn' : 'spring';
   buildRiverBridge(w);
-  if (sky) unlockIslandZone(w, 'sky_isle');
+  if (sky || tongzhou) unlockIslandZone(w, 'sky_isle');
   if (w.tribeId === 'tribe_yingxue' || w.biome === 'alpine') w.weather = 'rain';
   const bank = w.tiles.find(t => t.gy === 20 && t.zone === 'east_farmland' && t.unlocked &&
     t.terrain !== 'water' && tileAt(w, t.gx-1, t.gy)?.terrain === 'water')!;

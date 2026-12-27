@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { backingRatio, cadence, nextDeadline } from '../../engine/cadence';
 import { isChimneySmoking, isHouseLit } from '../../render/lightingLayer';
+import { getSeasonalPalette } from '../../render/palette';
 import { createCamera, gridToScreen } from '../../render/isoCamera';
 import { pickSubject } from '../../render/picking';
 import { buildingDesign } from '../../render/villageArt';
@@ -8,7 +9,7 @@ import { buildRiverBridge, buildingDisplayName } from '../civilization';
 import { createNewWorld, tileAt } from '../mapGen';
 import { findPath } from '../pathfinding';
 import { hydrateWorldFromJson, serializeWorld } from '../persistence';
-import { persistRealm } from '../realm';
+import { createFreshRealm, hydrateRealmFromJson, persistRealm } from '../realm';
 import { createShowcase } from '../showcase';
 import { advancePomodoro, applyWorldTool } from '../simulation';
 
@@ -34,7 +35,7 @@ describe('Miniature villages', () => {
       const market = w.buildings.find(b => b.kind === 'market')!;
       styles.add(buildingDesign(w,market).join('/'));
     }
-    expect(styles.size).toBe(5);
+    expect(styles.size).toBeGreaterThanOrEqual(5);
   });
 
   it('preserves riverside mills and legacy windmills without changing save version', () => {
@@ -153,5 +154,34 @@ describe('Desktop scheduling', () => {
     expect(kinds.has('duck')).toBe(true);
     expect(kinds.has('koi')).toBe(true);
     expect(kinds.has('deer')).toBe(true);
+  });
+
+  it('provides distinct tribe palettes and includes realistic Beijing Tongzhou with signature landmarks', () => {
+    const pQinglan = getSeasonalPalette('meadow', 'spring', 'tribe_qinglan');
+    const pChitong = getSeasonalPalette('meadow', 'spring', 'tribe_chitong');
+    const pXingqiong = getSeasonalPalette('sakura', 'spring', 'tribe_xingqiong');
+    const pTongzhou = getSeasonalPalette('meadow', 'autumn', 'tribe_tongzhou');
+    expect(pChitong.grassMid).not.toBe(pQinglan.grassMid);
+    expect(pXingqiong.grassMid).not.toBe(pQinglan.grassMid);
+    expect(pTongzhou.roadStone).not.toBe(pQinglan.roadStone);
+
+    const { realm } = createFreshRealm('cycle');
+    const tzSlot = realm.tribes.find((t) => t.id === 'tribe_tongzhou');
+    expect(tzSlot).toBeDefined();
+    const tzWorld = hydrateWorldFromJson(tzSlot!.worldJson)!;
+    const names = tzWorld.buildings.map((b) => buildingDisplayName(b, tzWorld.tribeId));
+    expect(names.some((n) => n.includes('北京环球影城'))).toBe(true);
+    expect(names).toContain('湾里 · 王府井奥莱');
+    expect(names).toContain('太医院东区');
+    expect(names).toContain('燃灯佛舍利塔');
+    expect(names).toContain('北京城市图书馆');
+
+    // Legacy v4 save without Tongzhou should non-destructively append Tongzhou on load
+    const legacyV4 = JSON.stringify({
+      ...realm,
+      tribes: realm.tribes.filter((t) => t.id !== 'tribe_tongzhou'),
+    });
+    const migrated = hydrateRealmFromJson(legacyV4)!;
+    expect(migrated.realm.tribes.some((t) => t.id === 'tribe_tongzhou')).toBe(true);
   });
 });

@@ -384,9 +384,9 @@ describe('Tiny Terrarium v3.0 — Living Archipelago, Crisis & 7-Era Evolution',
     const memorialsAfter = world.buildings.filter((bld) => bld.kind === 'memorial').length;
     expect(memorialsAfter).toBeGreaterThanOrEqual(memorialsBefore + 1);
 
-    // 4. Multi-tribe Realm atlas: 5 independent 42x42 worlds, seamless switching, discovery & legacy v3 migration
+    // 4. Multi-tribe Realm atlas: 6 independent 42x42 worlds (5 fantasy + Beijing Tongzhou), seamless switching, discovery & legacy v3 migration
     const { realm, activeWorld } = createFreshRealm('cycle');
-    expect(realm.tribes).toHaveLength(5);
+    expect(realm.tribes).toHaveLength(6);
     expect(activeWorld.tribeId).toBe('tribe_qinglan');
     const biomes = new Set(realm.tribes.map((t) => t.biome));
     expect(biomes.size).toBeGreaterThanOrEqual(3);
@@ -397,19 +397,19 @@ describe('Tiny Terrarium v3.0 — Living Archipelago, Crisis & 7-Era Evolution',
     expect(switched!.world.tribeId).toBe(realm.tribes[1].id);
     expect(switched!.world.seed).not.toBe(activeWorld.seed);
 
-    // Discover a brand-new 6th tribe outward in the world atlas
+    // Discover a brand-new 7th tribe outward in the world atlas
     const discovered = discoverNewTribeInRealm(switched!.realm, 'cycle');
     expect(discovered).not.toBeNull();
-    expect(switched!.realm.tribes).toHaveLength(6);
+    expect(switched!.realm.tribes).toHaveLength(7);
 
     // Full v4 realm persistence roundtrip
     const restoredRealm = hydrateRealmFromJson(serializeRealm(switched!.realm, switched!.world));
-    expect(restoredRealm?.realm.tribes).toHaveLength(6);
+    expect(restoredRealm?.realm.tribes).toHaveLength(7);
     expect(restoredRealm?.activeWorld.tribeId).toBe(switched!.world.tribeId);
 
-    // Legacy v3 single-world save seamlessly migrates into Tribe #1 + 4 neighboring tribes!
+    // Legacy v3 single-world save seamlessly migrates into Tribe #1 + 5 neighboring tribes!
     const migratedFromV3 = hydrateRealmFromJson(serializeWorld(world));
-    expect(migratedFromV3?.realm.tribes).toHaveLength(5);
+    expect(migratedFromV3?.realm.tribes).toHaveLength(6);
     expect(migratedFromV3?.activeWorld.seed).toBe(world.seed);
   });
 });

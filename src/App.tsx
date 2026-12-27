@@ -1200,6 +1200,7 @@ export function App() {
         />}
 
         <Inspector
+          tribeId={worldRef.current?.tribeId}
           selectedVillager={selectedVillager}
           selectedPet={selectedPet}
           followingVillagerId={followingVillagerId}
