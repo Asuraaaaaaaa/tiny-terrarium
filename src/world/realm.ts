@@ -380,7 +380,10 @@ export function loadPersistedRealm(): { realm: RealmState; activeWorld: WorldSta
     typeof window.__INITIAL_WORLD_JSON__ === 'string' &&
     window.__INITIAL_WORLD_JSON__.length > 10
   ) {
-    const fromNative = hydrateRealmFromJson(window.__INITIAL_WORLD_JSON__);
+    const rawInjected = window.__INITIAL_WORLD_JSON__;
+    // Release multi-MB bootstrap JSON string immediately after parsing to cut resident heap!
+    delete window.__INITIAL_WORLD_JSON__;
+    const fromNative = hydrateRealmFromJson(rawInjected);
     if (fromNative) return fromNative;
   }
   try {

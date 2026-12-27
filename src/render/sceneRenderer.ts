@@ -21,7 +21,7 @@ import {
 import { drawGrove } from './grove';
 import { paintSea, trimSeaCache } from './sea';
 import { getSprite, paint } from './illustrations';
-import { LightingLayer } from './lightingLayer';
+import { getGlowSprite, LightingLayer } from './lightingLayer';
 import { TerrainCache, bridgeElevation } from './terrainCache';
 
 export interface HoverCursorState {
@@ -196,9 +196,10 @@ export class SceneRenderer {
     world.beasts.forEach(mark);
     world.ceremonies.forEach(mark);
     if (world.activeEvent) mark(world.activeEvent);
-    for (const a of world.wildlife) if (a.kind === 'sheep' || a.kind === 'deer') mark(a);
-    const overlaps = (column: number, depth: number) =>
-      foreground.get(column)?.some(d => d < depth && d > depth - 8);
+    if (world.merchantShip) mark(world.merchantShip);
+    for (const a of world.wildlife) if (a.kind === 'sheep' || a.kind === 'deer' || a.kind === 'boat' || a.kind === 'duck') mark(a);
+    const overlaps = (column: number, depth: number, maxSpan = 6) =>
+      foreground.get(column)?.some(d => d < depth && d > depth - maxSpan);
 
     for (const tile of this.terrainCache.resourceTiles) {
       if (!tile.unlocked || !tile.resource || tile.buildingId) continue;
@@ -221,6 +222,16 @@ export class SceneRenderer {
     for (const b of world.buildings) {
       const t = tileAt(world, b.gx, b.gy);
       if (!t?.unlocked) continue;
+      const isSelected = world.selectedBuildingId === b.id;
+      if (!isSelected && this.terrainCache.bakedBuilding(b.id)) {
+        // Static building is already baked into TerrainCache.composite!
+        // Only repaint it in the depth pass if a dynamic actor is immediately behind it.
+        const u = b.gx - b.gy;
+        const d = b.gx + b.gy + 0.35;
+        if (!overlaps(u, d, 3.8) && !overlaps(u - 1, d, 3.8) && !overlaps(u + 1, d, 3.8)) {
+          continue;
+        }
+      }
       const pos = gridToScreen(b.gx, b.gy, t.elevation, cam, viewW, viewH, world.gridW, world.gridH);
       if (!inView(pos.x, pos.y)) continue;
       items.push({
@@ -235,7 +246,7 @@ export class SceneRenderer {
             s,
             atmo,
             pal.snowCovered,
-            world.selectedBuildingId === b.id,
+            isSelected,
           ),
       });
     }
@@ -1156,24 +1167,38 @@ export class SceneRenderer {
         const by = viewH * (0.2 + (i % 3) * 0.14) + Math.sin(world.elapsed * 1.5 + i) * 14;
         drawFestivalBalloon(ctx, bx, by, 1 + .18*(i % 3), cols[i]);
       }
-    } else if (world.festival || (world.era >= 7 && nightFactor > 0.45)) {
+    } else if (world.festival || (world.era >= 7 && nightFactor > 0.45 && world.tribeId !== 'tribe_xingqiong')) {
       ctx.save();
-      for (let i = 0; i < 12; i++) {
-        const lx = ((i * 137 + world.elapsed * (12 + (i % 4) * 3)) % (viewW + 80)) - 40;
-        const ly = viewH - (((world.elapsed * (18 + (i % 3) * 6) + i * i * 47 + i * 59) % (viewH + 60)));
-        const glow = ctx.createRadialGradient(lx, ly, 0, lx, ly, 14);
-        glow.addColorStop(0, 'rgba(255, 224, 130, 0.85)');
-        glow.addColorStop(1, 'rgba(255, 165, 65, 0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(lx, ly, 14, 0, Math.PI * 2);
-        ctx.fill();
+      const lanternGlow = getGlowSprite('warm');
+      for (let i = 0; i < 10; i++) {
+        const lx = ((i * 157 + world.elapsed * (11 + (i % 4) * 2.5)) % (viewW + 80)) - 40;
+        const ly = viewH - (((world.elapsed * (16 + (i % 3) * 5) + i * i * 47 + i * 59) % (viewH + 60)));
+        ctx.globalAlpha = 0.72;
+        ctx.drawImage(lanternGlow, lx - 11, ly - 11, 22, 22);
+        ctx.globalAlpha = 0.92;
         ctx.fillStyle = '#f39c51';
         ctx.beginPath();
-        ctx.roundRect(lx-2.8, ly-4, 5.6, 7, 1.65);
+        ctx.roundRect(lx - 2.2, ly - 3.2, 4.4, 5.6, 1.4);
         ctx.fill();
         ctx.fillStyle = '#fff4b3';
-        ctx.fillRect(lx-1.6, ly-1, 3.2, 3.5);
+        ctx.fillRect(lx - 1.2, ly - 0.8, 2.4, 2.6);
+      }
+      ctx.restore();
+    } else if (world.tribeId === 'tribe_xingqiong' && nightFactor > 0.35) {
+      // Delicate drifting star-motes rising softly from the floating crystal islands
+      ctx.save();
+      const coolGlow = getGlowSprite('cool');
+      for (let i = 0; i < 9; i++) {
+        const lx = ((i * 179 + world.elapsed * (8 + (i % 3) * 2)) % (viewW + 60)) - 30;
+        const ly = viewH * 0.85 - (((world.elapsed * (12 + (i % 3) * 4) + i * 97) % (viewH * 0.65)));
+        const tw = 0.4 + 0.6 * Math.sin(world.elapsed * 2.4 + i * 1.9);
+        ctx.globalAlpha = 0.45 * tw * nightFactor;
+        ctx.drawImage(coolGlow, lx - 8, ly - 8, 16, 16);
+        ctx.globalAlpha = 0.85 * tw * nightFactor;
+        ctx.fillStyle = '#e8faff';
+        ctx.beginPath();
+        ctx.arc(lx, ly, 1.35, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
     }

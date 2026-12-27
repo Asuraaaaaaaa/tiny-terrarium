@@ -216,7 +216,7 @@ export class LightingLayer {
     const s = cam.zoom;
     const warm = getGlowSprite('warm');
     ctx.save();
-    ctx.globalCompositeOperation = 'screen';
+    // Keep standard source-over blending (avoids forcing a GPU render-pass flush for 'screen' during daytime!)
     const spots: ReadonlyArray<[number, number, number]> = [
       [15, 16, 46],
       [21, 18, 52],

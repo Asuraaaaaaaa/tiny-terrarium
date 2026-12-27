@@ -28,41 +28,52 @@ export function Minimap({
   onOpenWorldMap,
 }: MinimapProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const terrainLayerRef = useRef<{ canvas: HTMLCanvasElement; key: string } | null>(null);
   const draggingRef = useRef(false);
 
   useEffect(() => {
     let timer = 0;
     const draw = () => {
-      timer = window.setTimeout(draw, 100);
+      timer = window.setTimeout(draw, 140);
       const cvs = canvasRef.current;
       if (!cvs || !world) return;
       const ctx = cvs.getContext('2d');
       if (!ctx) return;
 
       const scale = SIZE / world.gridW;
-      ctx.clearRect(0, 0, SIZE, SIZE);
-
-      ctx.fillStyle = 'rgba(14, 22, 38, 0.78)';
-      ctx.fillRect(0, 0, SIZE, SIZE);
-
-      // Tiles of current tribe world
-      for (const t of world.tiles) {
-        if (!t.unlocked || t.terrain === 'sky_void') continue;
-        if (t.terrain === 'water') {
-          ctx.fillStyle = t.bridge ? '#d6be96' : '#3a7ca5';
-        } else if (t.protectedPark) {
-          ctx.fillStyle = '#e59bb8';
-        } else if (t.terrain === 'stone') {
-          ctx.fillStyle = '#8b95a0';
-        } else if (t.zone === 'sky_isle') {
-          ctx.fillStyle = '#7ad6e8';
-        } else {
-          ctx.fillStyle =
-            world.season === 'winter' ? '#c8d8e6' : world.season === 'autumn' ? '#b89f52' : '#6fa458';
+      const tKey = `${world.tribeId}/${world.seed}/${world.season}/${world.terrainVersion}/${world.unlockedZones.length}`;
+      if (!terrainLayerRef.current || terrainLayerRef.current.key !== tKey) {
+        const off = terrainLayerRef.current?.canvas ?? document.createElement('canvas');
+        off.width = SIZE;
+        off.height = SIZE;
+        const octx = off.getContext('2d')!;
+        octx.fillStyle = 'rgba(14, 22, 38, 0.78)';
+        octx.fillRect(0, 0, SIZE, SIZE);
+        for (const t of world.tiles) {
+          if (!t.unlocked || t.terrain === 'sky_void') continue;
+          if (t.terrain === 'water') {
+            octx.fillStyle = t.bridge ? '#d6be96' : '#3a7ca5';
+          } else if (t.protectedPark) {
+            octx.fillStyle = '#e59bb8';
+          } else if (t.terrain === 'stone') {
+            octx.fillStyle = '#8b95a0';
+          } else if (t.zone === 'sky_isle') {
+            octx.fillStyle = '#7ad6e8';
+          } else {
+            octx.fillStyle =
+              world.season === 'winter' ? '#c8d8e6' : world.season === 'autumn' ? '#b89f52' : '#6fa458';
+          }
+          octx.fillRect(t.gx * scale, t.gy * scale, Math.ceil(scale), Math.ceil(scale));
         }
-        ctx.fillRect(t.gx * scale, t.gy * scale, Math.ceil(scale), Math.ceil(scale));
+        terrainLayerRef.current = { canvas: off, key: tKey };
+      }
 
-        if (t.resource && t.resource.burning > 0) {
+      ctx.clearRect(0, 0, SIZE, SIZE);
+      ctx.drawImage(terrainLayerRef.current.canvas, 0, 0);
+
+      // Active tree fires
+      for (const t of world.tiles) {
+        if (t.unlocked && t.resource && t.resource.burning > 0) {
           ctx.fillStyle = '#ff5b36';
           ctx.fillRect(t.gx * scale - 1, t.gy * scale - 1, 4, 4);
         }

@@ -39,9 +39,9 @@ export function drawGrove(ctx: CanvasRenderingContext2D, w: WorldState, tile: Ti
   const shadowW = width * (tree ? .41 : .57);
   const lean = height * light.shadowDx * .43;
   if (!canopyOnly) groundShadow(ctx, x + lean * .52, y + height * light.shadowDy * .12, shadowW * 1.45, shadowW * .62);
-  if (tree && w.weather !== 'clear' && !snow) {
-    // Only wind changes a canopy's silhouette. Calm stands don't quiver in unison.
-    const breeze = Math.sin(w.elapsed * 1.55 + tile.gx * .32 + tile.gy * .57) * (w.weather === 'storm' ? .052 : .018);
+  if (tree && (w.weather === 'storm' || w.weather === 'blizzard') && !snow) {
+    // Only strong storm winds sway full canopies; calm & light-breeze stands stay baked and crisp.
+    const breeze = Math.sin(w.elapsed * 1.55 + tile.gx * .32 + tile.gy * .57) * (w.weather === 'storm' ? .052 : .026);
     ctx.save(); ctx.transform(1, 0, breeze, 1, x, y);
     paint(ctx, sprite, 0, 2 * s, width, height); ctx.restore();
   } else paint(ctx, sprite, x, y + 2 * s, width, height);

@@ -1,7 +1,10 @@
 import type { Building, Tile, WorldState } from '../world/types';
 import { tileAt } from '../world/mapGen';
+import { drawBuilding } from './buildingRenderer';
 import { getSeasonalPalette, sampleAtmosphere } from './palette';
 import { drawGrove } from './grove';
+import { getSprite, paint } from './illustrations';
+import { isHouseLit } from './lightingLayer';
 import { project } from './terrainGeometry';
 import { paintLandscape } from './terrainLandscape';
 import { paintRoads } from './terrainRoads';
@@ -14,6 +17,19 @@ function layer(): CanvasRenderingContext2D {
   return brush;
 }
 
+export function isDynamicBuilding(b: Building): boolean {
+  return (
+    b.progress < 1 ||
+    b.burning > 0 ||
+    b.kind === 'windmill' ||
+    b.kind === 'fountain' ||
+    b.kind === 'campfire' ||
+    b.kind === 'clocktower' ||
+    b.kind === 'sky_wonder' ||
+    b.kind === 'steam_works'
+  );
+}
+
 export interface WaterfrontReflection {
   buildingId: string;
   gx: number;
@@ -22,16 +38,19 @@ export interface WaterfrontReflection {
   waterGy: number;
 }
 
-// Cache only the visible island bounds and retain one world at a time. A busy
-// village wears new footpaths frequently, but its land and water rarely change.
+// Cache only the visible island bounds and retain one world at a time. Static
+// terrain, roads, mature trees, and completed static buildings bake into one
+// composite layer so large Era-7 cities cost a single drawImage per frame.
 export class TerrainCache {
   private landscape = layer();
   private composite = layer();
   private tiles?: Tile[];
   private staticPlants = new Set<Tile>();
+  private staticBuildings = new Set<string>();
   private wind = false;
   private lightStep = -1;
   private lastPlantCheck = -1;
+  private buildingsSig = '';
   private pixelBudget = 1_850_000;
   private keepLandscapeCache = true;
 
@@ -68,7 +87,9 @@ export class TerrainCache {
       this.composite.canvas.height = 0;
       this.key = '';
       this.version = -1;
+      this.buildingsSig = '';
       this.staticPlants.clear();
+      this.staticBuildings.clear();
     }
   }
 
@@ -76,12 +97,31 @@ export class TerrainCache {
     return this.staticPlants.has(tile);
   }
 
-  private plantsChanged(world: WorldState): boolean {
-    if (this.wind !== (world.weather !== 'clear') || this.lightStep !== Math.floor(world.timeOfDay)) {
-      return true;
+  public bakedBuilding(buildingId: string): boolean {
+    return this.staticBuildings.has(buildingId);
+  }
+
+  private computeBuildingsSig(world: WorldState, nightFactor: number): string {
+    const nightCivic = nightFactor > 0.22 ? 1 : 0;
+    let sig = `${world.buildings.length}:${nightCivic}:`;
+    for (const b of world.buildings) {
+      if (isDynamicBuilding(b)) continue;
+      const lit = b.kind === 'house' ? (isHouseLit(world, b, nightFactor) ? 1 : 0) : nightCivic;
+      sig += `${b.id}@${b.level},${lit};`;
     }
-    if (Math.abs(world.elapsed - this.lastPlantCheck) < 0.65) return false;
+    return sig;
+  }
+
+  private plantsOrBuildingsChanged(world: WorldState, nightFactor: number): boolean {
+    const quarterHour = Math.floor(world.timeOfDay * 4);
+    const strongWind = world.weather === 'storm' || world.weather === 'blizzard';
+    if (this.wind !== strongWind) return true;
+    if (Math.floor(this.lightStep / 4) !== Math.floor(quarterHour / 4)) return true;
+    if (Math.abs(world.elapsed - this.lastPlantCheck) < 0.65 && this.lightStep === quarterHour) {
+      return false;
+    }
     this.lastPlantCheck = world.elapsed;
+    if (this.computeBuildingsSig(world, nightFactor) !== this.buildingsSig) return true;
     for (const t of this.staticPlants) {
       if (t.buildingId || !t.resource || t.resource.burning > 0 || t.resource.growth < 1) return true;
     }
@@ -125,9 +165,14 @@ export class TerrainCache {
   }
 
   public getCanvas(world: WorldState): HTMLCanvasElement {
-    const key = [world.tribeId, world.seed, world.gridW, world.gridH, world.biome, world.season, ...world.unlockedZones].join('/');
+    const key = [world.tribeId, world.seed, world.gridW, world.gridH, world.biome, world.season, world.archStyle, ...world.unlockedZones].join('/');
     const changed = this.tiles !== world.tiles || this.key !== key;
-    if (!changed && world.terrainVersion === this.version && !this.plantsChanged(world)) return this.composite.canvas;
+    const strongWind = world.weather === 'storm' || world.weather === 'blizzard';
+    const isOvercast = world.weather === 'rain' || world.weather === 'storm' || world.weather === 'blizzard';
+    const light = sampleAtmosphere(world.timeOfDay, isOvercast);
+    if (!changed && world.terrainVersion === this.version && !this.plantsOrBuildingsChanged(world, light.nightFactor)) {
+      return this.composite.canvas;
+    }
 
     const visible = world.tiles.filter(t => t.unlocked && t.terrain !== 'sky_void');
     const pal = getSeasonalPalette(world.biome, world.season, world.tribeId);
@@ -172,8 +217,6 @@ export class TerrainCache {
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
     ctx.drawImage(this.landscape.canvas, 0, 0);
     ctx.restore();
-    // In wallpaper mode, release the redundant landscape backing store immediately
-    // after blitting into composite to save ~7–10 MiB of GPU texture memory!
     if (!this.keepLandscapeCache) {
       this.landscape.canvas.width = 0;
       this.landscape.canvas.height = 0;
@@ -181,28 +224,79 @@ export class TerrainCache {
     }
     paintRoads(ctx, world, visible, pal);
 
-    // Bake mature, still plants into the existing composite. A tree that can
-    // obscure a building or another moving tree stays in the depth pass.
-    this.staticPlants.clear();
-    this.wind = world.weather !== 'clear';
-    this.lightStep = Math.floor(world.timeOfDay);
-    const light = sampleAtmosphere(world.timeOfDay, this.wind);
-    const plants = visible.filter(t => t.resource && !t.buildingId).sort((a, b) => a.gx + a.gy - b.gx - b.gy);
-    const obstacles: { gx: number; gy: number }[] = [...world.buildings];
-    for (const tile of plants) {
-      const r = tile.resource!;
-      if (r.growth < 1 || r.burning > 0 || (r.type === 'tree' && (
-        this.wind || obstacles.some(b => {
-          const dx = tile.gx - b.gx, dy = tile.gy - b.gy;
-          return dx + dy > 0 && dx + dy < 7 && Math.abs(dx - dy) < 2.5;
-        })
-      ))) {
-        if (r.type === 'tree') obstacles.push(tile);
-        continue;
+    // Bake shoreline reeds into the static composite when using crisp hand-painted reed sprites!
+    const reedSprite = !pal.snowCovered ? getSprite('props', 13) : undefined;
+    if (reedSprite) {
+      for (const t of reeds) {
+        const { x, y } = project(world, t);
+        paint(ctx, reedSprite, x, y + 3, 15 + (t.gx * 7 + t.gy) % 9);
       }
-      const { x, y } = project(world, tile);
-      if (drawGrove(ctx, world, tile, x, y, 1, pal.snowCovered, light)) this.staticPlants.add(tile);
+      this.sandReedTiles = [];
     }
+
+    // Bake mature still plants AND completed static buildings in strict depth order!
+    // Anything that could obscure a dynamic building (windmill, fountain, scaffold) or
+    // moving tree stays in the per-frame depth pass.
+    this.staticPlants.clear();
+    this.staticBuildings.clear();
+    this.wind = strongWind;
+    this.lightStep = Math.floor(world.timeOfDay * 4);
+    this.lastPlantCheck = world.elapsed;
+    this.buildingsSig = this.computeBuildingsSig(world, light.nightFactor);
+
+    const dynamicObstacles: Array<{ gx: number; gy: number }> = [];
+    for (const b of world.buildings) {
+      if (isDynamicBuilding(b)) dynamicObstacles.push(b);
+    }
+
+    type BakeItem =
+      | { kind: 'plant'; depth: number; tile: Tile }
+      | { kind: 'building'; depth: number; building: Building; tile: Tile };
+    const bakeQueue: BakeItem[] = [];
+    for (const tile of visible) {
+      if (tile.resource && !tile.buildingId) {
+        bakeQueue.push({ kind: 'plant', depth: tile.gx + tile.gy + 0.15, tile });
+      }
+    }
+    for (const b of world.buildings) {
+      if (isDynamicBuilding(b)) continue;
+      const t = tileAt(world, b.gx, b.gy);
+      if (!t?.unlocked) continue;
+      bakeQueue.push({ kind: 'building', depth: b.gx + b.gy + 0.35, building: b, tile: t });
+    }
+    bakeQueue.sort((a, b) => a.depth - b.depth);
+
+    const blocksDynamic = (gx: number, gy: number) =>
+      dynamicObstacles.some((obs) => {
+        const dx = gx - obs.gx;
+        const dy = gy - obs.gy;
+        return dx + dy > 0 && dx + dy <= 4.2 && Math.abs(dx - dy) < 1.85;
+      });
+
+    for (const entry of bakeQueue) {
+      if (entry.kind === 'plant') {
+        const tile = entry.tile;
+        const r = tile.resource!;
+        if (r.growth < 1 || r.burning > 0 || (r.type === 'tree' && (strongWind || blocksDynamic(tile.gx, tile.gy)))) {
+          if (r.type === 'tree') dynamicObstacles.push(tile);
+          continue;
+        }
+        const { x, y } = project(world, tile);
+        if (drawGrove(ctx, world, tile, x, y, 1, pal.snowCovered, light)) {
+          this.staticPlants.add(tile);
+        }
+      } else {
+        const { building: b, tile } = entry;
+        if (blocksDynamic(b.gx, b.gy)) {
+          dynamicObstacles.push(b);
+          continue;
+        }
+        const { x, y } = project(world, tile);
+        drawBuilding(ctx, world, b, x, y, 1, light, pal.snowCovered, false);
+        this.staticBuildings.add(b.id);
+      }
+    }
+
     this.key = key;
     this.tiles = world.tiles;
     this.version = world.terrainVersion;
