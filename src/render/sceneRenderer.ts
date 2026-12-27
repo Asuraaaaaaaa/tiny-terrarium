@@ -380,6 +380,7 @@ export class SceneRenderer {
 
     // 5 & 6. Offscreen twilight/night lighting pass (localized warm cutouts + halos), dappled sun, god rays & seasonal decor
     this.lighting.renderLightingPass(ctx, world, cam, viewW, viewH, atmo);
+    this.drawNightAuroraRibbon(ctx, viewW, viewH, world, atmo);
     this.lighting.drawDappledSunlight(ctx, world, cam, viewW, viewH, atmo, pal.snowCovered);
     this.drawVolumetricGodRays(ctx, viewW, viewH, world);
     this.drawPomodoroBeacon(ctx, world, cam, viewW, viewH);
@@ -1058,6 +1059,42 @@ export class SceneRenderer {
       ctx.ellipse(pos.x + r * 0.7, pos.y + 1.4 * s, r, r * 0.55, 0.2, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
+  }
+
+  private drawNightAuroraRibbon(
+    ctx: CanvasRenderingContext2D,
+    viewW: number,
+    viewH: number,
+    world: WorldState,
+    atmo: SampledAtmosphere,
+  ): void {
+    if (atmo.nightFactor <= 0.35) return;
+    const isPolar = world.biome === 'alpine' || world.tribeId === 'tribe_lindong' || world.season === 'winter';
+    const strength = Math.max(world.auroraIntensity, isPolar ? atmo.nightFactor * 0.52 : 0);
+    if (strength <= 0.08) return;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const t = world.elapsed * 0.24;
+    const a = Math.min(0.22, strength * atmo.nightFactor * 0.22);
+    const grad = ctx.createLinearGradient(viewW * 0.35, 0, viewW, viewH * 0.32);
+    grad.addColorStop(0, 'rgba(72, 238, 198, 0)');
+    grad.addColorStop(0.35, `rgba(76, 242, 196, ${a.toFixed(3)})`);
+    grad.addColorStop(0.68, `rgba(128, 194, 255, ${(a * 0.85).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(186, 134, 255, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(viewW * 0.32, 0);
+    for (let x = viewW * 0.32; x <= viewW + 40; x += 48) {
+      ctx.lineTo(x, viewH * 0.07 + Math.sin(x * 0.0055 + t) * 18 + Math.cos(x * 0.011 - t * 0.7) * 8);
+    }
+    ctx.lineTo(viewW + 40, viewH * 0.26);
+    for (let x = viewW + 40; x >= viewW * 0.32; x -= 48) {
+      ctx.lineTo(x, viewH * 0.2 + Math.sin(x * 0.0055 + t + 0.8) * 14);
+    }
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
   }
 

@@ -377,6 +377,24 @@ export class LightingLayer {
         if (w.kind !== 'boat') continue;
         pushLight(w.gx, w.gy, 0.2, 26, isCanal ? 'crimson' : 'warm', 0.34 * night, -4);
       }
+
+      // Warm bridgehead lanterns illuminating stone/wood arch bridges & water beneath!
+      let bridgeLights = 0;
+      for (const t of world.tiles) {
+        if (!t.unlocked || !t.bridge) continue;
+        // Sample every other bridge span tile to keep glow soft and well-spaced
+        if ((t.gx + t.gy) % 2 !== 0) continue;
+        pushLight(
+          t.gx,
+          t.gy,
+          1.35,
+          34,
+          isCanal ? 'crimson' : isAstral ? 'cool' : 'warm',
+          0.3 * night,
+          -6,
+        );
+        if (++bridgeLights >= 8) break;
+      }
     }
 
     // 1. Atmospheric veil with localized warm light cutouts on the 1/3-scale offscreen canvas

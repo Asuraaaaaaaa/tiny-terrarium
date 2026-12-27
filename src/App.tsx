@@ -607,6 +607,14 @@ export function App() {
     if (getInitialCruiseOverride()) {
       world.wallpaperCruise = true;
     }
+    const hourParam = new URLSearchParams(window.location.search).get('hour');
+    if (preview && hourParam !== null) {
+      const h = parseFloat(hourParam);
+      if (Number.isFinite(h)) {
+        world.timeMode = 'cycle';
+        world.timeOfDay = ((h % 24) + 24) % 24;
+      }
+    }
 
     realmRef.current = realm;
     worldRef.current = world;
