@@ -852,11 +852,81 @@ function updateVillagers(world: WorldState, dt: number): void {
 }
 
 function updateWildlife(world: WorldState, dt: number): void {
+  // Backfill cozy micro-fauna (ducks, forest deer, river koi) for legacy saves too
+  let duckCount = 0;
+  let deerCount = 0;
+  let koiCount = 0;
+  for (const w of world.wildlife) {
+    if (w.kind === 'duck') duckCount++;
+    else if (w.kind === 'deer') deerCount++;
+    else if (w.kind === 'koi') koiCount++;
+  }
+  if (duckCount < 2) {
+    const waterTile = world.tiles.find((t) => t.unlocked && t.terrain === 'water' && !t.bridge && t.gy > 13 && t.gy < 27);
+    if (waterTile) {
+      world.wildlife.push({
+        id: `duck_${duckCount}_${Math.floor(world.elapsed)}`,
+        kind: 'duck',
+        gx: waterTile.gx,
+        gy: waterTile.gy + (duckCount === 0 ? 0 : 2.5),
+        z: 0,
+        vx: 0,
+        vy: duckCount % 2 === 0 ? 0.34 : -0.32,
+        phase: Math.random() * 6,
+        color: '#276b53',
+      });
+    }
+  }
+  if (koiCount < 3) {
+    const waterTile = world.tiles.find(
+      (t) => t.unlocked && t.terrain === 'water' && t.gy > 15 + koiCount * 3 && t.gy < 28,
+    );
+    if (waterTile) {
+      world.wildlife.push({
+        id: `koi_${koiCount}_${Math.floor(world.elapsed)}`,
+        kind: 'koi',
+        gx: waterTile.gx,
+        gy: waterTile.gy,
+        z: 0,
+        vx: 0.14,
+        vy: koiCount % 2 === 0 ? 0.24 : -0.22,
+        phase: Math.random() * 6,
+        color: koiCount % 2 === 0 ? '#e8683a' : '#f2b844',
+      });
+    }
+  }
+  if (deerCount < 2) {
+    const forestTile = world.tiles.find(
+      (t) =>
+        t.unlocked &&
+        (t.terrain === 'forest_floor' || t.terrain === 'grass') &&
+        !t.buildingId &&
+        !t.roadLevel &&
+        Math.hypot(t.gx - 12, t.gy - 16) < 8,
+    );
+    if (forestTile) {
+      world.wildlife.push({
+        id: `deer_${deerCount}_${Math.floor(world.elapsed)}`,
+        kind: 'deer',
+        gx: forestTile.gx,
+        gy: forestTile.gy,
+        z: 0,
+        vx: 0.25,
+        vy: 0.15,
+        phase: Math.random() * 6,
+        color: '#b97b49',
+      });
+    }
+  }
+
   for (const w of world.wildlife) {
     w.phase += dt * 2.5;
     if (w.kind === 'bird') {
-      w.gx += w.vx * dt;
-      w.gy += w.vy * dt;
+      // Birds swoop slightly faster when passing over busy villagers (startled flutter feel)
+      const nearBusy = world.villagers.some((v) => Math.abs(v.gx - w.gx) < 2.2 && Math.abs(v.gy - w.gy) < 2.2);
+      const boost = nearBusy ? 1.55 : 1;
+      w.gx += w.vx * boost * dt;
+      w.gy += w.vy * boost * dt;
       if (w.gx < 0) w.gx = world.gridW - 1;
       if (w.gx > world.gridW) w.gx = 1;
       if (w.gy < 0) w.gy = world.gridH - 1;
@@ -889,6 +959,42 @@ function updateWildlife(world: WorldState, dt: number): void {
         w.gy = ny;
       } else {
         w.vx = -w.vx;
+        w.vy = -w.vy;
+      }
+    } else if (w.kind === 'deer') {
+      // Forest deer graze peacefully, then raise heads & trot away if a villager gets close!
+      const closeVillager = world.villagers.find((v) => Math.hypot(v.gx - w.gx, v.gy - w.gy) < 3.6);
+      if (closeVillager) {
+        const dx = w.gx - closeVillager.gx;
+        const dy = w.gy - closeVillager.gy;
+        const dist = Math.max(0.2, Math.hypot(dx, dy));
+        w.vx = (dx / dist) * 1.15;
+        w.vy = (dy / dist) * 1.15;
+      } else if (Math.random() < dt * 0.4) {
+        w.vx = (Math.random() - 0.5) * 0.52;
+        w.vy = (Math.random() - 0.5) * 0.52;
+      }
+      const nx = w.gx + w.vx * dt;
+      const ny = w.gy + w.vy * dt;
+      const t = tileAt(world, nx, ny);
+      if (t && t.unlocked && (t.terrain === 'grass' || t.terrain === 'forest_floor') && !t.buildingId) {
+        w.gx = nx;
+        w.gy = ny;
+      } else {
+        w.vx = -w.vx * 0.7;
+        w.vy = -w.vy * 0.7;
+      }
+    } else if (w.kind === 'duck' || w.kind === 'koi') {
+      const speedScale = w.kind === 'koi' ? 0.7 : 1;
+      const nextY = w.gy + w.vy * speedScale * dt;
+      const nextX = w.gx + Math.sin(w.phase * 0.45) * 0.16 * dt;
+      const waterAtNext = world.tiles.find(
+        (t) => t.unlocked && t.terrain === 'water' && Math.abs(t.gx - nextX) < 1.5 && t.gy === Math.round(nextY),
+      );
+      if (waterAtNext && nextY > 11 && nextY < 30) {
+        w.gy = nextY;
+        w.gx += (waterAtNext.gx - w.gx) * Math.min(1, dt * 1.6);
+      } else {
         w.vy = -w.vy;
       }
     } else if (w.kind === 'boat') {

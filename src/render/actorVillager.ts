@@ -83,9 +83,13 @@ function wrist(kind: Prop, wave: number, shoulder: number, sy: number, swing: nu
     case 'wrench': return working ? [shoulder+4.37+wave,sy+2.72+3.78*wave] : [shoulder+3.72-swing*.45,sy+5.67];
     case 'none':
       if (v.task === 'celebrate') return [shoulder+4.69,sy-4.67+1.4*wave];
-      if (v.task === 'pet_care') return [shoulder+4.7+wave,sy+6.88];
+      if (v.task === 'pet_care') return [shoulder+5.2+wave*0.9,sy+8.2+Math.abs(wave)*0.5];
       if (v.task === 'socialize' || v.task === 'warm' || v.task === 'attend_ceremony') return [shoulder+4.31,sy+3.8+wave];
       if (v.task === 'rest_sick') return [shoulder+1.58,sy+2.54];
+      // Occasional cozy stretch during quiet idle moments!
+      if (v.task === 'idle' && !working && (v.name.charCodeAt(0) % 4 === 0)) {
+        return [shoulder + 3.4, sy - 2.6 + wave * 1.1];
+      }
       return [shoulder+.11-swing,sy+8.54-Math.abs(swing)*.43];
   }
 }
@@ -95,9 +99,10 @@ function figure(c: Brush, v: Villager, wedding: Wedding, rain: boolean, tool: Pr
   const wave = Math.sin(t);
   const stride = running ? 4.9 : walking ? 3.73 : 0;
   const mourning = task === 'mourn' || task === 'rest_sick';
+  const petting = !walking && task === 'pet_care';
   const working = !walking && (task === 'build' || task === 'gather' || task === 'farm' || task === 'pet_care');
-  const bow = working ? .48 + wave*.28 : mourning ? .31 : stage === 'elder' ? .23 : running ? .25 : walking ? .11 : .03;
-  const bendY = working ? 1.32 + wave : 0;
+  const bow = petting ? .66 + wave * .12 : working ? .48 + wave*.28 : mourning ? .31 : stage === 'elder' ? .23 : running ? .25 : walking ? .11 : .03;
+  const bendY = petting ? 3.2 : working ? 1.32 + wave : 0;
   const hip = -11.43 + (walking ? .51*Math.cos(t*2) : 0) + bendY;
   const sx = Math.sin(bow) * 7.52;
   const sy = hip - Math.cos(bow) * 7.35 - (walking ? 0 : wave*.19);

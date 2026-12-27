@@ -223,3 +223,76 @@ export function sheep(c: Brush, t: number, still: boolean) {
   oval(c,'#130f10',2.58,.07,.36);
   oval(c,'#ffedd2',2.47,-.04,.12);
 }
+
+/** Graceful forest sika deer with white spots & antlers; raises head when villagers approach. */
+export function deer(c: Brush, t: number, alert: boolean) {
+  const hide = '#b97b49';
+  const hideDark = '#80502f';
+  const stride = alert ? 2.4 : 0.85;
+  const height = 7.4 - (alert ? Math.cos(t * 2) * 0.42 : 0);
+  shadow(c, 7.2);
+  legs(c, true, t * (alert ? 2.2 : 1.1), stride, height, hideDark, dark);
+  c.save();
+  c.translate(0, -height);
+  const bodyGrad = shade(c, 0, -3.2, 0, 2.6, tone(hide, 0.35), hide, tone(hide, -0.35));
+  // Slender deer torso
+  fill(c, bodyGrad, 'M-5.2 -0.6Q-4.5 -3.1 -0.6 -2.6Q2.8 -2.6 4.4 -3.1Q5.5 -1.3 4.2 1.1Q2.0 2.1 -1.2 1.5Q-4.8 1.9 -5.2 -0.6');
+  // White sika spots on back
+  oval(c, cream, -2.4, -1.2, 0.48, 0.36);
+  oval(c, cream, -0.6, -1.5, 0.52, 0.38);
+  oval(c, cream, 1.3, -1.2, 0.44, 0.34);
+  // White underside & tiny tail
+  oval(c, cream, -5.2, -0.9, 0.95, 0.7, -0.4);
+  // Long slender neck & head (alert raises head high, calm grazes slightly)
+  c.save();
+  c.translate(3.6, -2.0);
+  c.rotate(alert ? -0.18 : 0.25 + Math.sin(t) * 0.16);
+  line(c, hide, 2.2, 0, 0.4, 1.4, -4.4);
+  line(c, cream, 0.9, 0.9, -0.2, 1.9, -3.6);
+  // Head & ears
+  fill(c, bodyGrad, 'M0.6 -4.6Q2.2 -5.8 4.4 -4.5L4.8 -3.6Q3.2 -2.9 1.0 -3.5Z');
+  fill(c, hideDark, 'M0.5 -4.9L-0.6 -6.8L1.4 -5.6Z');
+  // Delicate antlers
+  stroke(c, '#6b4d35', 0.45, 'M1.2 -5.5L0.6 -8.4M0.9 -7.1L1.9 -8.0M1.8 -5.4L2.5 -8.1');
+  oval(c, dark, 4.5, -4.0, 0.38);
+  oval(c, '#1c1816', 2.4, -4.5, 0.34);
+  c.restore();
+  c.restore();
+  legs(c, false, t * (alert ? 2.2 : 1.1), stride, height, hide, dark);
+}
+
+/** Mother mallard duck gliding with a V-wake and a trailing fluffy duckling. */
+export function duckFlock(c: Brush, t: number) {
+  const bob = Math.sin(t) * 0.35;
+  // Soft V-shaped water ripples behind mother & duckling
+  stroke(c, '#f2fff8a6', 0.55, 'M4.2 1.2Q-1.5 2.4 -11.5 3.6M4.2 1.2Q-2.5 0.2 -10.5 -1.1');
+  // Mother duck
+  c.save();
+  c.translate(1.5, bob);
+  oval(c, '#2d53573f', 0, 1.3, 4.5, 1.3);
+  fill(c, shade(c, -4, -3, 4, 2, '#d8c4a0', '#9f8261', '#69533e'),
+    'M-4.3 -0.4Q-2.6 -2.6 1.5 -2.2Q4.2 -1.9 4.4 0.1Q2.2 1.7 -2.4 1.3L-4.8 0.4Z');
+  // Mallard emerald head & yellow bill
+  oval(c, '#276b53', 3.4, -2.5, 1.55, 1.35);
+  oval(c, '#f4f7f2', 3.0, -1.4, 1.1, 0.42);
+  fill(c, '#e8b038', 'M4.6 -2.6L6.8 -2.1L4.6 -1.6Z');
+  oval(c, '#161618', 3.9, -2.7, 0.28);
+  c.restore();
+  // Trailing golden duckling
+  c.save();
+  c.translate(-6.4, 0.9 - bob * 0.7);
+  oval(c, '#2d535735', 0, 0.9, 2.2, 0.7);
+  oval(c, '#f4cf58', 0, -0.3, 1.9, 1.2);
+  oval(c, '#fae07a', 1.4, -1.5, 0.95, 0.85);
+  fill(c, '#de8b30', 'M2.1 -1.6L3.2 -1.3L2.1 -1.0Z');
+  c.restore();
+}
+
+/** Translucent golden/vermilion koi undulating smoothly beneath river surface. */
+export function koi(c: Brush, t: number, color: string) {
+  const wag = Math.sin(t) * 1.4;
+  c.globalAlpha = 0.74;
+  fill(c, color, `M4.2 0Q2.0 -1.6 -1.6 -0.8L-4.8 ${-0.2 + wag * 0.4}L-6.8 ${-1.4 + wag}L-5.6 ${wag * 0.5}L-6.6 ${1.5 + wag}L-4.6 ${0.4 + wag * 0.4}Q-1.6 1.0 2.0 1.5Q4.2 0.8 4.2 0Z`);
+  oval(c, '#fff6e4', 1.2, -0.2, 1.3, 0.65);
+  oval(c, '#e35535', 2.4, 0.1, 0.75, 0.48);
+}

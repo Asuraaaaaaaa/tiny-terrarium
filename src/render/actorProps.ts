@@ -17,14 +17,15 @@ export function parasol(c: Brush, color: string) {
 
 function basket(c: Brush, item: ResourceKey) {
   if (item === 'wood') {
+    // Prominent timber bundle carried cleanly for clear desktop silhouette
     for (let i = 0; i < 3; i++) {
-      const x = i === 1 ? 2.95 : 3.58;
-      const y = -i * 1.71;
-      line(c, i === 1 ? '#5e3c29' : '#90603b', 1.97, x-7.38,y-.76,x,y);
-      oval(c,'#e5bc80',x,y,1.02);
-      oval(c,'#976635',x,y,.41);
+      const x = i === 1 ? 4.4 : 5.2;
+      const y = -i * 1.75;
+      line(c, i === 1 ? '#5e3c29' : '#90603b', 2.15, x - 10.6, y - 0.95, x, y);
+      oval(c, '#e5bc80', x, y, 1.08);
+      oval(c, '#976635', x, y, 0.42);
     }
-    line(c, '#edc88a',.5,-1,-4.9,-1.55,.36);
+    line(c, '#edc88a', 0.55, -1, -5.2, -1.6, 0.4);
     return;
   }
   if (item === 'herbs') {
@@ -111,11 +112,17 @@ export function handProp(c: Brush, kind: Prop, v: Villager, wristY: number, wave
       fill(c,'#f7e3ba','M-2.4 -.44L-1.93 -2.59L0 -1.52L2.47 -3L1.86 -.41L-.22 .39Z');
       break;
     case 'torch':
-      line(c,handle,1.05,0,3.5,0,-5);
-      line(c,'#302727',1.86,0,-4.4,0,-5.9);
-      c.scale(1,1+.07*wave);
-      fill(c,'#f47822','M-1 -5.5Q-2 -7 0 -10.2L.56 -8L1.42 -8.5Q2 -5.8 0 -5.4Z');
-      oval(c,'#fff3a4',.05,-6.92,.82,1.5,.23);
+      // Nightwatch brass lantern hanging from wooden pole (warm clear silhouette!)
+      line(c, handle, 1.0, 0, 2.5, 0, -6.5);
+      line(c, '#3d2c24', 0.75, 0, -6.4, 2.8, -6.4);
+      c.save();
+      c.translate(2.8, -4.4);
+      c.rotate(wave * 0.14);
+      fill(c, '#42322b', 'M-1.5 -2.2H1.5L1.1 -1.3H-1.1Z');
+      fill(c, '#ffcb57', 'M-1.1 -1.3H1.1L1.3 1.4H-1.3Z');
+      oval(c, '#fff7c4', 0, 0.1, 0.72, 1.05);
+      fill(c, '#42322b', 'M-1.4 1.4H1.4L1.0 2.1H-1.0Z');
+      c.restore();
       break;
     case 'wrench':
       c.rotate(.46);
@@ -154,6 +161,8 @@ export function handProp(c: Brush, kind: Prop, v: Villager, wristY: number, wave
       stroke(c,handle,.68,'M-1 1Q8 -9 12 -6');
       line(c,'#ffefd9c4',.36,12,-6,13,-wristY+.5);
       oval(c,'#c83c29',13,-wristY+.21,.63,1);
+      // Subtle water ring ripple around bobber
+      stroke(c, '#dcf6ff99', 0.42, `M${11.2 - wave * 0.4} ${-wristY + 0.6}Q13 ${-wristY + 1.6} ${14.8 + wave * 0.4} ${-wristY + 0.6}`);
       break;
     case 'painting':
       line(c,handle,.6,1,-wristY,4,-5,7,-wristY);

@@ -1,5 +1,5 @@
 import type { Wildlife } from '../world/types';
-import { sheep } from './actorFauna';
+import { deer, duckFlock, koi, sheep } from './actorFauna';
 import { CYCLE, fill, line, oval, stamp, tone, type Brush } from './actorPaint';
 import { watercraft } from './actorVessels';
 
@@ -70,6 +70,17 @@ export function drawWildlife(
     case 'boat':
       stamp(ctx,sx,sy+Math.sin(w.phase*2)*.63*scale,scale*(orientalBoat ? .94 : .81),dir,
         'boat'+orientalBoat,[21,22,38,28],10,w.phase*2%CYCLE,(c,t)=>watercraft(c,t,orientalBoat,false,true));
+      break;
+    case 'duck':
+      stamp(ctx, sx, sy, scale * 0.92, dir, 'duck_flock', [12, 7, 22, 12], 8, w.phase * 1.4, (c, t) => duckFlock(c, t));
+      break;
+    case 'deer': {
+      const alert = Math.hypot(w.vx, w.vy) > 0.75;
+      stamp(ctx, sx, sy, scale * 0.96, dir, 'deer|' + alert, [10, 18, 22, 21], 12, w.phase * (alert ? 2.1 : 0.9), (c, t) => deer(c, t, alert));
+      break;
+    }
+    case 'koi':
+      stamp(ctx, sx, sy, scale * 0.85, dir, 'koi|' + w.color, [9, 5, 16, 10], 8, w.phase * 1.8, (c, t) => koi(c, t, w.color));
       break;
   }
 }

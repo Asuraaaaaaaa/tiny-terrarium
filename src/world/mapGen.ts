@@ -384,6 +384,60 @@ export function createWildlife(tiles: Tile[], gridW: number, gridH: number, biom
       phase: 0,
       color: '#a36b42',
     });
+    // Gliding river duck flocks & shimmering koi beneath bridges!
+    for (let d = 0; d < 2; d++) {
+      const rp = riverTiles[Math.floor(riverTiles.length * (0.28 + d * 0.42))];
+      if (rp) {
+        list.push({
+          id: nextId('wf'),
+          kind: 'duck',
+          gx: rp.gx,
+          gy: rp.gy,
+          z: 0,
+          vx: 0,
+          vy: d % 2 === 0 ? 0.32 : -0.3,
+          phase: d * 2.1,
+          color: '#276b53',
+        });
+      }
+    }
+    for (let k = 0; k < 3; k++) {
+      const rp = riverTiles[Math.floor(riverTiles.length * (0.2 + k * 0.28))];
+      if (rp) {
+        list.push({
+          id: nextId('wf'),
+          kind: 'koi',
+          gx: rp.gx,
+          gy: rp.gy,
+          z: 0,
+          vx: 0.14,
+          vy: k % 2 === 0 ? 0.24 : -0.22,
+          phase: k * 1.9,
+          color: k % 2 === 0 ? '#e8683a' : '#f2b844',
+        });
+      }
+    }
+  }
+
+  // Forest-edge sika deer that graze and alertly trot away when villagers approach
+  const deerTiles = tiles.filter(
+    (t) => t.unlocked && (t.terrain === 'forest_floor' || t.terrain === 'grass') && !t.buildingId && Math.hypot(t.gx - 11.5, t.gy - 16) < 6,
+  );
+  for (let i = 0; i < Math.min(2, deerTiles.length); i++) {
+    const dtTile = deerTiles[Math.floor((i * 0.6 + 0.2) * deerTiles.length)];
+    if (dtTile) {
+      list.push({
+        id: nextId('wf'),
+        kind: 'deer',
+        gx: dtTile.gx,
+        gy: dtTile.gy,
+        z: 0,
+        vx: 0.2,
+        vy: 0.15,
+        phase: i * 2.4,
+        color: '#b97b49',
+      });
+    }
   }
 
   return list;

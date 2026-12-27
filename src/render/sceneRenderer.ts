@@ -158,7 +158,7 @@ export class SceneRenderer {
     world.beasts.forEach(mark);
     world.ceremonies.forEach(mark);
     if (world.activeEvent) mark(world.activeEvent);
-    for (const a of world.wildlife) if (a.kind === 'sheep') mark(a);
+    for (const a of world.wildlife) if (a.kind === 'sheep' || a.kind === 'deer') mark(a);
     const overlaps = (column: number, depth: number) =>
       foreground.get(column)?.some(d => d < depth && d > depth - 8);
 
@@ -287,12 +287,13 @@ export class SceneRenderer {
     for (const w of world.wildlife) {
       const t = tileAt(world, w.gx, w.gy);
       if (w.kind !== 'bird' && (!t || !t.unlocked)) continue;
-      if (w.kind === 'boat' && t?.bridge) continue;
-      const baseElev = w.kind === 'boat' ? 0 : t?.elevation ?? 1;
+      if ((w.kind === 'boat' || w.kind === 'duck') && t?.bridge) continue;
+      const isWaterCreature = w.kind === 'boat' || w.kind === 'duck' || w.kind === 'koi';
+      const baseElev = isWaterCreature ? 0 : t?.elevation ?? 1;
       const pos = gridToScreen(w.gx, w.gy, baseElev + w.z, cam, viewW, viewH, world.gridW, world.gridH);
       if (!inView(pos.x, pos.y)) continue;
       items.push({
-        depth: w.kind === 'bird' ? 120 : w.gx + w.gy + 0.42,
+        depth: w.kind === 'bird' ? 120 : w.kind === 'koi' ? w.gx + w.gy - 0.1 : w.gx + w.gy + 0.42,
         draw: () => drawWildlife(ctx, w, pos.x, pos.y, s, atmo.nightFactor, orientalBoats),
       });
     }
