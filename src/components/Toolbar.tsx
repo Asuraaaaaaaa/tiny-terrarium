@@ -1,5 +1,7 @@
+import { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
+  Camera,
   Clock,
   CloudRain,
   CloudSun,
@@ -18,10 +20,12 @@ import {
   Pause,
   Play,
   RotateCcw,
+  SlidersHorizontal,
   Sparkles,
   Sprout,
   Sun,
   Timer,
+  Trees,
   UserPlus,
   Users,
   Video,
@@ -107,6 +111,8 @@ interface ToolbarProps {
   onToggleCruise: () => void;
   onToggleCinemaTour: () => void;
   onToggleChronicle: () => void;
+  onPruneRoads: () => void;
+  onCaptureWallpaperPng: () => void;
   onResetCamera: () => void;
   onResetWorld: () => void;
   onEnterWallpaperMode: () => void;
@@ -122,7 +128,7 @@ const TOOLS: Array<{
   {
     id: 'inspect',
     label: '观察档案',
-    hint: '点居民看履历并可「跟随镜头」逛一天 · 点建筑看署名 · 滚轮缩放拖拽漫游群岛',
+    hint: '点居民/宠物看档案 · 双击平滑特写跟随 · 滚轮以光标为中心缩放 · WASD/拖拽漫游群岛',
     key: '1',
     icon: Compass,
   },
@@ -230,11 +236,26 @@ export function Toolbar({
   onToggleCruise,
   onToggleCinemaTour,
   onToggleChronicle,
+  onPruneRoads,
+  onCaptureWallpaperPng,
   onResetCamera,
   onResetWorld,
   onEnterWallpaperMode,
 }: ToolbarProps) {
   const activeMeta = TOOLS.find((t) => t.id === activeTool) ?? TOOLS[0];
+  const [studioOpen, setStudioOpen] = useState(false);
+  const studioRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!studioOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (studioRef.current && !studioRef.current.contains(e.target as Node)) {
+        setStudioOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onDown);
+    return () => window.removeEventListener('pointerdown', onDown);
+  }, [studioOpen]);
 
   return (
     <>
@@ -289,59 +310,7 @@ export function Toolbar({
           {hud.festivalName && <span className="alert-pill fest">✨ {hud.festivalName}</span>}
         </div>
 
-        <div className="glass-pill">
-          {BIOMES.map((b) => (
-            <button
-              key={b.id}
-              type="button"
-              className={`icon-btn ${hud.biome === b.id ? 'active' : ''}`}
-              onClick={() => onSelectBiome(b.id)}
-            >
-              {b.label}
-            </button>
-          ))}
-
-          <button
-            type="button"
-            className="icon-btn active"
-            onClick={onCycleArchStyle}
-            title="切换文明建筑美学流派：混搭群岛 / 东方水乡飞檐 / 欧式田园蒸汽 / 北欧木构"
-          >
-            <Landmark size={12} />
-            {STYLE_LABEL[hud.archStyle]}
-          </button>
-
-          <span className="stat-divider" />
-
-          <button
-            type="button"
-            className={`icon-btn ${hud.pomodoroActive ? 'active' : ''}`}
-            onClick={onTogglePomodoro}
-            title="桌面陪跑番茄钟（25分钟专注期间居民建造加速，结束全镇放烟花庆祝！）"
-          >
-            <Timer size={13} />
-            {hud.pomodoroActive ? hud.pomodoroText : '专注'}
-          </button>
-
-          <button
-            type="button"
-            className={`icon-btn ${hud.syncRealWeather ? 'active' : ''}`}
-            onClick={onToggleRealWeather}
-            title="同步你所在城市的真实天气（下雨时居民自动撑伞）"
-          >
-            <CloudSun size={13} />
-            {hud.syncRealWeather && hud.liveWeatherBadge ? hud.liveWeatherBadge : '天气'}
-          </button>
-
-          <button
-            type="button"
-            className={`icon-btn ${hud.timeMode === 'realtime' ? 'active' : ''}`}
-            onClick={onToggleTimeMode}
-            title="同步现实时间 / 加速昼夜循环"
-          >
-            <Clock size={13} />
-          </button>
-
+        <div className="glass-pill top-controls-pill" ref={studioRef}>
           <button type="button" className="icon-btn" onClick={onTogglePause} title="暂停 / 继续 (Space)">
             {paused ? <Play size={13} /> : <Pause size={13} />}
           </button>
@@ -358,15 +327,6 @@ export function Toolbar({
 
           <button
             type="button"
-            className={`icon-btn ${wallpaperCruise ? 'active' : ''}`}
-            onClick={onToggleCruise}
-            title="壁纸模式慢镜头航拍巡游"
-          >
-            <Video size={13} />
-          </button>
-
-          <button
-            type="button"
             className={`icon-btn ${cinemaTour ? 'active' : ''}`}
             onClick={onToggleCinemaTour}
             title="电影巡游（纯享屏保：隐藏全部 UI 慢镜巡览全岛，按 C / Esc 退出）"
@@ -375,9 +335,11 @@ export function Toolbar({
             巡游
           </button>
 
+          <span className="stat-divider" />
+
           <button
             type="button"
-            className="icon-btn active"
+            className="icon-btn"
             onClick={onOpenNewspaper}
             title="《微境社区早报》：查看各小区邻里八卦、社区评比与猫狗萌宠趣闻"
           >
@@ -408,44 +370,158 @@ export function Toolbar({
 
           <button
             type="button"
-            className="icon-btn"
-            onClick={onOpenTimelapse}
-            title={`文明延时摄影馆（已收录 ${timelapseCount} 帧成长记忆）`}
-          >
-            <Film size={13} />
-          </button>
-
-          <button type="button" className="icon-btn" onClick={onResetCamera} title="复位全景视角">
-            <Maximize2 size={13} />
-          </button>
-
-          <button
-            type="button"
             className={`icon-btn ${!muted || showSoundMixer ? 'active' : ''}`}
             onClick={onToggleSoundMixer}
-            title="自然环境声景混音台（细雨/溪水/篝火/鸟鸣虫吟/钟楼报时）"
+            title="自然环境声景混音台"
           >
             {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
           </button>
 
           <button
             type="button"
-            className={`icon-btn ${showChronicle ? 'active' : ''}`}
-            onClick={onToggleChronicle}
-            title="微境编年史"
+            className={`icon-btn ${hud.pomodoroActive ? 'active' : ''}`}
+            onClick={onTogglePomodoro}
+            title="桌面陪跑番茄钟（25分钟专注期间居民建造加速，结束全镇放烟花庆祝！）"
           >
-            <BookOpen size={13} />
+            <Timer size={13} />
+            {hud.pomodoroActive ? hud.pomodoroText : '专注'}
           </button>
+
+          <span className="stat-divider" />
 
           <button
             type="button"
-            className={`icon-btn ${confirmReset ? 'danger-btn' : ''}`}
-            onClick={onResetWorld}
-            title="重塑全新世界（需二次点击）"
+            className={`icon-btn ${studioOpen ? 'active' : ''}`}
+            onClick={() => setStudioOpen((v) => !v)}
+            title="展开景致、镜头与微境工坊设定"
           >
-            <RotateCcw size={13} />
-            {confirmReset ? '确认?' : ''}
+            <SlidersHorizontal size={13} />
+            景致 ▾
           </button>
+
+          {studioOpen && (
+            <div className="studio-popover">
+              <div className="studio-section-title">地貌与建筑美学</div>
+              <div className="studio-row">
+                {BIOMES.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    className={`icon-btn ${hud.biome === b.id ? 'active' : ''}`}
+                    onClick={() => onSelectBiome(b.id)}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="icon-btn active"
+                  onClick={onCycleArchStyle}
+                  title="切换文明建筑美学流派"
+                >
+                  <Landmark size={12} />
+                  {STYLE_LABEL[hud.archStyle]}
+                </button>
+              </div>
+
+              <div className="studio-section-title">时间、天气与航拍</div>
+              <div className="studio-row">
+                <button
+                  type="button"
+                  className={`icon-btn ${hud.timeMode === 'realtime' ? 'active' : ''}`}
+                  onClick={onToggleTimeMode}
+                >
+                  <Clock size={12} />
+                  {hud.timeMode === 'realtime' ? '现实同步' : '加速昼夜'}
+                </button>
+                <button
+                  type="button"
+                  className={`icon-btn ${hud.syncRealWeather ? 'active' : ''}`}
+                  onClick={onToggleRealWeather}
+                >
+                  <CloudSun size={12} />
+                  {hud.syncRealWeather && hud.liveWeatherBadge ? hud.liveWeatherBadge : '现实天气'}
+                </button>
+                <button
+                  type="button"
+                  className={`icon-btn ${wallpaperCruise ? 'active' : ''}`}
+                  onClick={onToggleCruise}
+                >
+                  <Video size={12} />
+                  壁纸航拍
+                </button>
+              </div>
+
+              <div className="studio-section-title">记录、整理与视图</div>
+              <div className="studio-row">
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => {
+                    onCaptureWallpaperPng();
+                    setStudioOpen(false);
+                  }}
+                >
+                  <Camera size={12} />
+                  高清拍照
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => {
+                    onPruneRoads();
+                    setStudioOpen(false);
+                  }}
+                  title="将多余的 2×2 格子石板路整理为自然街巷与街角小花圃"
+                >
+                  <Trees size={12} />
+                  整理街巷
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => {
+                    onOpenTimelapse();
+                    setStudioOpen(false);
+                  }}
+                >
+                  <Film size={12} />
+                  延时({timelapseCount})
+                </button>
+                <button
+                  type="button"
+                  className={`icon-btn ${showChronicle ? 'active' : ''}`}
+                  onClick={() => {
+                    onToggleChronicle();
+                    setStudioOpen(false);
+                  }}
+                >
+                  <BookOpen size={12} />
+                  编年史
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => {
+                    onResetCamera();
+                    setStudioOpen(false);
+                  }}
+                >
+                  <Maximize2 size={12} />
+                  复位全景
+                </button>
+                <button
+                  type="button"
+                  className={`icon-btn ${confirmReset ? 'danger-btn' : ''}`}
+                  onClick={onResetWorld}
+                  title="重塑全新世界（需二次点击）"
+                >
+                  <RotateCcw size={12} />
+                  {confirmReset ? '确认重塑?' : '重塑世界'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

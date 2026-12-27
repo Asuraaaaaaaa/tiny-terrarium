@@ -22,7 +22,7 @@ import { loadIllustrations } from './render/illustrations';
 import { setActorCacheBudget, trimActorCache } from './render/actorPaint';
 import { createShowcase } from './world/showcase';
 import { pickSubject } from './render/picking';
-import { SceneRenderer } from './render/sceneRenderer';
+import { SceneRenderer, type HoverCursorState } from './render/sceneRenderer';
 import { backingRatio, cadence, nextDeadline } from './engine/cadence';
 import { createBottleBlob, parseBottleText, renameVillagerAndLinks } from './world/bottle';
 import { triggerDemoCeremony } from './world/ceremonies';
@@ -46,7 +46,7 @@ import {
 } from './world/realm';
 import { fetchLocalLiveWeather } from './world/realWeather';
 import { advancePomodoro, applyWorldTool, stepWorld, triggerQuickMiracle } from './world/simulation';
-import { pruneRedundantRoads } from './world/civilization';
+import { buildingDisplayName, pruneRedundantRoads, roleLabel } from './world/civilization';
 import { addChronicle } from './world/storyteller';
 import {
   captureCanvasFrame,
@@ -216,6 +216,8 @@ export function App() {
     origPanX: 0,
     origPanY: 0,
   });
+  const hoverRef = useRef<HoverCursorState | null>(null);
+  const pressedKeysRef = useRef<Set<string>>(new Set());
 
   const safePersist = useCallback((w: WorldState) => {
     if (guestRef.current) return; // Never overwrite user's own world during Guest Visit!
@@ -850,6 +852,23 @@ export function App() {
         }
       }
 
+      if (modeRef.current === 'interactive' && pressedKeysRef.current.size > 0) {
+        const keys = pressedKeysRef.current;
+        let mx = 0;
+        let my = 0;
+        if (keys.has('w') || keys.has('arrowup')) my += 1;
+        if (keys.has('s') || keys.has('arrowdown')) my -= 1;
+        if (keys.has('a') || keys.has('arrowleft')) mx += 1;
+        if (keys.has('d') || keys.has('arrowright')) mx -= 1;
+        if (mx !== 0 || my !== 0) {
+          if (followRef.current) setFollowingVillagerId(null);
+          if (followPetRef.current) setFollowingPetId(null);
+          const panSpd = (keys.has('shift') ? 460 : 280) / Math.max(0.5, cameraRef.current.zoom);
+          cameraRef.current.targetPanX = Math.max(-720, Math.min(720, cameraRef.current.targetPanX + mx * panSpd * rawDt));
+          cameraRef.current.targetPanY = Math.max(-460, Math.min(460, cameraRef.current.targetPanY + my * panSpd * rawDt));
+        }
+      }
+
       updateCamera(cameraRef.current, rawDt);
 
       if (!pausedRef.current) {
@@ -860,7 +879,8 @@ export function App() {
       }
 
       const ratio = backingRatio(profile, window.devicePixelRatio || 1, width, height);
-      renderer.render(cvs, w, cameraRef.current, modeRef.current === 'interactive' && !cinemaRef.current, ratio);
+      const showInteractiveUi = modeRef.current === 'interactive' && !cinemaRef.current;
+      renderer.render(cvs, w, cameraRef.current, showInteractiveUi, ratio, showInteractiveUi ? hoverRef.current : null);
       if (!initialSnapTaken) {
         initialSnapTaken = true;
         if (!preview && loadTimelapseFrames().length === 0) captureTimelapseSnapshot('初见微境');
@@ -941,7 +961,11 @@ export function App() {
       '9': 'meteor',
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const lower = e.key.toLowerCase();
+      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(lower)) {
+        pressedKeysRef.current.add(lower);
+      }
       if (e.key === 'Escape') {
         if (cinemaRef.current) {
           setCinemaTour(false);
@@ -965,23 +989,48 @@ export function App() {
         setPaused((p) => !p);
       } else if (keyMap[e.key]) {
         setActiveTool(keyMap[e.key]);
-      } else if (e.key.toLowerCase() === 'c') {
+      } else if (lower === 'c') {
         setCinemaTour((v) => !v);
-      } else if (e.key.toLowerCase() === 'h') {
+      } else if (lower === 'h') {
         handleEnterWallpaperMode();
       }
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      pressedKeysRef.current.delete(e.key.toLowerCase());
+    };
+    const onBlur = () => {
+      pressedKeysRef.current.clear();
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [bridge.isNativeShell, handleEnterWallpaperMode, showAlmanac, showNewspaper, showSoundMixer, showTimelapse]);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [bridge.isNativeShell, fitCameraToUnlocked, handleEnterWallpaperMode, showAlmanac, showNewspaper, showSoundMixer, showTimelapse]);
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     if (mode !== 'interactive') return;
     if (followRef.current) setFollowingVillagerId(null);
     if (followPetRef.current) setFollowingPetId(null);
+    const canvas = canvasRef.current;
     const cam = cameraRef.current;
+    const oldZoom = cam.targetZoom;
     const factor = e.deltaY > 0 ? 0.9 : 1.11;
-    cam.targetZoom = Math.max(0.45, Math.min(2.8, cam.targetZoom * factor));
+    const nextZoom = Math.max(0.45, Math.min(2.8, oldZoom * factor));
+    if (canvas && nextZoom !== oldZoom) {
+      // Anchor zoom directly under the user's cursor!
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left - rect.width * 0.5;
+      const my = e.clientY - rect.top - rect.height * 0.52;
+      const isoX = mx / oldZoom - cam.targetPanX;
+      const isoY = my / oldZoom - cam.targetPanY;
+      cam.targetPanX = Math.max(-720, Math.min(720, mx / nextZoom - isoX));
+      cam.targetPanY = Math.max(-460, Math.min(460, my / nextZoom - isoY));
+    }
+    cam.targetZoom = nextZoom;
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -999,19 +1048,115 @@ export function App() {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (mode !== 'interactive' || !dragStateRef.current.active) return;
-    const dx = e.clientX - dragStateRef.current.startX;
-    const dy = e.clientY - dragStateRef.current.startY;
-    if (Math.hypot(dx, dy) > 5) {
-      dragStateRef.current.moved = true;
-      if (followRef.current) setFollowingVillagerId(null);
-      if (followPetRef.current) setFollowingPetId(null);
+    if (mode !== 'interactive') return;
+    if (dragStateRef.current.active) {
+      const dx = e.clientX - dragStateRef.current.startX;
+      const dy = e.clientY - dragStateRef.current.startY;
+      if (Math.hypot(dx, dy) > 5) {
+        dragStateRef.current.moved = true;
+        hoverRef.current = null;
+        if (followRef.current) setFollowingVillagerId(null);
+        if (followPetRef.current) setFollowingPetId(null);
+      }
+      if (dragStateRef.current.moved) {
+        const cam = cameraRef.current;
+        cam.targetPanX = Math.max(-720, Math.min(720, dragStateRef.current.origPanX + dx / cam.zoom));
+        cam.targetPanY = Math.max(-460, Math.min(460, dragStateRef.current.origPanY + dy / cam.zoom));
+      }
+      return;
     }
-    if (dragStateRef.current.moved) {
-      const cam = cameraRef.current;
-      cam.targetPanX = Math.max(-720, Math.min(720, dragStateRef.current.origPanX + dx / cam.zoom));
-      cam.targetPanY = Math.max(-460, Math.min(460, dragStateRef.current.origPanY + dy / cam.zoom));
+
+    const canvas = canvasRef.current;
+    const w = worldRef.current;
+    if (!canvas || !w) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const tool = activeToolRef.current;
+
+    if (tool === 'inspect') {
+      const subject = pickSubject(w, cameraRef.current, rect.width, rect.height, mx, my);
+      if (subject) {
+        let label: string | undefined;
+        const v = w.villagers.find((m) => m.id === subject.id);
+        if (v) label = `${v.name} · ${roleLabel(v.role)}`;
+        else {
+          const p = w.pets.find((m) => m.id === subject.id);
+          if (p) label = `${p.name} · ${p.species === 'cat' ? '小猫' : '小狗'}`;
+          else {
+            const b = w.buildings.find((m) => m.id === subject.id);
+            if (b) label = buildingDisplayName(b);
+          }
+        }
+        hoverRef.current = { gx: subject.gx, gy: subject.gy, tool, label };
+      } else {
+        hoverRef.current = null;
+      }
+      return;
     }
+
+    const hit = screenToGrid(mx, my, cameraRef.current, rect.width, rect.height, w);
+    if (!hit) {
+      hoverRef.current = null;
+      return;
+    }
+    const tile = tileAt(w, hit.gx, hit.gy);
+    if (!tile?.unlocked) {
+      hoverRef.current = null;
+      return;
+    }
+    let label: string | undefined;
+    if (tool === 'pave_road') {
+      label = tile.terrain === 'water' ? '架起石拱桥' : tile.roadLevel === 2 ? '拆除石板路' : '铺设石板路';
+    } else if (tool === 'garden_park' && tile.terrain !== 'water' && !tile.buildingId) {
+      label = '划定私家花海';
+    }
+    hoverRef.current = { gx: hit.gx, gy: hit.gy, tool, label };
+  };
+
+  const handlePointerLeave = () => {
+    hoverRef.current = null;
+  };
+
+  const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (mode !== 'interactive' || activeToolRef.current !== 'inspect') return;
+    const canvas = canvasRef.current;
+    const w = worldRef.current;
+    if (!canvas || !w) return;
+    const rect = canvas.getBoundingClientRect();
+    const subject = pickSubject(
+      w,
+      cameraRef.current,
+      rect.width,
+      rect.height,
+      e.clientX - rect.left,
+      e.clientY - rect.top,
+    );
+    if (!subject) {
+      setFollowingVillagerId(null);
+      setFollowingPetId(null);
+      fitCameraToUnlocked(false);
+      return;
+    }
+    if (w.villagers.some((v) => v.id === subject.id)) {
+      w.selectedVillagerId = subject.id;
+      w.selectedPetId = null;
+      w.selectedBuildingId = null;
+      setFollowingPetId(null);
+      setFollowingVillagerId(subject.id);
+      syncHudFromWorld(w);
+      return;
+    }
+    if (w.pets.some((p) => p.id === subject.id)) {
+      w.selectedPetId = subject.id;
+      w.selectedVillagerId = null;
+      w.selectedBuildingId = null;
+      setFollowingVillagerId(null);
+      setFollowingPetId(subject.id);
+      syncHudFromWorld(w);
+      return;
+    }
+    jumpCameraToGrid(subject.gx, subject.gy, 1.85);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -1106,6 +1251,8 @@ export function App() {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
+        onPointerLeave={handlePointerLeave}
+        onDoubleClick={handleDoubleClick}
       />
 
       {mode === 'interactive' && !cinemaTour && <div className="hud-layer">
@@ -1173,8 +1320,36 @@ export function App() {
           onToggleCruise={() => handleSetCruise(!wallpaperCruise)}
           onToggleCinemaTour={() => setCinemaTour((v) => !v)}
           onToggleChronicle={() => setShowChronicle((v) => !v)}
+          onPruneRoads={() => {
+            const w = worldRef.current;
+            if (!w) return;
+            const cleaned = pruneRedundantRoads(w);
+            if (cleaned > 0) {
+              addChronicle(w, `园丁整理了 ${cleaned} 处多余石板路，街角绽放出全新的花圃与绿地！`, 'wonder');
+              soundEngine.playBuildDone();
+              safePersist(w);
+              syncHudFromWorld(w);
+            } else {
+              soundEngine.playPlop(520);
+            }
+          }}
+          onCaptureWallpaperPng={() => {
+            const cvs = canvasRef.current;
+            const w = worldRef.current;
+            const renderer = rendererRef.current;
+            if (!cvs || !w || !renderer) return;
+            // Render one crisp HUD-free, bubble-free frame at full 2x DPR and download PNG!
+            renderer.render(cvs, w, cameraRef.current, false, Math.min(window.devicePixelRatio || 2, 2), null);
+            const url = cvs.toDataURL('image/png');
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `tiny-terrarium-${w.tribeId}-day${w.dayCount}.png`;
+            a.click();
+            soundEngine.playPlop(660);
+          }}
           onResetCamera={() => {
             setFollowingVillagerId(null);
+            setFollowingPetId(null);
             fitCameraToUnlocked(false);
           }}
           onResetWorld={handleResetButtonClick}

@@ -1,5 +1,5 @@
 import { tileAt } from '../world/mapGen';
-import type { Tile, WorldCeremony, WorldState } from '../world/types';
+import type { Tile, ToolType, WorldCeremony, WorldState } from '../world/types';
 import { drawFestivalBalloon } from './actorVessels';
 import { drawBuilding } from './buildingRenderer';
 import {
@@ -10,7 +10,7 @@ import {
   drawWildBeast,
   drawWildlife,
 } from './characterRenderer';
-import { type CameraState, gridToScreen } from './isoCamera';
+import { type CameraState, gridToScreen, TILE_H, TILE_W } from './isoCamera';
 import {
   type BiomeArtPalette,
   getSeasonalPalette,
@@ -23,6 +23,13 @@ import { paintSea, trimSeaCache } from './sea';
 import { getSprite, paint } from './illustrations';
 import { LightingLayer } from './lightingLayer';
 import { TerrainCache, bridgeElevation } from './terrainCache';
+
+export interface HoverCursorState {
+  gx: number;
+  gy: number;
+  tool: ToolType;
+  label?: string;
+}
 
 interface DepthItem {
   depth: number;
@@ -67,6 +74,7 @@ export class SceneRenderer {
     cam: CameraState,
     showBubbles: boolean,
     dpr = Math.min(window.devicePixelRatio || 1, 2),
+    hover?: HoverCursorState | null,
   ): void {
     const viewW = canvas.clientWidth;
     const viewH = canvas.clientHeight;
@@ -369,9 +377,12 @@ export class SceneRenderer {
     // 7. Particles, fireworks & meteors
     this.drawAtmosphereEffects(ctx, world, cam, viewW, viewH);
 
-    // 8. Speech bubbles
+    // 8. Speech bubbles & interactive hover tile/subject preview
     if (showBubbles) {
       this.drawVillagerBubbles(ctx, world, cam, viewW, viewH);
+      if (hover) {
+        this.drawHoverOverlay(ctx, world, cam, viewW, viewH, hover);
+      }
     }
 
     if (world.flash > 0.02) {
@@ -1567,6 +1578,88 @@ export class SceneRenderer {
       ctx.beginPath();
       ctx.arc(sx + 8 * s, sy - 17 * s - bob, 3.0 * s, 0, Math.PI * 2);
       ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawHoverOverlay(
+    ctx: CanvasRenderingContext2D,
+    world: WorldState,
+    cam: CameraState,
+    viewW: number,
+    viewH: number,
+    hover: HoverCursorState,
+  ): void {
+    const t = tileAt(world, hover.gx, hover.gy);
+    if (!t?.unlocked) return;
+    const s = cam.zoom;
+    const elev = t.terrain === 'water' && !t.bridge ? 0 : t.elevation;
+    const pos = gridToScreen(hover.gx, hover.gy, elev, cam, viewW, viewH, world.gridW, world.gridH);
+    if (pos.x < -60 || pos.x > viewW + 60 || pos.y < -60 || pos.y > viewH + 60) return;
+
+    ctx.save();
+    if (hover.tool !== 'inspect') {
+      const hw = TILE_W * 0.5 * s;
+      const hh = TILE_H * 0.5 * s;
+      const isBridgePreview = hover.tool === 'pave_road' && t.terrain === 'water';
+      const fillCol =
+        hover.tool === 'garden_park'
+          ? 'rgba(255, 168, 204, 0.28)'
+          : hover.tool === 'heal_bless'
+            ? 'rgba(130, 240, 170, 0.25)'
+            : hover.tool === 'bless_growth'
+              ? 'rgba(164, 232, 120, 0.26)'
+              : isBridgePreview
+                ? 'rgba(255, 214, 128, 0.34)'
+                : hover.tool === 'meteor' || hover.tool === 'firework'
+                  ? 'rgba(255, 198, 118, 0.24)'
+                  : 'rgba(246, 224, 178, 0.24)';
+      const strokeCol =
+        hover.tool === 'garden_park'
+          ? 'rgba(255, 192, 220, 0.85)'
+          : hover.tool === 'heal_bless'
+            ? 'rgba(154, 248, 192, 0.85)'
+            : 'rgba(255, 232, 172, 0.88)';
+
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y - hh);
+      ctx.lineTo(pos.x + hw, pos.y);
+      ctx.lineTo(pos.x, pos.y + hh);
+      ctx.lineTo(pos.x - hw, pos.y);
+      ctx.closePath();
+      ctx.fillStyle = fillCol;
+      ctx.fill();
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      if (hover.tool === 'heal_bless') {
+        ctx.strokeStyle = 'rgba(148, 246, 186, 0.45)';
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.ellipse(pos.x, pos.y, hw * 3.4, hh * 3.4, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
+    if (hover.label) {
+      ctx.font = '600 11px "SF Pro Rounded", "PingFang SC", -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const w = ctx.measureText(hover.label).width + 14;
+      const h = 20;
+      const bx = pos.x;
+      const by = pos.y - (hover.tool === 'inspect' ? 32 * s + 10 : 18 * s + 10);
+      ctx.fillStyle = 'rgba(20, 18, 15, 0.82)';
+      ctx.beginPath();
+      ctx.roundRect(bx - w * 0.5, by - h * 0.5, w, h, 8);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(244, 218, 166, 0.42)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#fcf2dc';
+      ctx.fillText(hover.label, bx, by + 0.5);
     }
     ctx.restore();
   }
