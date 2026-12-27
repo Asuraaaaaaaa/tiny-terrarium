@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build & macOS release artifacts
+dist/
+release/
+
+# macOS & IDE
+.DS_Store
+**/.DS_Store
+.vscode/
+.idea/
+
+# Logs & env
+*.log
+.env
+.env.*

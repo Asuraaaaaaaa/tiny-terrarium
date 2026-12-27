@@ -1,0 +1,1289 @@
+import { tileAt } from '../world/mapGen';
+import type { Tile, WorldCeremony, WorldState } from '../world/types';
+import { drawBuilding } from './buildingRenderer';
+import {
+  drawMerchantShip,
+  drawPet,
+  drawSkyCraft,
+  drawVillager,
+  drawWildBeast,
+  drawWildlife,
+} from './characterRenderer';
+import { type CameraState, gridToScreen } from './isoCamera';
+import {
+  type BiomeArtPalette,
+  getSeasonalPalette,
+  rgbCss,
+  type SampledAtmosphere,
+  sampleAtmosphere,
+} from './palette';
+import { spriteAtlas, type NatureSpriteKey } from './spriteAtlas';
+import { TerrainCache } from './terrainCache';
+
+interface DepthItem {
+  depth: number;
+  draw: () => void;
+}
+
+export class SceneRenderer {
+  private terrainCache = new TerrainCache();
+  private stars: Array<{ x: number; y: number; r: number; phase: number }> = [];
+
+  constructor() {
+    for (let i = 0; i < 105; i++) {
+      this.stars.push({
+        x: Math.random(),
+        y: Math.random() * 0.65,
+        r: 0.7 + Math.random() * 1.4,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  public render(
+    canvas: HTMLCanvasElement,
+    world: WorldState,
+    cam: CameraState,
+    showBubbles: boolean,
+  ): void {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const viewW = canvas.clientWidth;
+    const viewH = canvas.clientHeight;
+    if (viewW === 0 || viewH === 0) return;
+
+    const targetW = Math.round(viewW * dpr);
+    const targetH = Math.round(viewH * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const isOvercast = world.weather === 'rain' || world.weather === 'blizzard';
+    const atmo = sampleAtmosphere(world.timeOfDay, isOvercast);
+    const pal = getSeasonalPalette(world.biome, world.season);
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    // 1. Atmospheric gradient backdrop + starry night / winter aurora / soft clouds
+    this.drawSkyBackdrop(ctx, viewW, viewH, world, atmo);
+
+    if (world.shake > 0.08) {
+      ctx.translate((Math.random() - 0.5) * world.shake * 2, (Math.random() - 0.5) * world.shake * 2);
+    }
+
+    // 2. Blit cached static 2.5D archipelago terrain (ultra-fast single drawImage!)
+    const cachedTerrain = this.terrainCache.getCanvas(world);
+    const drawX = viewW * 0.5 + (cam.panX - this.terrainCache.originX) * cam.zoom;
+    const drawY = viewH * 0.52 + (cam.panY - this.terrainCache.originY) * cam.zoom;
+    ctx.drawImage(
+      cachedTerrain,
+      drawX,
+      drawY,
+      this.terrainCache.width * cam.zoom,
+      this.terrainCache.height * cam.zoom,
+    );
+
+    // 3. Dynamic animated water shimmers, soft waterfront reflections, drifting petals & reeds
+    const s = cam.zoom;
+    this.drawWaterReflections(ctx, world, cam, viewW, viewH, atmo);
+    ctx.strokeStyle = 'rgba(236, 250, 255, 0.34)';
+    ctx.lineWidth = 1.2 * s;
+    for (const t of world.tiles) {
+      if (!t.unlocked) continue;
+      if (t.terrain === 'water' && !t.bridge && (t.gx + t.gy) % 2 === 0) {
+        const pos = gridToScreen(t.gx, t.gy, 0, cam, viewW, viewH, world.gridW, world.gridH);
+        if (pos.x < -40 || pos.x > viewW + 40 || pos.y < -40 || pos.y > viewH + 40) continue;
+        const wave = Math.sin(world.elapsed * 2.3 + t.gx * 0.9 + t.gy * 0.7) * 4 * s;
+        ctx.beginPath();
+        ctx.moveTo(pos.x - 9 * s + wave, pos.y + 2 * s);
+        ctx.lineTo(pos.x + 6 * s + wave, pos.y + 2 * s);
+        ctx.stroke();
+
+        // Floating spring petals / autumn maple leaves gliding along the river!
+        if ((world.season === 'spring' || world.season === 'autumn') && (t.gx * 11 + t.gy * 5) % 4 === 0) {
+          const drift = ((world.elapsed * 8 + t.gy * 17) % 16) * s - 8 * s;
+          ctx.fillStyle = world.season === 'spring' ? 'rgba(255, 200, 218, 0.75)' : 'rgba(228, 122, 62, 0.75)';
+          ctx.beginPath();
+          ctx.ellipse(pos.x + wave * 0.5, pos.y + drift * 0.25, 2.2 * s, 1.3 * s, 0.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (t.terrain === 'sand' && !t.buildingId && !t.resource && (t.gx * 13 + t.gy * 7) % 5 === 0) {
+        const pos = gridToScreen(t.gx, t.gy, t.elevation, cam, viewW, viewH, world.gridW, world.gridH);
+        if (pos.x < -40 || pos.x > viewW + 40 || pos.y < -40 || pos.y > viewH + 40) continue;
+        const sway = Math.sin(world.elapsed * 2.1 + t.gx) * 1.8 * s;
+        ctx.save();
+        ctx.strokeStyle = pal.snowCovered ? '#92a8b8' : '#659650';
+        ctx.lineWidth = 1.1 * s;
+        for (let r = -1; r <= 1; r++) {
+          ctx.beginPath();
+          ctx.moveTo(pos.x + r * 3 * s, pos.y);
+          ctx.lineTo(pos.x + r * 3 * s + sway, pos.y - (5.5 + Math.abs(r)) * s);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    // 4. Collect & Z-sort all visible vertical objects (with viewport frustum culling!)
+    const items: DepthItem[] = [];
+    const margin = 90 * s;
+    const inView = (x: number, y: number) =>
+      x > -margin && x < viewW + margin && y > -margin && y < viewH + margin;
+
+    for (const tile of world.tiles) {
+      if (!tile.unlocked || !tile.resource || tile.buildingId) continue;
+      const pos = gridToScreen(tile.gx, tile.gy, tile.elevation, cam, viewW, viewH, world.gridW, world.gridH);
+      if (!inView(pos.x, pos.y)) continue;
+      items.push({
+        depth: tile.gx + tile.gy + 0.15,
+        draw: () => this.drawResource(ctx, world, tile, pos.x, pos.y, s, pal, atmo),
+      });
+    }
+
+    for (const b of world.buildings) {
+      const t = tileAt(world, b.gx, b.gy);
+      if (!t?.unlocked) continue;
+      const pos = gridToScreen(b.gx, b.gy, t.elevation, cam, viewW, viewH, world.gridW, world.gridH);
+      if (!inView(pos.x, pos.y)) continue;
+      items.push({
+        depth: b.gx + b.gy + 0.35,
+        draw: () =>
+          drawBuilding(
+            ctx,
+            world,
+            b,
+            pos.x,
+            pos.y,
+            s,
+            atmo,
+            pal.snowCovered,
+            world.selectedBuildingId === b.id,
+          ),
+      });
+    }
+
+    if (world.activeEvent) {
+      const ev = world.activeEvent;
+      const t = tileAt(world, ev.gx, ev.gy);
+      const pos = gridToScreen(ev.gx, ev.gy, t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
+      if (inView(pos.x, pos.y)) {
+        items.push({
+          depth: ev.gx + ev.gy + 0.38,
+          draw: () => this.drawCommunityEvent(ctx, world, pos.x, pos.y, s, atmo.nightFactor),
+        });
+      }
+    }
+
+    // Active life-cycle ceremonies (Wedding floral arch, Funeral candle wreath, Birth cradle!)
+    for (const cer of world.ceremonies) {
+      const t = tileAt(world, cer.gx, cer.gy);
+      const pos = gridToScreen(cer.gx, cer.gy, t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
+      if (inView(pos.x, pos.y)) {
+        items.push({
+          depth: cer.gx + cer.gy + 0.36,
+          draw: () => this.drawCeremony(ctx, world, cer, pos.x, pos.y, s, atmo.nightFactor),
+        });
+      }
+    }
+
+    const weddingBrideNames = new Set<string>();
+    const weddingGroomNames = new Set<string>();
+    for (const cer of world.ceremonies) {
+      if (cer.kind === 'wedding' && cer.participants.length >= 2) {
+        weddingBrideNames.add(cer.participants[0]);
+        weddingGroomNames.add(cer.participants[1]);
+      }
+    }
+
+    const rainUmbrellas = (world.weather === 'rain' || world.weather === 'storm') && !pal.snowCovered;
+    for (const v of world.villagers) {
+      const t = tileAt(world, v.gx, v.gy);
+      const pos = gridToScreen(v.gx, v.gy, t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
+      if (!inView(pos.x, pos.y)) continue;
+      const wRole = weddingBrideNames.has(v.name)
+        ? 'bride'
+        : weddingGroomNames.has(v.name)
+          ? 'groom'
+          : 'none';
+      items.push({
+        depth: v.gx + v.gy + 0.45,
+        draw: () =>
+          drawVillager(ctx, v, pos.x, pos.y, s, world.selectedVillagerId === v.id, rainUmbrellas, wRole),
+      });
+    }
+
+    for (const pet of world.pets) {
+      const t = tileAt(world, pet.gx, pet.gy);
+      const pos = gridToScreen(pet.gx, pet.gy, t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
+      if (!inView(pos.x, pos.y)) continue;
+      items.push({
+        depth: pet.gx + pet.gy + 0.44,
+        draw: () => drawPet(ctx, pet, pos.x, pos.y, s, world.selectedPetId === pet.id),
+      });
+    }
+
+    for (const beast of world.beasts) {
+      const t = tileAt(world, beast.gx, beast.gy);
+      const pos = gridToScreen(beast.gx, beast.gy, t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
+      if (!inView(pos.x, pos.y)) continue;
+      items.push({
+        depth: beast.gx + beast.gy + 0.46,
+        draw: () => drawWildBeast(ctx, beast, pos.x, pos.y, s),
+      });
+    }
+
+    if (world.merchantShip) {
+      const ship = world.merchantShip;
+      const pos = gridToScreen(ship.gx, ship.gy, 0, cam, viewW, viewH, world.gridW, world.gridH);
+      if (inView(pos.x, pos.y)) {
+        items.push({
+          depth: ship.gx + ship.gy + 0.5,
+          draw: () => drawMerchantShip(ctx, ship, pos.x, pos.y, s, world.elapsed),
+        });
+      }
+    }
+
+    const orientalBoats = world.archStyle === 'oriental' || world.unlockedZones.includes('south_harbor');
+    for (const w of world.wildlife) {
+      const t = tileAt(world, w.gx, w.gy);
+      if (w.kind !== 'bird' && (!t || !t.unlocked)) continue;
+      const baseElev = w.kind === 'boat' ? 0 : t?.elevation ?? 1;
+      const pos = gridToScreen(w.gx, w.gy, baseElev + w.z, cam, viewW, viewH, world.gridW, world.gridH);
+      if (!inView(pos.x, pos.y)) continue;
+      items.push({
+        depth: w.kind === 'bird' ? 120 : w.gx + w.gy + 0.42,
+        draw: () => drawWildlife(ctx, w, pos.x, pos.y, s, atmo.nightFactor, orientalBoats),
+      });
+    }
+
+    for (const craft of world.skyCrafts) {
+      const pos = gridToScreen(craft.gx, craft.gy, craft.z, cam, viewW, viewH, world.gridW, world.gridH);
+      if (!inView(pos.x, pos.y)) continue;
+      items.push({
+        depth: 130 + craft.gy,
+        draw: () => drawSkyCraft(ctx, craft, pos.x, pos.y, s, world.elapsed),
+      });
+    }
+
+    items.sort((a, b) => a.depth - b.depth);
+    for (const item of items) {
+      item.draw();
+    }
+
+    // 5. Global atmospheric time-of-day grading
+    if (atmo.tintAlpha > 0.01) {
+      ctx.fillStyle = rgbCss(atmo.tint, atmo.tintAlpha * 0.65);
+      ctx.fillRect(0, 0, viewW, viewH);
+    }
+
+    // 6. Warm night illumination halos, volumetric dawn/dusk sunbeams, focus beacon & seasonal decor!
+    this.drawWarmLightBlooms(ctx, world, cam, viewW, viewH, atmo);
+    this.drawVolumetricGodRays(ctx, viewW, viewH, world);
+    this.drawPomodoroBeacon(ctx, world, cam, viewW, viewH);
+    this.drawSeasonalDecor(ctx, world, cam, viewW, viewH, pal.snowCovered, atmo.nightFactor);
+
+    // 7. Particles, fireworks & meteors
+    this.drawAtmosphereEffects(ctx, world, cam, viewW, viewH);
+
+    // 8. Speech bubbles
+    if (showBubbles) {
+      this.drawVillagerBubbles(ctx, world, cam, viewW, viewH);
+    }
+
+    if (world.flash > 0.02) {
+      ctx.fillStyle = `rgba(255, 250, 238, ${(world.flash * 0.35).toFixed(3)})`;
+      ctx.fillRect(0, 0, viewW, viewH);
+    }
+
+    ctx.restore();
+  }
+
+  private drawSkyBackdrop(
+    ctx: CanvasRenderingContext2D,
+    viewW: number,
+    viewH: number,
+    world: WorldState,
+    atmo: SampledAtmosphere,
+  ): void {
+    const grad = ctx.createLinearGradient(0, 0, 0, viewH);
+    grad.addColorStop(0, rgbCss(atmo.bgTop));
+    grad.addColorStop(1, rgbCss(atmo.bgBottom));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    const rad = ctx.createRadialGradient(viewW * 0.5, viewH * 0.48, 20, viewW * 0.5, viewH * 0.48, viewW * 0.55);
+    rad.addColorStop(0, atmo.nightFactor > 0.5 ? 'rgba(92, 130, 198, 0.14)' : 'rgba(255, 248, 224, 0.24)');
+    rad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = rad;
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    if (atmo.nightFactor > 0.2) {
+      for (const st of this.stars) {
+        const tw = 0.45 + 0.55 * Math.sin(world.elapsed * 2 + st.phase);
+        ctx.fillStyle = `rgba(255, 250, 232, ${(atmo.nightFactor * tw * 0.85).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(st.x * viewW, st.y * viewH, st.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const auroraStrength = Math.max(
+        world.auroraIntensity,
+        world.biome === 'alpine' || world.season === 'winter' ? atmo.nightFactor * 0.45 : 0,
+      );
+      if (auroraStrength > 0.04) {
+        ctx.save();
+        const t = world.elapsed * 0.28;
+        const a1 = Math.min(0.28, auroraStrength * atmo.nightFactor * 0.28);
+        const aurGrad1 = ctx.createLinearGradient(0, viewH * 0.05, viewW, viewH * 0.28);
+        aurGrad1.addColorStop(0, 'rgba(72, 238, 198, 0)');
+        aurGrad1.addColorStop(0.28, `rgba(82, 245, 202, ${a1.toFixed(3)})`);
+        aurGrad1.addColorStop(0.58, `rgba(116, 188, 255, ${(a1 * 0.92).toFixed(3)})`);
+        aurGrad1.addColorStop(0.84, `rgba(184, 134, 255, ${(a1 * 0.78).toFixed(3)})`);
+        aurGrad1.addColorStop(1, 'rgba(184, 134, 255, 0)');
+        ctx.fillStyle = aurGrad1;
+        ctx.beginPath();
+        ctx.moveTo(0, viewH * 0.14);
+        for (let x = 0; x <= viewW; x += 48) {
+          ctx.lineTo(x, viewH * 0.12 + Math.sin(x * 0.0045 + t) * 26 + Math.cos(x * 0.009 - t * 0.6) * 10);
+        }
+        ctx.lineTo(viewW, viewH * 0.31);
+        ctx.lineTo(0, viewH * 0.31);
+        ctx.closePath();
+        ctx.fill();
+
+        // Second higher ribbon for silky layered aurora depth
+        const aurGrad2 = ctx.createLinearGradient(viewW * 0.1, viewH * 0.02, viewW * 0.9, viewH * 0.2);
+        aurGrad2.addColorStop(0, 'rgba(140, 255, 214, 0)');
+        aurGrad2.addColorStop(0.45, `rgba(140, 255, 214, ${(a1 * 0.62).toFixed(3)})`);
+        aurGrad2.addColorStop(0.75, `rgba(218, 146, 255, ${(a1 * 0.52).toFixed(3)})`);
+        aurGrad2.addColorStop(1, 'rgba(218, 146, 255, 0)');
+        ctx.fillStyle = aurGrad2;
+        ctx.beginPath();
+        ctx.moveTo(0, viewH * 0.09);
+        for (let x = 0; x <= viewW; x += 52) {
+          ctx.lineTo(x, viewH * 0.08 + Math.cos(x * 0.0052 - t * 1.1) * 18);
+        }
+        ctx.lineTo(viewW, viewH * 0.21);
+        ctx.lineTo(0, viewH * 0.21);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Post-rain double rainbow arc across the daytime sky!
+    if (world.rainbowTimer > 0 && atmo.nightFactor < 0.45) {
+      const fade = Math.min(1, world.rainbowTimer / 5, (36 - world.rainbowTimer) / 3 + 0.15);
+      const baseAlpha = Math.max(0, Math.min(0.26, fade * (1 - atmo.nightFactor) * 0.26));
+      if (baseAlpha > 0.01) {
+        ctx.save();
+        const cx = viewW * 0.52;
+        const cy = viewH * 0.62;
+        const radius = Math.min(viewW, viewH) * 0.56;
+        const bands = ['#ff7a7a', '#ffb86c', '#ffe87c', '#8ae69a', '#7cc9ff', '#b294ff'];
+        bands.forEach((col, idx) => {
+          ctx.strokeStyle = col;
+          ctx.globalAlpha = baseAlpha;
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.arc(cx, cy, radius - idx * 5.2, Math.PI * 1.08, Math.PI * 1.92);
+          ctx.stroke();
+
+          // Subtle outer secondary rainbow
+          ctx.globalAlpha = baseAlpha * 0.36;
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.arc(cx, cy, radius + 24 + idx * 3.6, Math.PI * 1.12, Math.PI * 1.88);
+          ctx.stroke();
+        });
+        ctx.restore();
+      }
+    }
+
+    // Shooting stars streaking across the night sky!
+    if (world.shootingStars.length > 0) {
+      ctx.save();
+      for (const st of world.shootingStars) {
+        const alpha = Math.max(0, Math.min(1, st.life / st.maxLife));
+        const x1 = st.x * viewW;
+        const y1 = st.y * viewH;
+        const x2 = x1 - st.vx * viewW * 0.22;
+        const y2 = y1 - st.vy * viewH * 0.22;
+        const g = ctx.createLinearGradient(x1, y1, x2, y2);
+        g.addColorStop(0, `rgba(255, 250, 224, ${alpha.toFixed(2)})`);
+        g.addColorStop(1, 'rgba(255, 250, 224, 0)');
+        ctx.strokeStyle = g;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    const cloudAlpha = atmo.nightFactor > 0.6 ? 0.07 : 0.22;
+    ctx.fillStyle = `rgba(255, 252, 245, ${cloudAlpha})`;
+    for (let i = 0; i < 6; i++) {
+      const cx = ((world.elapsed * (5 + i * 1.4) + i * 260) % (viewW + 260)) - 130;
+      const cy = 54 + (i % 3) * 48;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 56 + (i % 2) * 24, 15, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 28, cy - 6, 36, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  private drawResource(
+    ctx: CanvasRenderingContext2D,
+    world: WorldState,
+    tile: Tile,
+    sx: number,
+    sy: number,
+    s: number,
+    pal: BiomeArtPalette,
+    atmo: SampledAtmosphere,
+  ): void {
+    const res = tile.resource;
+    if (!res) return;
+
+    if (res.type === 'tree') {
+      const g = Math.max(0.36, res.growth);
+      const swayRad =
+        Math.sin(world.elapsed * 1.5 + tile.gx * 0.9 + tile.gy * 0.6) *
+        (world.weather === 'breeze' ? 0.065 : 0.024);
+
+      // Soft warm elliptical ground shadow under tree
+      ctx.fillStyle = `rgba(18, 28, 36, ${(0.24 * (1 - atmo.nightFactor * 0.45)).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(
+        sx + atmo.shadowDx * 7 * s * g,
+        sy + 2.2 * s + atmo.shadowDy * 3.5 * s * g,
+        11 * s * g,
+        5.2 * s * g,
+        0,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+
+      // Choose high-detail hand-painted storybook sprite!
+      let spriteKey: NatureSpriteKey = 'tree_oak';
+      if (pal.snowCovered) {
+        spriteKey = 'tree_snow_pine';
+      } else if (world.biome === 'sakura' || (world.season === 'spring' && res.variant === 1) || tile.protectedPark) {
+        spriteKey = 'tree_sakura';
+      } else if (world.season === 'autumn') {
+        spriteKey = res.variant === 2 ? 'tree_pine' : 'tree_maple';
+      } else if (res.variant === 2 || tile.terrain === 'forest_floor') {
+        spriteKey = (tile.gx + tile.gy) % 3 === 0 ? 'tree_oak' : 'tree_pine';
+      }
+
+      const sprite = spriteAtlas.get(spriteKey);
+      if (sprite) {
+        const sizeScale = (spriteKey === 'tree_pine' || spriteKey === 'tree_snow_pine' ? 42 : 40) * s * g;
+        const flipX = (tile.gx * 7 + tile.gy * 13) % 2 === 0 ? 1 : -1;
+        ctx.save();
+        ctx.translate(sx, sy + 3 * s * g);
+        ctx.transform(flipX, 0, swayRad, 1, 0, 0);
+        ctx.drawImage(sprite, -sizeScale * 0.5, -sizeScale * 0.94, sizeScale, sizeScale);
+        ctx.restore();
+      } else {
+        // Fallback crisp vector foliage while PNG initializes on first frame
+        const sway = swayRad * 32 * s * g;
+        ctx.fillStyle = res.burning > 0 ? '#3a2216' : '#6c4b34';
+        ctx.beginPath();
+        ctx.roundRect(sx - 1.8 * s * g, sy - 11 * s * g, 3.6 * s * g, 11.5 * s * g, 1.2 * s);
+        ctx.fill();
+        const [cDark, cMid, cLight] = pal.treeCanopy;
+        const cy = sy - 14 * s * g;
+        ctx.fillStyle = cDark;
+        ctx.beginPath();
+        ctx.arc(sx - 4.5 * s * g + sway, cy + 2 * s * g, 6.5 * s * g, 0, Math.PI * 2);
+        ctx.arc(sx + 4.8 * s * g + sway, cy + 2.5 * s * g, 6 * s * g, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = cMid;
+        ctx.beginPath();
+        ctx.arc(sx + sway, cy - 1 * s * g, 8.2 * s * g, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = cLight;
+        ctx.beginPath();
+        ctx.arc(sx - 2.4 * s * g + sway, cy - 3.5 * s * g, 5.2 * s * g, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (res.burning > 0) {
+        const fl = Math.sin(world.elapsed * 20 + tile.gx) * 2 * s;
+        ctx.fillStyle = '#ff6b2b';
+        ctx.beginPath();
+        ctx.arc(sx, sy - 18 * s * g + fl, 6.5 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffe278';
+        ctx.beginPath();
+        ctx.arc(sx, sy - 19 * s * g, 3.2 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (res.type === 'rock') {
+      // Organic jitter & scale variation so highland boulders never look like a rigid grid
+      const h = (tile.gx * 53 + tile.gy * 97 + res.variant * 31) % 100;
+      const rx = sx + ((h % 11) - 5) * 0.9 * s;
+      const ry = sy + (((h >> 2) % 9) - 4) * 0.55 * s;
+      const rs = s * (0.76 + (h % 20) * 0.02);
+
+      ctx.fillStyle = 'rgba(18, 26, 34, 0.24)';
+      ctx.beginPath();
+      ctx.ellipse(rx + 2 * rs, ry + 2.2 * rs, 10.5 * rs, 4.8 * rs, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Secondary side rock
+      ctx.fillStyle = '#6f7984';
+      ctx.beginPath();
+      ctx.moveTo(rx + 2 * rs, ry + 2 * rs);
+      ctx.lineTo(rx + 5 * rs, ry - 4.5 * rs);
+      ctx.lineTo(rx + 10.5 * rs, ry - 2.5 * rs);
+      ctx.lineTo(rx + 10 * rs, ry + 2.5 * rs);
+      ctx.closePath();
+      ctx.fill();
+
+      // Main sculpted granite peak
+      ctx.fillStyle = '#7e8893';
+      ctx.beginPath();
+      ctx.moveTo(rx - 9 * rs, ry + 1.5 * rs);
+      ctx.lineTo(rx - 6 * rs, ry - 8.5 * rs);
+      ctx.lineTo(rx + 2.5 * rs, ry - 10.2 * rs);
+      ctx.lineTo(rx + 7.8 * rs, ry + 1.5 * rs);
+      ctx.closePath();
+      ctx.fill();
+
+      // Sunlit top-left facet
+      ctx.fillStyle = '#b9c2cb';
+      ctx.beginPath();
+      ctx.moveTo(rx - 6 * rs, ry - 8.5 * rs);
+      ctx.lineTo(rx + 2.5 * rs, ry - 10.2 * rs);
+      ctx.lineTo(rx + 0.5 * rs, ry - 2.5 * rs);
+      ctx.lineTo(rx - 8 * rs, ry - 1 * rs);
+      ctx.closePath();
+      ctx.fill();
+
+      // Lush moss cushions & shimmering cyan crystal vein
+      ctx.fillStyle = pal.snowCovered ? '#eef6ff' : '#699e56';
+      ctx.beginPath();
+      ctx.ellipse(rx - 3.5 * rs, ry - 6.8 * rs, 3.2 * rs, 1.5 * rs, -0.25, 0, Math.PI * 2);
+      ctx.ellipse(rx + 5.2 * rs, ry - 2.5 * rs, 2.2 * rs, 1.1 * rs, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(130, 232, 255, 0.78)';
+      ctx.lineWidth = 1.0 * rs;
+      ctx.beginPath();
+      ctx.moveTo(rx - 1.5 * rs, ry - 4.5 * rs);
+      ctx.lineTo(rx + 2.2 * rs, ry - 6.8 * rs);
+      ctx.lineTo(rx + 3.4 * rs, ry - 3.2 * rs);
+      ctx.stroke();
+    } else if (res.type === 'herb') {
+      // Rich storybook lavender & chamomile medicinal herb bouquet
+      ctx.fillStyle = 'rgba(18, 28, 34, 0.18)';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy + 1.5 * s, 6.5 * s, 3.0 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Sage leaf base
+      ctx.fillStyle = '#488d60';
+      for (let i = -2; i <= 2; i++) {
+        ctx.beginPath();
+        ctx.ellipse(sx + i * 2.2 * s, sy - 2.2 * s, 2.2 * s, 3.4 * s, i * 0.25, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Lavender purple flower spikes
+      const sway = Math.sin(world.elapsed * 2.2 + tile.gx) * 0.9 * s;
+      const spikes = [-3.2, -1.0, 1.2, 3.4];
+      for (const ox of spikes) {
+        ctx.strokeStyle = '#5c9c6b';
+        ctx.lineWidth = 0.9 * s;
+        ctx.beginPath();
+        ctx.moveTo(sx + ox * s, sy - 1.5 * s);
+        ctx.lineTo(sx + ox * s + sway, sy - 9.2 * s);
+        ctx.stroke();
+        ctx.fillStyle = ox % 2 === 0 ? '#a982e8' : '#c6a4ff';
+        ctx.beginPath();
+        ctx.ellipse(sx + ox * s + sway, sy - 8.5 * s, 1.3 * s, 2.4 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Tiny golden chamomile accents
+      ctx.fillStyle = '#fff5d6';
+      ctx.beginPath();
+      ctx.arc(sx - 2 * s, sy - 4.5 * s, 1.3 * s, 0, Math.PI * 2);
+      ctx.arc(sx + 2.4 * s, sy - 4.8 * s, 1.2 * s, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (res.type === 'berry') {
+      // High-detail hand-painted storybook berry & wildflower shrub sprite!
+      ctx.fillStyle = 'rgba(18, 28, 34, 0.2)';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy + 1.8 * s, 8.2 * s, 3.8 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const bushSprite = spriteAtlas.get('bush_berry');
+      if (bushSprite) {
+        const bs = 23 * s;
+        ctx.drawImage(bushSprite, sx - bs * 0.5, sy - bs * 0.85, bs, bs);
+      } else {
+        ctx.fillStyle = '#4e8a48';
+        ctx.beginPath();
+        ctx.arc(sx - 3 * s, sy - 2 * s, 4.2 * s, 0, Math.PI * 2);
+        ctx.arc(sx + 3 * s, sy - 2 * s, 3.8 * s, 0, Math.PI * 2);
+        ctx.arc(sx, sy - 4.5 * s, 4.2 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#e85a64';
+        ctx.beginPath();
+        ctx.arc(sx - 2 * s, sy - 4 * s, 1.2 * s, 0, Math.PI * 2);
+        ctx.arc(sx + 2.5 * s, sy - 2.5 * s, 1.2 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  private drawWarmLightBlooms(
+    ctx: CanvasRenderingContext2D,
+    world: WorldState,
+    cam: CameraState,
+    viewW: number,
+    viewH: number,
+    atmo: SampledAtmosphere,
+  ): void {
+    const strength = Math.max(0.16, atmo.nightFactor * 1.18);
+    const drawBloom = (gx: number, gy: number, elev: number, radius: number, color: string) => {
+      const pos = gridToScreen(gx, gy, elev, cam, viewW, viewH, world.gridW, world.gridH);
+      const r = radius * cam.zoom;
+      const g = ctx.createRadialGradient(pos.x, pos.y - 6 * cam.zoom, 0, pos.x, pos.y - 6 * cam.zoom, r);
+      g.addColorStop(0, color);
+      g.addColorStop(1, 'rgba(255, 195, 95, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y - 6 * cam.zoom, r, 0, Math.PI * 2);
+      ctx.fill();
+    };
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+
+    for (const b of world.buildings) {
+      if (b.progress < 1) continue;
+      const elev = tileAt(world, b.gx, b.gy)?.elevation ?? 1;
+      if (b.kind === 'campfire' || b.kind === 'watchtower') {
+        const pulse = 1 + Math.sin(world.elapsed * 9 + b.smokePhase) * 0.08;
+        drawBloom(b.gx, b.gy, elev + (b.kind === 'watchtower' ? 1.8 : 0), 56 * pulse, `rgba(255, 158, 66, ${(0.38 * strength).toFixed(3)})`);
+      } else if (b.kind === 'lantern' || b.kind === 'dock') {
+        if (atmo.nightFactor > 0.2) {
+          drawBloom(b.gx, b.gy, elev + 0.8, 44, `rgba(255, 206, 108, ${(0.36 * strength).toFixed(3)})`);
+        }
+      } else if (b.kind === 'house' && atmo.nightFactor > 0.22) {
+        drawBloom(b.gx, b.gy, elev + 0.5, 34 + b.level * 8, `rgba(255, 204, 118, ${(0.24 * strength).toFixed(3)})`);
+      } else if (b.kind === 'sky_wonder' && b.level >= 3) {
+        drawBloom(b.gx, b.gy, elev + 2.2, 85, `rgba(148, 232, 255, ${(0.36 * strength).toFixed(3)})`);
+      } else if ((b.kind === 'clocktower' || b.kind === 'observatory' || b.kind === 'library') && atmo.nightFactor > 0.2) {
+        drawBloom(b.gx, b.gy, elev + 1.4, 60, `rgba(195, 224, 255, ${(0.24 * strength).toFixed(3)})`);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  private drawWaterReflections(
+    ctx: CanvasRenderingContext2D,
+    world: WorldState,
+    cam: CameraState,
+    viewW: number,
+    viewH: number,
+    atmo: SampledAtmosphere,
+  ): void {
+    const s = cam.zoom;
+    ctx.save();
+    for (const b of world.buildings) {
+      if (b.progress < 1) continue;
+      // Check if building sits near river water
+      const nearWater = [
+        tileAt(world, b.gx + 1, b.gy),
+        tileAt(world, b.gx + 2, b.gy),
+        tileAt(world, b.gx - 1, b.gy),
+        tileAt(world, b.gx, b.gy + 1),
+        tileAt(world, b.gx, b.gy + 2),
+      ].find((nt) => nt?.unlocked && nt.terrain === 'water');
+      if (!nearWater) continue;
+
+      const wPos = gridToScreen(nearWater.gx, nearWater.gy, 0, cam, viewW, viewH, world.gridW, world.gridH);
+      const shimmer = Math.sin(world.elapsed * 3 + b.gx) * 2.2 * s;
+      const alpha = atmo.nightFactor > 0.25 ? 0.34 : 0.16;
+      const grad = ctx.createLinearGradient(wPos.x, wPos.y - 4 * s, wPos.x, wPos.y + 14 * s);
+      grad.addColorStop(0, atmo.nightFactor > 0.25 ? `rgba(255, 206, 118, ${alpha})` : `rgba(255, 248, 232, ${alpha})`);
+      grad.addColorStop(1, 'rgba(255, 206, 118, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(wPos.x + shimmer, wPos.y + 4 * s, 9 * s, 4.5 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawVolumetricGodRays(
+    ctx: CanvasRenderingContext2D,
+    viewW: number,
+    viewH: number,
+    world: WorldState,
+  ): void {
+    const h = world.timeOfDay;
+    const isDawn = h >= 5.8 && h <= 8.6;
+    const isDusk = h >= 16.4 && h <= 18.9;
+    if ((!isDawn && !isDusk) || world.weather === 'rain' || world.weather === 'blizzard') return;
+
+    const strength = isDawn
+      ? Math.sin(((h - 5.8) / 2.8) * Math.PI) * 0.12
+      : Math.sin(((h - 16.4) / 2.5) * Math.PI) * 0.14;
+    if (strength <= 0.01) return;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const rayColor = isDawn ? `rgba(255, 224, 178, ${strength.toFixed(3)})` : `rgba(255, 174, 108, ${strength.toFixed(3)})`;
+    const tilt = isDawn ? 180 : -180;
+
+    for (let i = 0; i < 4; i++) {
+      const rx = viewW * (0.18 + i * 0.22) + Math.sin(world.elapsed * 0.2 + i) * 28;
+      const grad = ctx.createLinearGradient(rx, 0, rx + tilt, viewH * 0.85);
+      grad.addColorStop(0, rayColor);
+      grad.addColorStop(1, 'rgba(255, 200, 140, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(rx - 45, 0);
+      ctx.lineTo(rx + 65, 0);
+      ctx.lineTo(rx + 150 + tilt, viewH * 0.85);
+      ctx.lineTo(rx - 10 + tilt, viewH * 0.85);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawPomodoroBeacon(
+    ctx: CanvasRenderingContext2D,
+    world: WorldState,
+    cam: CameraState,
+    viewW: number,
+    viewH: number,
+  ): void {
+    if (!world.pomodoro.active) return;
+    const hub = world.buildings.find((b) => b.kind === 'fountain') ?? world.buildings.find((b) => b.kind === 'campfire');
+    if (!hub) return;
+    const pos = gridToScreen(hub.gx, hub.gy, 1, cam, viewW, viewH, world.gridW, world.gridH);
+    const pulse = 0.88 + Math.sin(world.elapsed * 3) * 0.12;
+    const w = 22 * cam.zoom * pulse;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const grad = ctx.createLinearGradient(pos.x, pos.y, pos.x, 0);
+    grad.addColorStop(0, 'rgba(255, 218, 128, 0.34)');
+    grad.addColorStop(0.55, 'rgba(255, 218, 128, 0.12)');
+    grad.addColorStop(1, 'rgba(255, 218, 128, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(pos.x - w * 0.7, pos.y);
+    ctx.lineTo(pos.x + w * 0.7, pos.y);
+    ctx.lineTo(pos.x + w * 1.6, 0);
+    ctx.lineTo(pos.x - w * 1.6, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawSeasonalDecor(
+    ctx: CanvasRenderingContext2D,
+    world: WorldState,
+    cam: CameraState,
+    viewW: number,
+    viewH: number,
+    isSnowy: boolean,
+    nightFactor: number,
+  ): void {
+    const s = cam.zoom;
+    // Cozy winter snowman near village heart!
+    if (isSnowy) {
+      const hub = world.buildings.find((b) => b.kind === 'fountain') ?? world.buildings.find((b) => b.kind === 'campfire');
+      if (hub) {
+        const pos = gridToScreen(hub.gx + 1.2, hub.gy + 0.8, 1, cam, viewW, viewH, world.gridW, world.gridH);
+        ctx.fillStyle = '#f8fbff';
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y - 3 * s, 4.2 * s, 0, Math.PI * 2);
+        ctx.arc(pos.x, pos.y - 8.5 * s, 3 * s, 0, Math.PI * 2);
+        ctx.fill();
+        // Little crimson scarf
+        ctx.fillStyle = '#d9534f';
+        ctx.fillRect(pos.x - 2.8 * s, pos.y - 6.8 * s, 5.6 * s, 1.5 * s);
+        // Tiny carrot nose
+        ctx.fillStyle = '#f08b36';
+        ctx.beginPath();
+        ctx.arc(pos.x + 2.5 * s, pos.y - 8.6 * s, 1 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Floating festive sky lanterns OR Hot-Air Balloon Festival parade!
+    if (world.festival?.name === '天空热气球节') {
+      const cols = ['#e06a53', '#529ec4', '#e5b557', '#c972a4', '#6eb878'];
+      for (let i = 0; i < 5; i++) {
+        const bx = ((i * 210 + world.elapsed * (16 + i * 3)) % (viewW + 120)) - 60;
+        const by = viewH * (0.2 + (i % 3) * 0.14) + Math.sin(world.elapsed * 1.5 + i) * 14;
+        ctx.fillStyle = '#7c5334';
+        ctx.fillRect(bx - 3, by + 13, 6, 4);
+        ctx.fillStyle = cols[i % cols.length];
+        ctx.beginPath();
+        ctx.arc(bx, by, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 246, 224, 0.85)';
+        ctx.beginPath();
+        ctx.ellipse(bx, by, 5, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (world.festival || (world.era >= 7 && nightFactor > 0.45)) {
+      ctx.save();
+      for (let i = 0; i < 12; i++) {
+        const lx = ((i * 137 + world.elapsed * (12 + (i % 4) * 3)) % (viewW + 80)) - 40;
+        const ly = viewH - (((world.elapsed * (18 + (i % 3) * 6) + i * 95) % (viewH + 60)));
+        const glow = ctx.createRadialGradient(lx, ly, 0, lx, ly, 14);
+        glow.addColorStop(0, 'rgba(255, 224, 130, 0.85)');
+        glow.addColorStop(1, 'rgba(255, 165, 65, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(lx, ly, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffe599';
+        ctx.fillRect(lx - 2.2, ly - 3, 4.4, 5.5);
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawAtmosphereEffects(
+    ctx: CanvasRenderingContext2D,
+    world: WorldState,
+    cam: CameraState,
+    viewW: number,
+    viewH: number,
+  ): void {
+    const s = cam.zoom;
+    for (const p of world.particles) {
+      const alpha = Math.max(0, Math.min(1, p.life / p.maxLife));
+      if (p.kind === 'rain') {
+        ctx.strokeStyle = `rgba(195, 228, 255, ${(alpha * 0.65).toFixed(2)})`;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - 4, p.y + 14);
+        ctx.stroke();
+      } else if (p.kind === 'snow' || p.kind === 'petal' || p.kind === 'leaf_autumn') {
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = alpha * 0.88;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, p.size, p.size * (p.kind === 'snow' ? 1 : 0.62), p.life * 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      } else {
+        const pos = gridToScreen(p.x, p.y, p.z, cam, viewW, viewH, world.gridW, world.gridH);
+        ctx.globalAlpha = alpha;
+        if (p.kind === 'ripple') {
+          const rad = (1 - alpha) * 14 * s + 2 * s;
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 1.2 * s;
+          ctx.beginPath();
+          ctx.ellipse(pos.x, pos.y, rad, rad * 0.5, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (p.kind === 'note') {
+          ctx.fillStyle = p.color;
+          ctx.font = `700 ${Math.round(11 * s)}px "SF Pro Rounded", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.fillText('♪', pos.x, pos.y);
+        } else {
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, p.size * s, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    for (const fw of world.fireworks) {
+      const pos = gridToScreen(fw.gx, fw.gy, fw.z, cam, viewW, viewH, world.gridW, world.gridH);
+      ctx.fillStyle = '#fff5cc';
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, 2.5 * s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    for (const m of world.meteors) {
+      const pos = gridToScreen(m.gx, m.gy, m.z, cam, viewW, viewH, world.gridW, world.gridH);
+      const grad = ctx.createRadialGradient(pos.x, pos.y, 1, pos.x, pos.y, 14 * s);
+      grad.addColorStop(0, '#fff7cc');
+      grad.addColorStop(0.45, '#ff8a3d');
+      grad.addColorStop(1, 'rgba(255, 92, 40, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, 14 * s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  private drawVillagerBubbles(
+    ctx: CanvasRenderingContext2D,
+    world: WorldState,
+    cam: CameraState,
+    viewW: number,
+    viewH: number,
+  ): void {
+    ctx.save();
+    ctx.font = '500 11px "SF Pro Rounded", "PingFang SC", -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (const v of world.villagers) {
+      if (!v.bubble) continue;
+      const t = tileAt(world, v.gx, v.gy);
+      const pos = gridToScreen(v.gx, v.gy, t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
+      const bx = pos.x;
+      const by = pos.y - 26 * cam.zoom;
+      const alpha = Math.min(1, v.bubble.ttl * 1.4);
+      const textW = ctx.measureText(v.bubble.text).width;
+      const bw = textW + 14;
+      const bh = 21;
+
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = 'rgba(22, 21, 19, 0.8)';
+      ctx.beginPath();
+      ctx.roundRect(bx - bw * 0.5, by - bh * 0.5, bw, bh, 9);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(246, 226, 188, 0.22)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#f8f3e8';
+      ctx.fillText(v.bubble.text, bx, by + 0.5);
+    }
+
+    // Cute tiny pet bubbles (meow / woof / zZ / heart)
+    for (const pet of world.pets) {
+      if (!pet.bubble) continue;
+      const t = tileAt(world, pet.gx, pet.gy);
+      const pos = gridToScreen(pet.gx, pet.gy, t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
+      const bx = pos.x;
+      const by = pos.y - 16 * cam.zoom;
+      const alpha = Math.min(1, pet.bubble.ttl * 1.4);
+      const textW = ctx.measureText(pet.bubble.text).width;
+      const bw = textW + 12;
+      const bh = 18;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = 'rgba(28, 24, 20, 0.78)';
+      ctx.beginPath();
+      ctx.roundRect(bx - bw * 0.5, by - bh * 0.5, bw, bh, 8);
+      ctx.fill();
+      ctx.fillStyle = '#fce8be';
+      ctx.fillText(pet.bubble.text, bx, by + 0.5);
+    }
+
+    ctx.restore();
+  }
+
+  private drawCommunityEvent(
+    ctx: CanvasRenderingContext2D,
+    world: WorldState,
+    sx: number,
+    sy: number,
+    s: number,
+    nightFactor: number,
+  ): void {
+    const ev = world.activeEvent;
+    if (!ev) return;
+
+    ctx.save();
+    // Soft warm ground halo under the neighborhood gathering
+    const halo = ctx.createRadialGradient(sx, sy, 2 * s, sx, sy, 34 * s);
+    halo.addColorStop(0, `rgba(255, 206, 118, ${(0.22 + nightFactor * 0.25).toFixed(2)})`);
+    halo.addColorStop(1, 'rgba(255, 206, 118, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, 34 * s, 18 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (ev.kind === 'outdoor_cinema') {
+      // Wooden poles & glowing white movie screen
+      ctx.strokeStyle = '#6c4d35';
+      ctx.lineWidth = 1.8 * s;
+      ctx.beginPath();
+      ctx.moveTo(sx - 15 * s, sy + 1 * s);
+      ctx.lineTo(sx - 15 * s, sy - 23 * s);
+      ctx.moveTo(sx + 15 * s, sy + 1 * s);
+      ctx.lineTo(sx + 15 * s, sy - 23 * s);
+      ctx.stroke();
+
+      ctx.fillStyle = '#fbf7ec';
+      ctx.fillRect(sx - 14 * s, sy - 22 * s, 28 * s, 16 * s);
+      // Animated vintage film scene tint on screen
+      const flick = 0.78 + Math.sin(world.elapsed * 9) * 0.14;
+      ctx.fillStyle = `rgba(116, 174, 224, ${(flick * 0.42).toFixed(2)})`;
+      ctx.fillRect(sx - 12.5 * s, sy - 20.5 * s, 25 * s, 13 * s);
+      ctx.fillStyle = '#ffe599';
+      ctx.beginPath();
+      ctx.arc(sx + Math.sin(world.elapsed * 1.4) * 5 * s, sy - 15 * s, 3 * s, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Projector stand & volumetric cone of light
+      ctx.fillStyle = '#3c424f';
+      ctx.fillRect(sx - 2 * s, sy + 6 * s, 4 * s, 4 * s);
+      const beam = ctx.createLinearGradient(sx, sy + 6 * s, sx, sy - 16 * s);
+      beam.addColorStop(0, 'rgba(255, 245, 204, 0.35)');
+      beam.addColorStop(1, 'rgba(255, 245, 204, 0.03)');
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy + 6 * s);
+      ctx.lineTo(sx - 14 * s, sy - 22 * s);
+      ctx.lineTo(sx + 14 * s, sy - 22 * s);
+      ctx.closePath();
+      ctx.fill();
+    } else if (ev.kind === 'bbq_night') {
+      // Red-and-cream striped night BBQ stall + glowing charcoal grill + hanging lanterns
+      ctx.fillStyle = '#734b2e';
+      ctx.fillRect(sx - 13 * s, sy - 7 * s, 26 * s, 8 * s);
+      // Glowing embers on grill
+      const ember = 0.7 + Math.sin(world.elapsed * 8) * 0.25;
+      ctx.fillStyle = `rgba(255, 118, 52, ${ember.toFixed(2)})`;
+      ctx.fillRect(sx - 9 * s, sy - 8.5 * s, 18 * s, 2.5 * s);
+      // Canopy poles & awning
+      ctx.strokeStyle = '#5c3c24';
+      ctx.lineWidth = 1.5 * s;
+      ctx.beginPath();
+      ctx.moveTo(sx - 13 * s, sy + 1 * s);
+      ctx.lineTo(sx - 13 * s, sy - 19 * s);
+      ctx.moveTo(sx + 13 * s, sy + 1 * s);
+      ctx.lineTo(sx + 13 * s, sy - 19 * s);
+      ctx.stroke();
+      for (let i = 0; i < 6; i++) {
+        ctx.fillStyle = i % 2 === 0 ? '#d95345' : '#fdf2d8';
+        ctx.fillRect(sx - 15 * s + i * 5 * s, sy - 22 * s, 5 * s, 5.5 * s);
+      }
+      // Swaying red lanterns
+      const sway = Math.sin(world.elapsed * 3) * 1.4 * s;
+      ctx.fillStyle = '#ff654f';
+      ctx.beginPath();
+      ctx.arc(sx - 12 * s + sway, sy - 14 * s, 2.5 * s, 0, Math.PI * 2);
+      ctx.arc(sx + 12 * s + sway, sy - 14 * s, 2.5 * s, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (ev.kind === 'river_lanterns') {
+      // Floating lotus wish lanterns drifting gently!
+      for (let i = 0; i < 6; i++) {
+        const lx = sx + (i - 2.5) * 9 * s + Math.sin(world.elapsed * 1.3 + i * 1.5) * 3 * s;
+        const ly = sy + Math.cos(world.elapsed * 1.1 + i * 2.1) * 5 * s;
+        const glow = ctx.createRadialGradient(lx, ly, 0, lx, ly, 7 * s);
+        glow.addColorStop(0, 'rgba(255, 224, 148, 0.85)');
+        glow.addColorStop(1, 'rgba(255, 160, 120, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(lx, ly, 7 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ff9eb8';
+        ctx.beginPath();
+        ctx.ellipse(lx, ly + 0.8 * s, 3.6 * s, 1.8 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff5b8';
+        ctx.beginPath();
+        ctx.arc(lx, ly - 0.6 * s, 1.3 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (ev.kind === 'lawn_concert') {
+      // Cozy picnic rug + acoustic stage + festive bunting flags
+      ctx.fillStyle = 'rgba(224, 142, 94, 0.72)';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy + 1 * s, 17 * s, 8.5 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#735036';
+      ctx.lineWidth = 1.4 * s;
+      ctx.beginPath();
+      ctx.moveTo(sx - 14 * s, sy);
+      ctx.lineTo(sx - 14 * s, sy - 18 * s);
+      ctx.moveTo(sx + 14 * s, sy);
+      ctx.lineTo(sx + 14 * s, sy - 18 * s);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 240, 200, 0.7)';
+      ctx.lineWidth = 0.9 * s;
+      ctx.beginPath();
+      ctx.moveTo(sx - 14 * s, sy - 17 * s);
+      ctx.quadraticCurveTo(sx, sy - 12 * s, sx + 14 * s, sy - 17 * s);
+      ctx.stroke();
+      const flagColors = ['#ff8585', '#ffd86b', '#7be3a8', '#7ac8ff', '#e49bff'];
+      for (let i = 0; i < 5; i++) {
+        const fx = sx - 10 * s + i * 5 * s;
+        ctx.fillStyle = flagColors[i];
+        ctx.beginPath();
+        ctx.moveTo(fx - 2 * s, sy - 15.2 * s);
+        ctx.lineTo(fx + 2 * s, sy - 15.2 * s);
+        ctx.lineTo(fx, sy - 11.2 * s);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (ev.kind === 'steam_expo') {
+      // Spinning brass clockwork exhibition booth!
+      ctx.fillStyle = '#5e5045';
+      ctx.fillRect(sx - 12 * s, sy - 8 * s, 24 * s, 9 * s);
+      ctx.save();
+      ctx.translate(sx, sy - 15 * s);
+      ctx.rotate(world.elapsed * 1.8);
+      ctx.strokeStyle = '#e5b352';
+      ctx.lineWidth = 2.4 * s;
+      ctx.beginPath();
+      ctx.arc(0, 0, 6.5 * s, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * 5 * s, Math.sin(a) * 5 * s);
+        ctx.lineTo(Math.cos(a) * 9 * s, Math.sin(a) * 9 * s);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  private drawCeremony(
+    ctx: CanvasRenderingContext2D,
+    world: WorldState,
+    cer: WorldCeremony,
+    sx: number,
+    sy: number,
+    s: number,
+    nightFactor: number,
+  ): void {
+    ctx.save();
+    if (cer.kind === 'wedding') {
+      // Romantic floral wedding arch + crimson carpet + floating pink/ivory balloons!
+      const halo = ctx.createRadialGradient(sx, sy, 2 * s, sx, sy, 32 * s);
+      halo.addColorStop(0, `rgba(255, 178, 204, ${(0.28 + nightFactor * 0.22).toFixed(2)})`);
+      halo.addColorStop(1, 'rgba(255, 178, 204, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, 32 * s, 16 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crimson wedding aisle carpet
+      ctx.fillStyle = '#c94352';
+      ctx.beginPath();
+      ctx.moveTo(sx - 9 * s, sy + 1 * s);
+      ctx.lineTo(sx + 9 * s, sy + 1 * s);
+      ctx.lineTo(sx + 13 * s, sy + 14 * s);
+      ctx.lineTo(sx - 13 * s, sy + 14 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#f5d27a';
+      ctx.lineWidth = 1.0 * s;
+      ctx.stroke();
+
+      // Sculpted floral arch frame
+      ctx.strokeStyle = '#5a8e54';
+      ctx.lineWidth = 3.2 * s;
+      ctx.beginPath();
+      ctx.arc(sx, sy - 11 * s, 14 * s, Math.PI, 0);
+      ctx.stroke();
+      ctx.strokeStyle = '#6c4d35';
+      ctx.lineWidth = 2.0 * s;
+      ctx.beginPath();
+      ctx.moveTo(sx - 14 * s, sy + 2 * s);
+      ctx.lineTo(sx - 14 * s, sy - 11 * s);
+      ctx.moveTo(sx + 14 * s, sy + 2 * s);
+      ctx.lineTo(sx + 14 * s, sy - 11 * s);
+      ctx.stroke();
+
+      // Rose & sakura blossoms clustered along the arch
+      const archCols = ['#ff85a8', '#fff4f7', '#ffb5c8', '#ffe085'];
+      for (let i = 0; i <= 8; i++) {
+        const a = Math.PI + (i / 8) * Math.PI;
+        const bx = sx + Math.cos(a) * 14 * s;
+        const by = sy - 11 * s + Math.sin(a) * 14 * s;
+        ctx.fillStyle = archCols[i % archCols.length];
+        ctx.beginPath();
+        ctx.arc(bx, by, 2.5 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Floating twin festive balloons
+      const bob = Math.sin(world.elapsed * 2.4) * 2 * s;
+      ctx.fillStyle = '#ff94b6';
+      ctx.beginPath();
+      ctx.arc(sx - 18 * s, sy - 20 * s + bob, 3.6 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff3d6';
+      ctx.beginPath();
+      ctx.arc(sx + 18 * s, sy - 21 * s - bob, 3.6 * s, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (cer.kind === 'funeral') {
+      // Serene white floral wreath + warm glowing memorial candles + ascending soul beam!
+      const beam = ctx.createLinearGradient(sx, sy, sx, sy - 44 * s);
+      beam.addColorStop(0, 'rgba(255, 244, 206, 0.36)');
+      beam.addColorStop(1, 'rgba(206, 232, 255, 0)');
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.moveTo(sx - 11 * s, sy + 1 * s);
+      ctx.lineTo(sx + 11 * s, sy + 1 * s);
+      ctx.lineTo(sx + 5 * s, sy - 44 * s);
+      ctx.lineTo(sx - 5 * s, sy - 44 * s);
+      ctx.closePath();
+      ctx.fill();
+
+      // White lily floral wreath resting on grass
+      ctx.strokeStyle = '#5f8760';
+      ctx.lineWidth = 2.6 * s;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 2 * s, 10 * s, 5.2 * s, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        ctx.fillStyle = i % 2 === 0 ? '#ffffff' : '#e6f0ff';
+        ctx.beginPath();
+        ctx.arc(sx + Math.cos(a) * 10 * s, sy - 2 * s + Math.sin(a) * 5.2 * s, 1.9 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Three warm flickering remembrance candles
+      const candleOffsets = [-6, 0, 6];
+      for (const ox of candleOffsets) {
+        const cx = sx + ox * s;
+        const cy = sy - 3 * s;
+        ctx.fillStyle = '#faf3e3';
+        ctx.fillRect(cx - 1.1 * s, cy - 5 * s, 2.2 * s, 5 * s);
+        const flicker = Math.sin(world.elapsed * 12 + ox) * 0.4 * s;
+        ctx.fillStyle = '#ffcb6b';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy - 6.5 * s + flicker, 1.3 * s, 2.1 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Birth celebration: cozy woven baby cradle pavilion & pastel star balloons!
+      const glow = ctx.createRadialGradient(sx, sy, 2 * s, sx, sy, 24 * s);
+      glow.addColorStop(0, 'rgba(255, 232, 152, 0.35)');
+      glow.addColorStop(1, 'rgba(255, 232, 152, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, 24 * s, 12 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#c9935b';
+      ctx.beginPath();
+      ctx.roundRect(sx - 7 * s, sy - 6 * s, 14 * s, 6.5 * s, 3 * s);
+      ctx.fill();
+      ctx.fillStyle = '#fff5e0';
+      ctx.fillRect(sx - 5.2 * s, sy - 5.2 * s, 10.4 * s, 3.2 * s);
+      const bob = Math.sin(world.elapsed * 2.8) * 1.8 * s;
+      ctx.fillStyle = '#8ee3ff';
+      ctx.beginPath();
+      ctx.arc(sx - 8 * s, sy - 16 * s + bob, 3.0 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffe07d';
+      ctx.beginPath();
+      ctx.arc(sx + 8 * s, sy - 17 * s - bob, 3.0 * s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}

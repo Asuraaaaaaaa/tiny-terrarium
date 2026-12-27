@@ -1,0 +1,232 @@
+import { soundEngine } from '../engine/sound';
+import { pushCommunityNews } from './communityNews';
+import { nextId, resolveNeighborhood, tileAt } from './mapGen';
+import { addChronicle, appendDiary } from './storyteller';
+import type { Building, CeremonyKind, TribeId, Villager, WorldCeremony, WorldState } from './types';
+
+function findCeremonySpot(world: WorldState, nearGx: number, nearGy: number, tribeId: TribeId): { gx: number; gy: number } {
+  let best: { gx: number; gy: number; dist: number } | null = null;
+  for (const t of world.tiles) {
+    if (!t.unlocked || t.terrain === 'water' || t.terrain === 'sky_void' || t.buildingId) continue;
+    if (t.zone !== tribeId) continue;
+    const d = Math.hypot(t.gx - nearGx, t.gy - nearGy);
+    if (d >= 1.2 && d <= 8 && (!best || d < best.dist)) {
+      best = { gx: t.gx, gy: t.gy, dist: d };
+    }
+  }
+  if (best) return { gx: best.gx, gy: best.gy };
+  return { gx: Math.round(nearGx), gy: Math.round(nearGy) };
+}
+
+export function startWeddingCeremony(world: WorldState, a: Villager, b: Villager): WorldCeremony {
+  const spot = findCeremonySpot(world, (a.gx + b.gx) * 0.5, (a.gy + b.gy) * 0.5, a.tribeId);
+  const ceremony: WorldCeremony = {
+    id: nextId('cer'),
+    kind: 'wedding',
+    tribeId: a.tribeId,
+    gx: spot.gx,
+    gy: spot.gy,
+    title: `${a.name} & ${b.name} 的森林婚礼`,
+    subjectName: `${a.name} ❤ ${b.name}`,
+    participants: [a.name, b.name],
+    timer: 28,
+    maxTimer: 28,
+  };
+  world.ceremonies.push(ceremony);
+  if (world.ceremonies.length > 3) world.ceremonies.shift();
+
+  // Bring the happy couple directly to the floral arch!
+  a.gx = spot.gx - 0.35;
+  a.gy = spot.gy + 0.25;
+  a.path = [];
+  a.task = 'attend_ceremony';
+  a.taskTimer = 26;
+  a.bubble = { text: `嫁给你啦💐❤`, ttl: 4.5 };
+
+  b.gx = spot.gx + 0.35;
+  b.gy = spot.gy + 0.25;
+  b.path = [];
+  b.task = 'attend_ceremony';
+  b.taskTimer = 26;
+  b.bubble = { text: `执子之手💍❤`, ttl: 4.5 };
+
+  soundEngine.playBuildDone();
+  pushCommunityNews(world, {
+    neighborhood: resolveNeighborhood(world, spot.gx, spot.gy),
+    category: 'event',
+    headline: `💒 喜结良缘！${a.name} 与 ${b.name} 正在鲜花拱门下举行浪漫婚礼！`,
+    body: `部落广场铺上了红地毯、挂起玫瑰花门，街坊邻里和小猫小狗都围过来鼓掌撒花，空气里全是甜甜的幸福味道！`,
+  });
+  return ceremony;
+}
+
+export function startFuneralCeremony(
+  world: WorldState,
+  departed: Villager,
+  cause: 'age' | 'illness',
+  epitaph: string,
+): WorldCeremony {
+  const spot = findCeremonySpot(world, departed.gx, departed.gy, departed.tribeId);
+  const ceremony: WorldCeremony = {
+    id: nextId('cer'),
+    kind: 'funeral',
+    tribeId: departed.tribeId,
+    gx: spot.gx,
+    gy: spot.gy,
+    title: `送别 ${departed.name}`,
+    subjectName: departed.name,
+    participants: [departed.name],
+    timer: 24,
+    maxTimer: 24,
+    epitaph,
+    memorialPlaced: false,
+  };
+  world.ceremonies.push(ceremony);
+  if (world.ceremonies.length > 3) world.ceremonies.shift();
+
+  pushCommunityNews(world, {
+    neighborhood: resolveNeighborhood(world, spot.gx, spot.gy),
+    category: 'crisis',
+    headline: `🕯 温柔告别：部落居民正点亮祈福烛台送别「${departed.name}」`,
+    body:
+      cause === 'age'
+        ? `${departed.name} 走完了温暖充实的一生，亲友们手捧白花围在草坡烛台旁，目送点点星光缓缓升向夜空。`
+        : `街坊们在草坡为遗憾离世的 ${departed.name} 点起白烛献花，愿微风带去大家最深切的思念。`,
+  });
+  return ceremony;
+}
+
+export function startBirthCeremony(world: WorldState, parent: Villager, child: Villager): WorldCeremony {
+  const spot = findCeremonySpot(world, parent.gx, parent.gy, parent.tribeId);
+  const ceremony: WorldCeremony = {
+    id: nextId('cer'),
+    kind: 'birth',
+    tribeId: parent.tribeId,
+    gx: spot.gx,
+    gy: spot.gy,
+    title: `迎接新生命「${child.name}」`,
+    subjectName: child.name,
+    participants: [parent.name, child.name],
+    timer: 20,
+    maxTimer: 20,
+  };
+  world.ceremonies.push(ceremony);
+  if (world.ceremonies.length > 3) world.ceremonies.shift();
+
+  soundEngine.playBuildDone();
+  pushCommunityNews(world, {
+    neighborhood: resolveNeighborhood(world, spot.gx, spot.gy),
+    category: 'event',
+    headline: `👶 添丁之喜！${parent.name} 家迎来新生儿「${child.name}」`,
+    body: `家门口挂起了暖光摇篮灯笼和彩色气球，邻里们纷纷提着蜂蜜与鲜花前来道喜！`,
+  });
+  return ceremony;
+}
+
+export function triggerDemoCeremony(world: WorldState, kind: CeremonyKind): WorldCeremony | null {
+  if (kind === 'wedding') {
+    const adults = world.villagers.filter((v) => v.stage === 'adult');
+    const a = adults[0] ?? world.villagers[0];
+    const b = adults.find((v) => v.id !== a?.id && v.tribeId === a?.tribeId) ?? adults[1] ?? world.villagers[1];
+    if (!a || !b) return null;
+    a.partnerName = b.name;
+    b.partnerName = a.name;
+    appendDiary(a, `第 ${world.dayCount} 天与 ${b.name} 在花门下举行了盛大婚礼！`);
+    appendDiary(b, `第 ${world.dayCount} 天与 ${a.name} 许下相伴一生的誓言！`);
+    return startWeddingCeremony(world, a, b);
+  }
+  const v = world.villagers[0];
+  if (!v) return null;
+  return startBirthCeremony(world, v, v);
+}
+
+export function updateCeremonies(world: WorldState, dt: number): void {
+  for (let i = world.ceremonies.length - 1; i >= 0; i--) {
+    const c = world.ceremonies[i];
+    c.timer -= dt;
+
+    // Ambient ceremony particles!
+    if (world.particles.length < 240 && Math.random() < dt * 4.2) {
+      if (c.kind === 'wedding') {
+        world.particles.push({
+          kind: 'heart',
+          x: c.gx + (Math.random() - 0.5) * 1.4,
+          y: c.gy + (Math.random() - 0.5) * 1.4,
+          z: 1.4,
+          vx: (Math.random() - 0.5) * 0.4,
+          vy: (Math.random() - 0.5) * 0.4,
+          vz: 0.9,
+          life: 1.5,
+          maxLife: 1.5,
+          size: 2.3,
+          color: Math.random() > 0.45 ? '#ff85a8' : '#ffd875',
+        });
+      } else if (c.kind === 'funeral') {
+        // Gentle golden ascending soul starlight
+        world.particles.push({
+          kind: 'heal',
+          x: c.gx + (Math.random() - 0.5) * 0.9,
+          y: c.gy + (Math.random() - 0.5) * 0.9,
+          z: 0.9,
+          vx: (Math.random() - 0.5) * 0.15,
+          vy: -0.1,
+          vz: 1.05,
+          life: 2.1,
+          maxLife: 2.1,
+          size: 2.1,
+          color: Math.random() > 0.4 ? '#fff2be' : '#c9e8ff',
+        });
+      } else {
+        world.particles.push({
+          kind: 'spark',
+          x: c.gx + (Math.random() - 0.5) * 1.1,
+          y: c.gy + (Math.random() - 0.5) * 1.1,
+          z: 1.3,
+          vx: (Math.random() - 0.5) * 0.7,
+          vy: (Math.random() - 0.5) * 0.7,
+          vz: 1.1,
+          life: 1.1,
+          maxLife: 1.1,
+          size: 2.0,
+          color: Math.random() > 0.5 ? '#ffe680' : '#9ee8ff',
+        });
+      }
+    }
+
+    if (c.timer <= 0) {
+      // When a funeral concludes, place the serene permanent memorial stone!
+      if (c.kind === 'funeral' && !c.memorialPlaced) {
+        c.memorialPlaced = true;
+        const tile = tileAt(world, c.gx, c.gy);
+        if (
+          tile &&
+          tile.unlocked &&
+          !tile.buildingId &&
+          tile.terrain !== 'water' &&
+          world.buildings.filter((b) => b.kind === 'memorial').length < 10
+        ) {
+          const memorial: Building = {
+            id: nextId('bld'),
+            tribeId: c.tribeId,
+            kind: 'memorial',
+            gx: tile.gx,
+            gy: tile.gy,
+            level: 1,
+            targetLevel: 1,
+            progress: 1,
+            variant: 0,
+            builtDay: world.dayCount,
+            builtBy: world.villagers.slice(0, 2).map((m) => m.name),
+            burning: 0,
+            smokePhase: 0,
+            note: c.epitaph ?? `${c.subjectName} · 化作微境星辰。`,
+          };
+          tile.buildingId = memorial.id;
+          world.buildings.push(memorial);
+          addChronicle(world, `告别仪式落幕，草坡上为「${c.subjectName}」立起了一座静谧纪念碑。`, 'memorial');
+        }
+      }
+      world.ceremonies.splice(i, 1);
+    }
+  }
+}

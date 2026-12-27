@@ -1,0 +1,481 @@
+import { evaluateEraProgress, planNextCivilizationStep } from './civilization';
+import { createNewWorld, nextId } from './mapGen';
+import { simulateOfflineProgress } from './offlineSim';
+import {
+  clearPersistedWorld,
+  getNativeBridge,
+  hydrateWorldFromJson,
+  rebuildSkyCrafts,
+  serializeWorld,
+} from './persistence';
+import type { ArchStyle, BiomeType, EraId, TimeMode, WorldState } from './types';
+
+const REALM_STORAGE_KEY = 'tiny_terrarium_realm_v4';
+const LEGACY_V3_KEY = 'tiny_terrarium_living_world_v3';
+
+export interface RealmTribeSummary {
+  id: string;
+  name: string;
+  emblem: string;
+  color: string;
+  motto: string;
+  biome: BiomeType;
+  archStyle: ArchStyle;
+  era: EraId;
+  dayCount: number;
+  villagerCount: number;
+  buildingCount: number;
+  petCount: number;
+  unlockedZoneCount: number;
+  /** World atlas relative coordinates (0..100%) for visual star-map layout */
+  mapX: number;
+  mapY: number;
+  lastSavedAt: number;
+}
+
+export interface RealmTribeSlot extends RealmTribeSummary {
+  worldJson: string;
+}
+
+export interface RealmState {
+  version: 4;
+  activeTribeId: string;
+  tribes: RealmTribeSlot[];
+}
+
+interface TribeSeedBlueprint {
+  id: string;
+  name: string;
+  emblem: string;
+  color: string;
+  motto: string;
+  biome: BiomeType;
+  archStyle: ArchStyle;
+  minEra: EraId;
+  maxEra: EraId;
+  mapX: number;
+  mapY: number;
+}
+
+const DEFAULT_TRIBE_BLUEPRINTS: TribeSeedBlueprint[] = [
+  {
+    id: 'tribe_qinglan',
+    name: '青岚河谷部落',
+    emblem: '🌿',
+    color: '#7ec96e',
+    motto: '河谷篝火起，四季耕读生',
+    biome: 'meadow',
+    archStyle: 'mixed',
+    minEra: 1,
+    maxEra: 2,
+    mapX: 48,
+    mapY: 50,
+  },
+  {
+    id: 'tribe_yingxue',
+    name: '樱雪水乡部落',
+    emblem: '🌸',
+    color: '#f098b8',
+    motto: '飞檐映画舫，樱雨落青桥',
+    biome: 'sakura',
+    archStyle: 'oriental',
+    minEra: 2,
+    maxEra: 5,
+    mapX: 78,
+    mapY: 36,
+  },
+  {
+    id: 'tribe_lindong',
+    name: '凛冬松林部落',
+    emblem: '❄️',
+    color: '#88c8f0',
+    motto: '松风暖壁炉，雪原极光夜',
+    biome: 'alpine',
+    archStyle: 'nordic',
+    minEra: 1,
+    maxEra: 4,
+    mapX: 44,
+    mapY: 18,
+  },
+  {
+    id: 'tribe_chitong',
+    name: '赤铜蒸汽部落',
+    emblem: '⚙️',
+    color: '#e6a856',
+    motto: '红砖齿轮鸣，云帆气球升',
+    biome: 'meadow',
+    archStyle: 'euro',
+    minEra: 3,
+    maxEra: 6,
+    mapX: 19,
+    mapY: 46,
+  },
+  {
+    id: 'tribe_xingqiong',
+    name: '云海星穹部落',
+    emblem: '✨',
+    color: '#b89eff',
+    motto: '浮空揽星河，秘境筑奇观',
+    biome: 'sakura',
+    archStyle: 'euro',
+    minEra: 2,
+    maxEra: 7,
+    mapX: 66,
+    mapY: 76,
+  },
+];
+
+const EXTRA_DISCOVERY_POOL: Array<Omit<TribeSeedBlueprint, 'id' | 'mapX' | 'mapY'>> = [
+  {
+    name: '琥珀枫林部落',
+    emblem: '🍁',
+    color: '#e57c4b',
+    motto: '满山红枫落，酿酒烤栗香',
+    biome: 'meadow',
+    archStyle: 'nordic',
+    minEra: 1,
+    maxEra: 5,
+  },
+  {
+    name: '青瓷运河部落',
+    emblem: '🏮',
+    color: '#6ec4d8',
+    motto: '百桥连烟柳，夜泊画舫灯',
+    biome: 'sakura',
+    archStyle: 'oriental',
+    minEra: 2,
+    maxEra: 6,
+  },
+  {
+    name: '霜峰观星部落',
+    emblem: '🔭',
+    color: '#9db4f2',
+    motto: '绝顶观极光，雪崖铸星仪',
+    biome: 'alpine',
+    archStyle: 'euro',
+    minEra: 2,
+    maxEra: 6,
+  },
+  {
+    name: '风笛牧野部落',
+    emblem: '🌾',
+    color: '#d9c462',
+    motto: '风车转金穗，羊群满青坡',
+    biome: 'meadow',
+    archStyle: 'mixed',
+    minEra: 1,
+    maxEra: 4,
+  },
+];
+
+// Organically evolve a freshly generated tribe to a random target era (1..7)
+// so each neighboring tribe in the world atlas has an authentic, distinct development level!
+export function evolveTribeToRandomEra(world: WorldState, targetEra: EraId): void {
+  if (targetEra <= 1) return;
+
+  // Give enough starter buffer for organic planning ticks, then normalize back to healthy stock
+  world.resources = {
+    wood: 160,
+    stone: 160,
+    food: 160,
+    herbs: 60,
+    crystal: targetEra >= 6 ? 28 : 10,
+  };
+
+  const maxCycles = targetEra * 9;
+  for (let i = 0; i < maxCycles && world.era < targetEra; i++) {
+    planNextCivilizationStep(world);
+    for (const b of world.buildings) {
+      if (b.progress < 1) {
+        b.progress = 1;
+        b.level = b.targetLevel;
+      }
+    }
+    evaluateEraProgress(world);
+  }
+
+  world.dayCount = Math.max(1, targetEra * 4 + Math.floor(Math.random() * 6));
+  world.resources = {
+    wood: 22 + targetEra * 8,
+    stone: 14 + targetEra * 7,
+    food: 28 + targetEra * 6,
+    herbs: 8 + targetEra * 2,
+    crystal: targetEra >= 5 ? 6 + targetEra : 0,
+  };
+  world.skyCrafts = rebuildSkyCrafts(world);
+  world.history = [
+    {
+      day: Math.max(1, world.dayCount - 2),
+      pop: Math.max(5, world.villagers.length - 2),
+      food: Math.floor(world.resources.food * 0.8),
+      wood: Math.floor(world.resources.wood * 0.8),
+      stone: Math.floor(world.resources.stone * 0.7),
+      buildings: Math.max(2, world.buildings.length - 3),
+    },
+    {
+      day: world.dayCount,
+      pop: world.villagers.length,
+      food: Math.floor(world.resources.food),
+      wood: Math.floor(world.resources.wood),
+      stone: Math.floor(world.resources.stone),
+      buildings: world.buildings.length,
+    },
+  ];
+}
+
+export function summarizeWorldSlot(
+  world: WorldState,
+  mapX: number,
+  mapY: number,
+): RealmTribeSlot {
+  return {
+    id: world.tribeId,
+    name: world.tribeName,
+    emblem: world.tribeEmblem,
+    color: world.tribeColor,
+    motto: world.tribeMotto,
+    biome: world.biome,
+    archStyle: world.archStyle,
+    era: world.era,
+    dayCount: world.dayCount,
+    villagerCount: world.villagers.length,
+    buildingCount: world.buildings.length,
+    petCount: world.pets.length,
+    unlockedZoneCount: world.unlockedZones.length,
+    mapX,
+    mapY,
+    lastSavedAt: Date.now(),
+    worldJson: serializeWorld(world),
+  };
+}
+
+function createTribeFromBlueprint(bp: TribeSeedBlueprint, timeMode: TimeMode): RealmTribeSlot {
+  const seed = Math.floor(Math.random() * 999999);
+  const w = createNewWorld(bp.biome, timeMode, seed, {
+    tribeId: bp.id,
+    tribeName: bp.name,
+    tribeEmblem: bp.emblem,
+    tribeColor: bp.color,
+    tribeMotto: bp.motto,
+    archStyle: bp.archStyle,
+  });
+  const randEra = (bp.minEra + Math.floor(Math.random() * (bp.maxEra - bp.minEra + 1))) as EraId;
+  evolveTribeToRandomEra(w, randEra);
+  return summarizeWorldSlot(w, bp.mapX, bp.mapY);
+}
+
+export function createFreshRealm(timeMode: TimeMode = 'realtime', existingPrimaryWorld?: WorldState): {
+  realm: RealmState;
+  activeWorld: WorldState;
+} {
+  const tribes: RealmTribeSlot[] = [];
+  let activeWorld: WorldState;
+
+  if (existingPrimaryWorld) {
+    const bp0 = DEFAULT_TRIBE_BLUEPRINTS[0];
+    existingPrimaryWorld.tribeId = existingPrimaryWorld.tribeId || bp0.id;
+    existingPrimaryWorld.tribeName = existingPrimaryWorld.tribeName || bp0.name;
+    existingPrimaryWorld.tribeEmblem = existingPrimaryWorld.tribeEmblem || bp0.emblem;
+    existingPrimaryWorld.tribeColor = existingPrimaryWorld.tribeColor || bp0.color;
+    existingPrimaryWorld.tribeMotto = existingPrimaryWorld.tribeMotto || bp0.motto;
+    activeWorld = existingPrimaryWorld;
+    tribes.push(summarizeWorldSlot(existingPrimaryWorld, bp0.mapX, bp0.mapY));
+  } else {
+    const bp0 = DEFAULT_TRIBE_BLUEPRINTS[0];
+    const w0 = createNewWorld(bp0.biome, timeMode, Math.floor(Math.random() * 999999), {
+      tribeId: bp0.id,
+      tribeName: bp0.name,
+      tribeEmblem: bp0.emblem,
+      tribeColor: bp0.color,
+      tribeMotto: bp0.motto,
+      archStyle: bp0.archStyle,
+    });
+    activeWorld = w0;
+    tribes.push(summarizeWorldSlot(w0, bp0.mapX, bp0.mapY));
+  }
+
+  // Generate 4 completely independent neighboring tribes with randomized starting eras!
+  for (let i = 1; i < DEFAULT_TRIBE_BLUEPRINTS.length; i++) {
+    tribes.push(createTribeFromBlueprint(DEFAULT_TRIBE_BLUEPRINTS[i], timeMode));
+  }
+
+  const realm: RealmState = {
+    version: 4,
+    activeTribeId: activeWorld.tribeId,
+    tribes,
+  };
+  return { realm, activeWorld };
+}
+
+export function serializeRealm(realm: RealmState, currentWorld: WorldState): string {
+  const updatedTribes = realm.tribes.map((slot) =>
+    slot.id === currentWorld.tribeId ? summarizeWorldSlot(currentWorld, slot.mapX, slot.mapY) : slot,
+  );
+  const payload: RealmState = {
+    version: 4,
+    activeTribeId: currentWorld.tribeId,
+    tribes: updatedTribes,
+  };
+  return JSON.stringify(payload);
+}
+
+export function persistRealm(realm: RealmState, currentWorld: WorldState): void {
+  currentWorld.lastSavedAt = Date.now();
+  // Sync in-memory slot summary immediately
+  const idx = realm.tribes.findIndex((t) => t.id === currentWorld.tribeId);
+  if (idx >= 0) {
+    realm.tribes[idx] = summarizeWorldSlot(currentWorld, realm.tribes[idx].mapX, realm.tribes[idx].mapY);
+  }
+  realm.activeTribeId = currentWorld.tribeId;
+
+  const json = JSON.stringify(realm);
+  try {
+    localStorage.setItem(REALM_STORAGE_KEY, json);
+  } catch {
+    // Ignore storage quota restrictions
+  }
+  getNativeBridge().saveWorldToDisk(json);
+}
+
+export function hydrateRealmFromJson(raw: string): { realm: RealmState; activeWorld: WorldState } | null {
+  try {
+    const parsed = JSON.parse(raw) as Partial<RealmState> & { version?: number };
+    if (!parsed) return null;
+
+    // Version 4 multi-tribe realm container
+    if (parsed.version === 4 && Array.isArray(parsed.tribes) && parsed.tribes.length > 0) {
+      const activeId = parsed.activeTribeId ?? parsed.tribes[0].id;
+      const activeSlot = parsed.tribes.find((t) => t.id === activeId) ?? parsed.tribes[0];
+      const activeWorld = hydrateWorldFromJson(activeSlot.worldJson);
+      if (!activeWorld) return null;
+      return {
+        realm: {
+          version: 4,
+          activeTribeId: activeSlot.id,
+          tribes: parsed.tribes,
+        },
+        activeWorld,
+      };
+    }
+
+    // Legacy v2 or v3 single-world save -> preserve 100% as Tribe #1 and spawn 4 neighboring tribes!
+    const legacyWorld = hydrateWorldFromJson(raw);
+    if (legacyWorld) {
+      return createFreshRealm(legacyWorld.timeMode, legacyWorld);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadPersistedRealm(): { realm: RealmState; activeWorld: WorldState } | null {
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.__INITIAL_WORLD_JSON__ === 'string' &&
+    window.__INITIAL_WORLD_JSON__.length > 10
+  ) {
+    const fromNative = hydrateRealmFromJson(window.__INITIAL_WORLD_JSON__);
+    if (fromNative) return fromNative;
+  }
+  try {
+    const rawV4 = localStorage.getItem(REALM_STORAGE_KEY);
+    if (rawV4) {
+      const res = hydrateRealmFromJson(rawV4);
+      if (res) return res;
+    }
+    const rawLegacy = localStorage.getItem(LEGACY_V3_KEY);
+    if (rawLegacy) {
+      const res = hydrateRealmFromJson(rawLegacy);
+      if (res) return res;
+    }
+  } catch {
+    // Ignore
+  }
+  return null;
+}
+
+export function clearPersistedRealm(): void {
+  try {
+    localStorage.removeItem(REALM_STORAGE_KEY);
+  } catch {
+    // Ignore
+  }
+  clearPersistedWorld();
+}
+
+export function switchActiveTribeInRealm(
+  realm: RealmState,
+  currentWorld: WorldState,
+  targetTribeId: string,
+): { realm: RealmState; world: WorldState } | null {
+  if (currentWorld.tribeId === targetTribeId) {
+    return { realm, world: currentWorld };
+  }
+
+  // 1. Save outgoing tribe snapshot
+  const curIdx = realm.tribes.findIndex((t) => t.id === currentWorld.tribeId);
+  if (curIdx >= 0) {
+    realm.tribes[curIdx] = summarizeWorldSlot(
+      currentWorld,
+      realm.tribes[curIdx].mapX,
+      realm.tribes[curIdx].mapY,
+    );
+  }
+
+  // 2. Hydrate target tribe & simulate background progress that occurred while you were away!
+  const targetSlot = realm.tribes.find((t) => t.id === targetTribeId);
+  if (!targetSlot) return null;
+
+  const nextWorld = hydrateWorldFromJson(targetSlot.worldJson);
+  if (!nextWorld) return null;
+
+  // Ensure tribe metadata stays intact
+  nextWorld.tribeId = targetSlot.id;
+  nextWorld.tribeName = targetSlot.name;
+  nextWorld.tribeEmblem = targetSlot.emblem;
+  nextWorld.tribeColor = targetSlot.color;
+  nextWorld.tribeMotto = targetSlot.motto;
+
+  simulateOfflineProgress(nextWorld, Date.now());
+  realm.activeTribeId = nextWorld.tribeId;
+
+  const nextIdx = realm.tribes.findIndex((t) => t.id === nextWorld.tribeId);
+  if (nextIdx >= 0) {
+    realm.tribes[nextIdx] = summarizeWorldSlot(nextWorld, targetSlot.mapX, targetSlot.mapY);
+  }
+
+  return { realm, world: nextWorld };
+}
+
+export function discoverNewTribeInRealm(
+  realm: RealmState,
+  timeMode: TimeMode,
+): RealmTribeSlot | null {
+  if (realm.tribes.length >= 9) return null;
+  const existingNames = new Set(realm.tribes.map((t) => t.name));
+  const candidates = EXTRA_DISCOVERY_POOL.filter((p) => !existingNames.has(p.name));
+  const base =
+    candidates.length > 0
+      ? candidates[Math.floor(Math.random() * candidates.length)]
+      : EXTRA_DISCOVERY_POOL[Math.floor(Math.random() * EXTRA_DISCOVERY_POOL.length)];
+
+  const extraCoords: Array<[number, number]> = [
+    [22, 22],
+    [82, 66],
+    [28, 78],
+    [72, 16],
+  ];
+  const [mx, my] = extraCoords[(realm.tribes.length - 5 + extraCoords.length) % extraCoords.length];
+
+  const bp: TribeSeedBlueprint = {
+    ...base,
+    id: nextId('tribe'),
+    name: existingNames.has(base.name) ? `${base.name}·新域` : base.name,
+    mapX: mx,
+    mapY: my,
+  };
+  const slot = createTribeFromBlueprint(bp, timeMode);
+  realm.tribes.push(slot);
+  return slot;
+}
