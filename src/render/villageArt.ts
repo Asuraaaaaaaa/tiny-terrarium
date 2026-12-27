@@ -367,16 +367,26 @@ export function drawVillageBuilding(
     ellipse(ctx, width * 0.2, top + height * 0.36, 2.6, 1.2, '#62914fa6');
     ctx.restore();
   }
-  // Irrigated water furrow shimmer beside farmland plots
-  if (b.kind === 'farm' && !snowCovered) {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(136, 206, 224, 0.58)';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(-width * 0.32, bottom + 1);
-    ctx.lineTo(width * 0.3, bottom - 3.5);
-    ctx.stroke();
-    ctx.restore();
+  // Irrigated water furrow shimmer beside farmland plots, or soft winter snow dusting
+  if (b.kind === 'farm') {
+    if (!snowCovered) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(136, 206, 224, 0.58)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-width * 0.32, bottom + 1);
+      ctx.lineTo(width * 0.3, bottom - 3.5);
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      // Soft translucent winter frost/snow veil so farmland harmonizes with snow terrain
+      ctx.save();
+      ctx.fillStyle = 'rgba(232, 243, 252, 0.56)';
+      ctx.beginPath();
+      ctx.ellipse(0, bottom - height * 0.34, width * 0.42, height * 0.34, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
   if (b.kind === 'clocktower' && sheet === 'civic') clock(ctx, -width*.045, top+height*.393, width*.092, w.timeOfDay);
   if (b.kind === 'fountain') {
@@ -432,15 +442,19 @@ export function drawVillageBuilding(
   if (isHouseLit(w, b, light.nightFactor)) {
     const [wx, wy] = sheet === 'homes' ? windows[index] : [.36, .64];
     const px = width * (wx - .5), py = top + height * wy;
-    ctx.drawImage(getGlowSprite('warm'), px - 10, py - 10, 20, 20);
-    ctx.fillStyle = '#ffefa8'; ctx.fillRect(px - 1.5, py - 1.8, 1.3, 3.6); ctx.fillRect(px + .25, py - 1.8, 1.3, 3.6);
+    const isAstral = w.tribeId === 'tribe_xingqiong';
+    ctx.drawImage(getGlowSprite(isAstral ? 'cool' : 'warm'), px - 10, py - 10, 20, 20);
+    ctx.fillStyle = isAstral ? '#e2f6ff' : '#ffefa8';
+    ctx.fillRect(px - 1.5, py - 1.8, 1.3, 3.6);
+    ctx.fillRect(px + .25, py - 1.8, 1.3, 3.6);
   } else if (
     light.nightFactor > 0.22 &&
     (b.kind === 'market' || b.kind === 'clinic' || b.kind === 'library' || b.kind === 'observatory')
   ) {
     const px = width * 0.1, py = top + height * 0.62;
-    ctx.drawImage(getGlowSprite('warm'), px - 12, py - 12, 24, 24);
-    ctx.fillStyle = '#fff0b2';
+    const isAstral = w.tribeId === 'tribe_xingqiong';
+    ctx.drawImage(getGlowSprite(isAstral ? 'cool' : 'warm'), px - 12, py - 12, 24, 24);
+    ctx.fillStyle = isAstral ? '#dcf5ff' : '#fff0b2';
     ctx.fillRect(px - 1.8, py - 1.4, 3.6, 2.8);
   }
   ctx.restore();

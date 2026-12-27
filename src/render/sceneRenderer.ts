@@ -426,12 +426,27 @@ export class SceneRenderer {
     }
 
     if (atmo.nightFactor > 0.2) {
-      if (floating) for (const st of this.stars) {
-        const tw = 0.45 + 0.55 * Math.sin(world.elapsed * 2 + st.phase);
-        ctx.fillStyle = `rgba(255, 250, 232, ${(atmo.nightFactor * tw * 0.85).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(st.x * viewW, st.y * viewH, st.r, 0, Math.PI * 2);
-        ctx.fill();
+      if (floating) {
+        // Subtle diagonal Milky Way nebula band across the floating Astral sky
+        ctx.save();
+        ctx.translate(viewW * 0.5, viewH * 0.34);
+        ctx.rotate(-0.26);
+        const neb = ctx.createLinearGradient(0, -viewH * 0.24, 0, viewH * 0.24);
+        neb.addColorStop(0, 'rgba(130, 165, 235, 0)');
+        neb.addColorStop(0.35, `rgba(148, 178, 245, ${(atmo.nightFactor * 0.085).toFixed(3)})`);
+        neb.addColorStop(0.55, `rgba(210, 186, 248, ${(atmo.nightFactor * 0.095).toFixed(3)})`);
+        neb.addColorStop(1, 'rgba(130, 165, 235, 0)');
+        ctx.fillStyle = neb;
+        ctx.fillRect(-viewW * 0.8, -viewH * 0.24, viewW * 1.6, viewH * 0.48);
+        ctx.restore();
+
+        for (const st of this.stars) {
+          const tw = 0.38 + 0.62 * Math.sin(world.elapsed * 2.1 + st.phase);
+          ctx.fillStyle = `rgba(246, 248, 255, ${(atmo.nightFactor * tw * 0.78).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(st.x * viewW, st.y * viewH, st.r * 0.68, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       const auroraStrength = Math.max(
         world.auroraIntensity,
@@ -530,23 +545,31 @@ export class SceneRenderer {
     }
 
     if (!floating) return;
-    // Layered sunlit sea of clouds drifting lazily beneath & around the floating Astral archipelago
-    const cloudAlpha = atmo.nightFactor > 0.6 ? 0.1 : 0.28;
-    ctx.fillStyle = atmo.nightFactor > 0.6 ? `rgba(174, 200, 240, ${cloudAlpha})` : `rgba(255, 252, 246, ${cloudAlpha})`;
+    // Layered moonlit / sunlit sea of clouds drifting lazily around & beneath the floating Astral archipelago
+    const isNightSky = atmo.nightFactor > 0.55;
+    // Soft horizon cloud bank haze along the lower edge
+    const bankGrad = ctx.createLinearGradient(0, viewH * 0.62, 0, viewH);
+    bankGrad.addColorStop(0, 'rgba(180, 206, 245, 0)');
+    bankGrad.addColorStop(1, isNightSky ? 'rgba(128, 162, 218, 0.22)' : 'rgba(248, 246, 238, 0.34)');
+    ctx.fillStyle = bankGrad;
+    ctx.fillRect(0, viewH * 0.62, viewW, viewH * 0.38);
+
+    const cloudAlpha = isNightSky ? 0.14 : 0.32;
+    ctx.fillStyle = isNightSky ? `rgba(176, 204, 246, ${cloudAlpha})` : `rgba(255, 252, 246, ${cloudAlpha})`;
     ctx.beginPath();
-    for (let i = 0; i < 10; i++) {
-      const layer = i < 5 ? 0 : 1;
-      const speed = layer === 0 ? 3.8 + i * 0.9 : 7.5 + (i - 5) * 1.4;
-      const cx = ((world.elapsed * speed + i * 215) % (viewW + 320)) - 160;
-      const cy = layer === 0 ? viewH * (0.09 + (i % 3) * 0.08) : viewH * (0.72 + (i % 3) * 0.09);
-      const rx = (layer === 0 ? 64 : 96) + (i % 2) * 28;
-      const ry = layer === 0 ? 16 : 22;
+    for (let i = 0; i < 12; i++) {
+      const layer = i < 4 ? 0 : 1;
+      const speed = layer === 0 ? 3.5 + i * 0.8 : 6.8 + (i - 4) * 1.2;
+      const cx = ((world.elapsed * speed + i * 195) % (viewW + 340)) - 170;
+      const cy = layer === 0 ? viewH * (0.1 + (i % 3) * 0.08) : viewH * (0.74 + (i % 3) * 0.085);
+      const rx = (layer === 0 ? 68 : 112) + (i % 2) * 30;
+      const ry = layer === 0 ? 17 : 26;
       ctx.moveTo(cx + rx, cy);
       ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-      ctx.moveTo(cx + 32 + rx * 0.65, cy - 8);
-      ctx.ellipse(cx + 32, cy - 8, rx * 0.65, ry * 0.82, 0, 0, Math.PI * 2);
-      ctx.moveTo(cx - 28 + rx * 0.55, cy - 4);
-      ctx.ellipse(cx - 28, cy - 4, rx * 0.55, ry * 0.72, 0, 0, Math.PI * 2);
+      ctx.moveTo(cx + 36 + rx * 0.66, cy - 9);
+      ctx.ellipse(cx + 36, cy - 9, rx * 0.66, ry * 0.82, 0, 0, Math.PI * 2);
+      ctx.moveTo(cx - 32 + rx * 0.56, cy - 5);
+      ctx.ellipse(cx - 32, cy - 5, rx * 0.56, ry * 0.74, 0, 0, Math.PI * 2);
     }
     ctx.fill();
   }
@@ -735,7 +758,7 @@ export class SceneRenderer {
     nightFactor: number,
   ): void {
     const s = cam.zoom;
-    // Era 4+ (Lantern City & beyond): warm festive string lights/bunting hung between central civic landmarks
+    // Era 4+ (Lantern City & beyond): cozy festive bunting / warm lantern strings between adjacent plaza landmarks
     if (world.era >= 4) {
       const anchors = world.buildings.filter(
         (b) =>
@@ -745,19 +768,21 @@ export class SceneRenderer {
       if (anchors.length >= 2) {
         ctx.save();
         let drawn = 0;
-        for (let i = 0; i < anchors.length && drawn < 5; i++) {
-          for (let j = i + 1; j < anchors.length && drawn < 5; j++) {
+        for (let i = 0; i < anchors.length && drawn < 4; i++) {
+          for (let j = i + 1; j < anchors.length && drawn < 4; j++) {
             const a = anchors[i];
             const b = anchors[j];
             const dist = Math.hypot(a.gx - b.gx, a.gy - b.gy);
-            if (dist < 2.2 || dist > 6.5) continue;
-            const pa = gridToScreen(a.gx, a.gy, (tileAt(world, a.gx, a.gy)?.elevation ?? 1) + 1.25, cam, viewW, viewH, world.gridW, world.gridH);
-            const pb = gridToScreen(b.gx, b.gy, (tileAt(world, b.gx, b.gy)?.elevation ?? 1) + 1.25, cam, viewW, viewH, world.gridW, world.gridH);
+            // Only string festive garlands across tight cozy plaza spans (never stretched across empty fields!)
+            if (dist < 1.8 || dist > 3.85) continue;
+            const pa = gridToScreen(a.gx, a.gy, (tileAt(world, a.gx, a.gy)?.elevation ?? 1) + 1.15, cam, viewW, viewH, world.gridW, world.gridH);
+            const pb = gridToScreen(b.gx, b.gy, (tileAt(world, b.gx, b.gy)?.elevation ?? 1) + 1.15, cam, viewW, viewH, world.gridW, world.gridH);
             if (pa.x < -80 || pa.x > viewW + 80 || pb.x < -80 || pb.x > viewW + 80) continue;
+            const sag = (6 + dist * 2.5) * s + Math.sin(world.elapsed * 2.1 + i) * 1.1 * s;
             const mx = (pa.x + pb.x) * 0.5;
-            const my = (pa.y + pb.y) * 0.5 + 8 * s + Math.sin(world.elapsed * 2 + i) * 1.1 * s;
-            ctx.strokeStyle = nightFactor > 0.3 ? 'rgba(130, 108, 86, 0.55)' : 'rgba(110, 86, 64, 0.45)';
-            ctx.lineWidth = 0.85 * s;
+            const my = (pa.y + pb.y) * 0.5 + sag;
+            ctx.strokeStyle = nightFactor > 0.3 ? 'rgba(130, 108, 86, 0.45)' : 'rgba(110, 86, 64, 0.36)';
+            ctx.lineWidth = 0.75 * s;
             ctx.beginPath();
             ctx.moveTo(pa.x, pa.y);
             ctx.quadraticCurveTo(mx, my, pb.x, pb.y);
@@ -769,10 +794,25 @@ export class SceneRenderer {
               const u = 1 - t;
               const bx = u * u * pa.x + 2 * u * t * mx + t * t * pb.x;
               const by = u * u * pa.y + 2 * u * t * my + t * t * pb.y;
-              ctx.fillStyle = nightFactor > 0.25 ? '#ffe48f' : bulbColors[(k + i) % bulbColors.length];
-              ctx.beginPath();
-              ctx.arc(bx, by + 1.2 * s, (nightFactor > 0.25 ? 1.85 : 1.55) * s, 0, Math.PI * 2);
-              ctx.fill();
+              if (nightFactor > 0.25) {
+                ctx.fillStyle = 'rgba(255, 224, 132, 0.35)';
+                ctx.beginPath();
+                ctx.arc(bx, by + 1.4 * s, 3.6 * s, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#fff0a8';
+                ctx.beginPath();
+                ctx.arc(bx, by + 1.4 * s, 1.55 * s, 0, Math.PI * 2);
+                ctx.fill();
+              } else {
+                // Crisp miniature festive pennant triangle by day
+                ctx.fillStyle = bulbColors[(k + i) % bulbColors.length];
+                ctx.beginPath();
+                ctx.moveTo(bx - 1.7 * s, by + 0.3 * s);
+                ctx.lineTo(bx + 1.7 * s, by + 0.3 * s);
+                ctx.lineTo(bx, by + 3.4 * s);
+                ctx.closePath();
+                ctx.fill();
+              }
             }
             drawn++;
           }

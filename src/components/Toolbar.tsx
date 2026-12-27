@@ -281,10 +281,20 @@ export function Toolbar({
             <Sun size={13} color="#e5b567" />
             <strong>{hud.clock}</strong>
           </span>
-          <span className="stat-chip muted">D{hud.dayCount} · {hud.unlockedZoneCount}/5岛</span>
+          <span className="stat-chip muted">D{hud.dayCount}</span>
           <span className="stat-divider" />
-          <span className="stat-chip">居民 {hud.villagerCount} · 宠 {hud.petCount}</span>
-          <span className="stat-chip muted">木{hud.wood} 石{hud.stone} 粮{hud.food}</span>
+          <span
+            className="stat-chip"
+            title={`已解锁 ${hud.unlockedZoneCount}/5 岛 · 木 ${hud.wood} / 石 ${hud.stone} / 粮 ${hud.food} / 药 ${hud.herbs} / 晶 ${hud.crystal}`}
+          >
+            {hud.villagerCount}人 · {hud.petCount}宠
+          </span>
+          <span
+            className="stat-chip muted hud-res-chip"
+            title={`木材 ${hud.wood} · 石料 ${hud.stone} · 粮食 ${hud.food} · 草药 ${hud.herbs} · 星晶 ${hud.crystal}`}
+          >
+            木{hud.wood} 石{hud.stone} 粮{hud.food}
+          </span>
           {hud.sickCount > 0 && <span className="alert-pill sick">🤒 {hud.sickCount}</span>}
           {hud.beastCount > 0 && <span className="alert-pill beast">🐺 警报</span>}
           {hud.activeCeremonyTitle && (

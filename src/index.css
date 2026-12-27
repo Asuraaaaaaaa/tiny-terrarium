@@ -74,12 +74,18 @@ body,
   position: absolute;
   top: calc(var(--safe-top, 16px) + 12px);
   left: 18px;
-  right: 132px;
+  right: 124px;
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  gap: 10px;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+@media (max-width: 1320px) {
+  .hud-res-chip {
+    display: none;
+  }
 }
 
 .pinned-wallpaper-exit {
