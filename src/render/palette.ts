@@ -173,14 +173,14 @@ interface AtmosphereStop {
 }
 
 const ATMO_STOPS: AtmosphereStop[] = [
-  { hour: 0, bgTop: { r: 14, g: 22, b: 44 }, bgBottom: { r: 28, g: 40, b: 70 }, tint: { r: 10, g: 22, b: 51 }, tintAlpha: 0.54, nightFactor: 1 },
-  { hour: 5.2, bgTop: { r: 34, g: 42, b: 76 }, bgBottom: { r: 118, g: 92, b: 122 }, tint: { r: 56, g: 54, b: 97 }, tintAlpha: 0.32, nightFactor: 0.65 },
-  { hour: 6.8, bgTop: { r: 128, g: 167, b: 192 }, bgBottom: { r: 248, g: 204, b: 166 }, tint: { r: 255, g: 200, b: 128 }, tintAlpha: 0.14, nightFactor: 0.1 },
+  { hour: 0, bgTop: { r: 14, g: 22, b: 44 }, bgBottom: { r: 28, g: 40, b: 70 }, tint: { r: 10, g: 22, b: 51 }, tintAlpha: 0.44, nightFactor: 1 },
+  { hour: 5.2, bgTop: { r: 34, g: 42, b: 76 }, bgBottom: { r: 118, g: 92, b: 122 }, tint: { r: 56, g: 54, b: 97 }, tintAlpha: 0.28, nightFactor: 0.65 },
+  { hour: 6.8, bgTop: { r: 128, g: 167, b: 192 }, bgBottom: { r: 248, g: 204, b: 166 }, tint: { r: 255, g: 200, b: 128 }, tintAlpha: 0.12, nightFactor: 0.1 },
   { hour: 11.0, bgTop: { r: 134, g: 191, b: 204 }, bgBottom: { r: 226, g: 242, b: 240 }, tint: { r: 255, g: 252, b: 240 }, tintAlpha: 0.02, nightFactor: 0 },
-  { hour: 16.2, bgTop: { r: 134, g: 184, b: 222 }, bgBottom: { r: 242, g: 234, b: 208 }, tint: { r: 255, g: 226, b: 175 }, tintAlpha: 0.06, nightFactor: 0 },
-  { hour: 18.4, bgTop: { r: 68, g: 80, b: 132 }, bgBottom: { r: 246, g: 158, b: 114 }, tint: { r: 234, g: 119, b: 74 }, tintAlpha: 0.2, nightFactor: 0.35 },
-  { hour: 20.4, bgTop: { r: 20, g: 30, b: 60 }, bgBottom: { r: 58, g: 56, b: 96 }, tint: { r: 24, g: 34, b: 74 }, tintAlpha: 0.46, nightFactor: 0.88 },
-  { hour: 24, bgTop: { r: 14, g: 22, b: 44 }, bgBottom: { r: 28, g: 40, b: 70 }, tint: { r: 10, g: 22, b: 51 }, tintAlpha: 0.54, nightFactor: 1 },
+  { hour: 16.2, bgTop: { r: 134, g: 184, b: 222 }, bgBottom: { r: 242, g: 234, b: 208 }, tint: { r: 255, g: 226, b: 175 }, tintAlpha: 0.05, nightFactor: 0 },
+  { hour: 18.4, bgTop: { r: 68, g: 80, b: 132 }, bgBottom: { r: 246, g: 158, b: 114 }, tint: { r: 234, g: 119, b: 74 }, tintAlpha: 0.15, nightFactor: 0.35 },
+  { hour: 20.4, bgTop: { r: 20, g: 30, b: 60 }, bgBottom: { r: 58, g: 56, b: 96 }, tint: { r: 20, g: 32, b: 70 }, tintAlpha: 0.36, nightFactor: 0.88 },
+  { hour: 24, bgTop: { r: 14, g: 22, b: 44 }, bgBottom: { r: 28, g: 40, b: 70 }, tint: { r: 10, g: 22, b: 51 }, tintAlpha: 0.44, nightFactor: 1 },
 ];
 
 function lerp(a: number, b: number, t: number): number {

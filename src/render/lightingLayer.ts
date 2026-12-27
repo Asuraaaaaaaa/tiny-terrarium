@@ -400,7 +400,7 @@ export class LightingLayer {
     // 1. Atmospheric veil with localized warm light cutouts on the 1/3-scale offscreen canvas
     // Skip imperceptible midday tint fills (tintAlpha <= 0.035) to avoid a wasted full-screen GPU pass.
     if (atmo.tintAlpha > 0.035 || night > 0.18) {
-      const veilAlpha = atmo.tintAlpha * (night > 0.25 ? 1.16 : 0.78);
+      const veilAlpha = atmo.tintAlpha * (night > 0.25 ? 1.05 : 0.72);
       if (night > 0.18 && lights.length > 0) {
         const lctx = this.ensureBuffer(viewW, viewH);
         if (lctx && this.lightCanvas) {

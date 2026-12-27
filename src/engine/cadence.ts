@@ -1,12 +1,13 @@
 import type { AppMode } from '../world/types';
 
-// Budget the whole backing store. An external 4K display can have DPR 1 too.
+// Budget the whole backing store. Keep plugged-in Retina wallpapers crisp while
+// scaling back cleanly on battery / low-power mode.
 const interactive = { fps: 60, maxRatio: 2, pixels: Infinity };
-const cruise = { fps: 20, maxRatio: 1.5, pixels: 2_600_000 };
-const desktop = { fps: 15, maxRatio: 1.25, pixels: 2_400_000 };
+const cruise = { fps: 20, maxRatio: 1.6, pixels: 5_400_000 };
+const desktop = { fps: 15, maxRatio: 1.6, pixels: 5_400_000 };
 const city = { ...desktop, fps: 12 };
-const battery = { fps: 10, maxRatio: 1, pixels: 2_000_000 };
-const saver = { fps: 6, maxRatio: 1, pixels: 1_500_000 };
+const battery = { fps: 10, maxRatio: 1.35, pixels: 3_800_000 };
+const saver = { fps: 6, maxRatio: 1, pixels: 1_800_000 };
 
 export function cadence(mode: AppMode, lowPower: boolean, onBattery: boolean, moving = false, population = 0) {
   if (mode === 'interactive') return interactive;

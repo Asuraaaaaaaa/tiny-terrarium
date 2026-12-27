@@ -12,6 +12,7 @@ import {
   Hammer,
   HeartPulse,
   Landmark,
+  Lock,
   Mail,
   Maximize2,
   Monitor,
@@ -96,7 +97,7 @@ interface ToolbarProps {
   onSelectBiome: (biome: BiomeType) => void;
   onCycleArchStyle: () => void;
   onCycleSeason: () => void;
-  onToggleTimeMode: () => void;
+  onSelectTimeMode: (mode: TimeMode) => void;
   onScrubTimeOfDay: (hour: number) => void;
   onToggleRealWeather: () => void;
   onTogglePomodoro: () => void;
@@ -222,7 +223,7 @@ export function Toolbar({
   onSelectBiome,
   onCycleArchStyle,
   onCycleSeason,
-  onToggleTimeMode,
+  onSelectTimeMode,
   onScrubTimeOfDay,
   onToggleRealWeather,
   onTogglePomodoro,
@@ -280,8 +281,17 @@ export function Toolbar({
           >
             {SEASON_LABEL[hud.season]}
           </button>
-          <span className="stat-chip">
-            <Sun size={13} color="#e5b567" />
+          <span
+            className="stat-chip"
+            title={
+              hud.timeMode === 'realtime'
+                ? '光影跟随本机真实时间'
+                : hud.timeMode === 'fixed'
+                  ? `光影已锁定在 ${hud.clock}（居民生活照常进行）`
+                  : '光影正在加速昼夜流转'
+            }
+          >
+            {hud.timeMode === 'fixed' ? <Lock size={12} color="#f5cf84" /> : <Sun size={13} color="#e5b567" />}
             <strong>{hud.clock}</strong>
           </span>
           <span className="stat-chip muted">D{hud.dayCount}</span>
@@ -437,8 +447,39 @@ export function Toolbar({
                 </button>
               </div>
 
-              <div className="studio-section-title">晨昏光影时刻（{hud.clock}）</div>
+              <div className="studio-section-title">
+                晨昏光影时刻（{hud.clock} · {hud.timeMode === 'realtime' ? '跟随真实' : hud.timeMode === 'fixed' ? '已固定' : '昼夜流转'}）
+              </div>
               <div className="time-scrubber-box">
+                <div className="studio-row">
+                  <button
+                    type="button"
+                    className={`icon-btn ${hud.timeMode === 'realtime' ? 'active' : ''}`}
+                    onClick={() => onSelectTimeMode('realtime')}
+                    title="让天色与光影自动同步本机真实时间"
+                  >
+                    <Clock size={12} />
+                    跟随真实
+                  </button>
+                  <button
+                    type="button"
+                    className={`icon-btn ${hud.timeMode === 'fixed' ? 'active' : ''}`}
+                    onClick={() => onSelectTimeMode('fixed')}
+                    title="锁定在当前最喜欢的光影时刻，居民与季节照常演进"
+                  >
+                    <Lock size={12} />
+                    固定此刻
+                  </button>
+                  <button
+                    type="button"
+                    className={`icon-btn ${hud.timeMode === 'cycle' ? 'active' : ''}`}
+                    onClick={() => onSelectTimeMode('cycle')}
+                    title="快速循环体验日出日落与万家灯火"
+                  >
+                    <Sun size={12} />
+                    昼夜流转
+                  </button>
+                </div>
                 <input
                   type="range"
                   min={0}
@@ -447,26 +488,18 @@ export function Toolbar({
                   value={Number(hud.timeOfDay.toFixed(1))}
                   onChange={(e) => onScrubTimeOfDay(parseFloat(e.target.value))}
                   className="time-range-input"
-                  aria-label="微调晨昏光影时间"
+                  aria-label="拖动锁定喜欢的光影时刻"
                 />
                 <div className="studio-row">
-                  <button type="button" className="icon-btn" onClick={() => onScrubTimeOfDay(6.9)}>🌅 晨雾</button>
-                  <button type="button" className="icon-btn" onClick={() => onScrubTimeOfDay(12.4)}>☀️ 晴午</button>
-                  <button type="button" className="icon-btn" onClick={() => onScrubTimeOfDay(18.1)}>🌇 晚霞</button>
-                  <button type="button" className="icon-btn" onClick={() => onScrubTimeOfDay(21.4)}>🌌 灯夜</button>
+                  <button type="button" className="icon-btn" onClick={() => onScrubTimeOfDay(6.9)} title="固定为清晨微雾时刻">🌅 晨雾</button>
+                  <button type="button" className="icon-btn" onClick={() => onScrubTimeOfDay(12.4)} title="固定为通透明媚正午">☀️ 晴午</button>
+                  <button type="button" className="icon-btn" onClick={() => onScrubTimeOfDay(18.1)} title="固定为金色晚霞时刻">🌇 晚霞</button>
+                  <button type="button" className="icon-btn" onClick={() => onScrubTimeOfDay(21.4)} title="固定为万家灯火夜景">🌌 灯夜</button>
                 </div>
               </div>
 
-              <div className="studio-section-title">时间、天气与航拍</div>
+              <div className="studio-section-title">天气与航拍</div>
               <div className="studio-row">
-                <button
-                  type="button"
-                  className={`icon-btn ${hud.timeMode === 'realtime' ? 'active' : ''}`}
-                  onClick={onToggleTimeMode}
-                >
-                  <Clock size={12} />
-                  {hud.timeMode === 'realtime' ? '现实同步' : '加速昼夜'}
-                </button>
                 <button
                   type="button"
                   className={`icon-btn ${hud.syncRealWeather ? 'active' : ''}`}

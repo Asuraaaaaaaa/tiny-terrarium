@@ -81,7 +81,7 @@ declare global {
       setMode: (mode: AppMode) => void;
       setBiome: (biome: BiomeType) => void;
       setArchStyle: (style: ArchStyle) => void;
-      setTimeMode: (timeMode: TimeMode) => void;
+      setTimeMode: (timeMode: TimeMode, fixedHour?: number) => void;
       setMuted: (muted: boolean) => void;
       setWallpaperCruise: (enabled: boolean) => void;
       setPowerSave: (sleeping: boolean) => void;
@@ -411,11 +411,15 @@ export function App() {
   }, [safePersist, syncHudFromWorld, syncNativeSummary]);
 
   const handleSetTimeMode = useCallback(
-    (timeMode: TimeMode) => {
+    (timeMode: TimeMode, fixedHour?: number) => {
       const w = worldRef.current;
       if (!w) return;
       w.timeMode = timeMode;
-      if (timeMode === 'realtime') w.timeOfDay = getRealtimeHours();
+      if (timeMode === 'realtime') {
+        w.timeOfDay = getRealtimeHours();
+      } else if (typeof fixedHour === 'number' && Number.isFinite(fixedHour)) {
+        w.timeOfDay = ((fixedHour % 24) + 24) % 24;
+      }
       safePersist(w);
       syncHudFromWorld(w);
       syncNativeSummary(w);
@@ -611,7 +615,7 @@ export function App() {
     if (preview && hourParam !== null) {
       const h = parseFloat(hourParam);
       if (Number.isFinite(h)) {
-        world.timeMode = 'cycle';
+        world.timeMode = 'fixed';
         world.timeOfDay = ((h % 24) + 24) % 24;
       }
     }
@@ -737,7 +741,7 @@ export function App() {
       },
       setBiome: (b) => handleSetBiome(b),
       setArchStyle: (st) => handleSetArchStyle(st),
-      setTimeMode: (tm) => handleSetTimeMode(tm),
+      setTimeMode: (tm, fixedHour) => handleSetTimeMode(tm, fixedHour),
       setMuted: (m) => handleSetMuted(m),
       setWallpaperCruise: (en) => handleSetCruise(en),
       setPowerSave: (sleeping) => setRuntimeState(sleeping, lowPower, onBattery),
@@ -1298,16 +1302,8 @@ export function App() {
             handleSetArchStyle(ARCH_STYLES[(idx + 1) % ARCH_STYLES.length]);
           }}
           onCycleSeason={handleCycleSeason}
-          onToggleTimeMode={() =>
-            handleSetTimeMode(hud.timeMode === 'realtime' ? 'cycle' : 'realtime')
-          }
-          onScrubTimeOfDay={(hour) => {
-            const w = worldRef.current;
-            if (!w) return;
-            w.timeMode = 'cycle';
-            w.timeOfDay = hour;
-            syncHudFromWorld(w);
-          }}
+          onSelectTimeMode={(tm) => handleSetTimeMode(tm)}
+          onScrubTimeOfDay={(hour) => handleSetTimeMode('fixed', hour)}
           onToggleRealWeather={handleToggleRealWeather}
           onTogglePomodoro={handleTogglePomodoro}
           onOpenTimelapse={() => setShowTimelapse(true)}

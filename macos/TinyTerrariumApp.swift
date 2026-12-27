@@ -144,6 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private var biomeItems: [String: NSMenuItem] = [:]
     private var styleItems: [String: NSMenuItem] = [:]
     private var realtimeItem: NSMenuItem!
+    private var fixedTimeItem: NSMenuItem!
     private var cycleItem: NSMenuItem!
     private var cruiseItem: NSMenuItem!
     private var launchAtLoginItem: NSMenuItem!
@@ -431,16 +432,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         biomeParent.submenu = biomeMenu
         menu.addItem(biomeParent)
 
-        let timeParent = NSMenuItem(title: "🕒 昼夜时间模式", action: nil, keyEquivalent: "")
+        let timeParent = NSMenuItem(title: "🕒 晨昏光影时刻", action: nil, keyEquivalent: "")
         let timeMenu = NSMenu()
-        realtimeItem = NSMenuItem(title: "同步现实时间", action: #selector(handleSelectRealtime), keyEquivalent: "")
+        realtimeItem = NSMenuItem(title: "🌍 跟随真实时间", action: #selector(handleSelectRealtime), keyEquivalent: "")
         realtimeItem.target = self
         realtimeItem.state = .on
-        cycleItem = NSMenuItem(title: "加速昼夜循环", action: #selector(handleSelectCycle), keyEquivalent: "")
+        fixedTimeItem = NSMenuItem(title: "📌 固定当前光影时刻", action: #selector(handleSelectFixedTime), keyEquivalent: "")
+        fixedTimeItem.target = self
+        fixedTimeItem.state = .off
+        cycleItem = NSMenuItem(title: "⏳ 加速昼夜流转", action: #selector(handleSelectCycle), keyEquivalent: "")
         cycleItem.target = self
         cycleItem.state = .off
         timeMenu.addItem(realtimeItem)
+        timeMenu.addItem(fixedTimeItem)
         timeMenu.addItem(cycleItem)
+        timeMenu.addItem(.separator())
+        let presets: [(String, Double)] = [
+            ("🌅 锁定晨雾 (06:54)", 6.9),
+            ("☀️ 锁定晴午 (12:24)", 12.4),
+            ("🌇 锁定晚霞 (18:06)", 18.1),
+            ("🌌 锁定灯夜 (21:24)", 21.4),
+        ]
+        for (title, hour) in presets {
+            let item = NSMenuItem(title: title, action: #selector(handleSelectPresetHour(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = hour
+            timeMenu.addItem(item)
+        }
         timeParent.submenu = timeMenu
         menu.addItem(timeParent)
 
@@ -672,17 +690,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         evalJS("window.__TERRARIUM__?.setBiome('\(id)')")
     }
 
+    private func updateTimeModeChecks() {
+        realtimeItem.state = (currentTimeMode == "realtime") ? .on : .off
+        fixedTimeItem.state = (currentTimeMode == "fixed") ? .on : .off
+        cycleItem.state = (currentTimeMode == "cycle") ? .on : .off
+    }
+
     @objc private func handleSelectRealtime() {
         currentTimeMode = "realtime"
-        realtimeItem.state = .on
-        cycleItem.state = .off
+        updateTimeModeChecks()
         evalJS("window.__TERRARIUM__?.setTimeMode('realtime')")
+    }
+
+    @objc private func handleSelectFixedTime() {
+        currentTimeMode = "fixed"
+        updateTimeModeChecks()
+        evalJS("window.__TERRARIUM__?.setTimeMode('fixed')")
+    }
+
+    @objc private func handleSelectPresetHour(_ sender: NSMenuItem) {
+        guard let hour = sender.representedObject as? Double else { return }
+        currentTimeMode = "fixed"
+        updateTimeModeChecks()
+        evalJS("window.__TERRARIUM__?.setTimeMode('fixed', \(hour))")
     }
 
     @objc private func handleSelectCycle() {
         currentTimeMode = "cycle"
-        realtimeItem.state = .off
-        cycleItem.state = .on
+        updateTimeModeChecks()
         evalJS("window.__TERRARIUM__?.setTimeMode('cycle')")
     }
 
@@ -804,8 +839,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             }
             if let timeMode = dict["timeMode"] as? String {
                 currentTimeMode = timeMode
-                realtimeItem.state = (timeMode == "realtime") ? .on : .off
-                cycleItem.state = (timeMode == "cycle") ? .on : .off
+                updateTimeModeChecks()
             }
             if let muted = dict["muted"] as? Bool {
                 isMuted = muted

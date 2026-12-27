@@ -1820,6 +1820,13 @@ export function stepWorld(
     if (curEcoDay > prevEcoDay) {
       advanceDayAndSeason(world);
     }
+  } else if (world.timeMode === 'fixed') {
+    // Lock lighting/sky at the user's chosen time of day, while village life & seasons continue naturally!
+    const prevEcoDay = Math.floor((world.elapsed - dt) / 240);
+    const curEcoDay = Math.floor(world.elapsed / 240);
+    if (curEcoDay > prevEcoDay) {
+      advanceDayAndSeason(world);
+    }
   } else {
     const prev = world.timeOfDay;
     world.timeOfDay = (world.timeOfDay + (dt / 160) * 24) % 24;

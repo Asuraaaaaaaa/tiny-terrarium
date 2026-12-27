@@ -105,7 +105,7 @@ export class SceneRenderer {
     }
 
     // 2. Blit cached static 2.5D archipelago terrain (ultra-fast single drawImage!)
-    this.terrainCache.setPixelBudget(showBubbles ? 2_400_000 : 1_850_000, true);
+    this.terrainCache.setPixelBudget(showBubbles ? 6_400_000 : 4_800_000, true);
     const cachedTerrain = this.terrainCache.getCanvas(world);
     const drawX = viewW * 0.5 + (cam.panX - this.terrainCache.originX) * cam.zoom;
     const drawY = viewH * 0.52 + (cam.panY - this.terrainCache.originY) * cam.zoom;

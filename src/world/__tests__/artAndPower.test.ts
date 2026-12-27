@@ -13,7 +13,7 @@ import { findOrganicRoadPath, findPath } from '../pathfinding';
 import { hydrateWorldFromJson, serializeWorld } from '../persistence';
 import { persistRealm } from '../realm';
 import { createShowcase } from '../showcase';
-import { advancePomodoro, applyWorldTool } from '../simulation';
+import { advancePomodoro, applyWorldTool, stepWorld } from '../simulation';
 
 describe('Miniature villages', () => {
   it('composes five playable settlements with distinct architecture and no submerged plots', () => {
@@ -97,6 +97,22 @@ describe('Desktop scheduling', () => {
       }
     }
     expect(backingRatio(cadence('interactive',true,true),2,1800,1169)).toBe(2);
+    expect(backingRatio(cadence('wallpaper',false,false),2,1800,1169)).toBeGreaterThanOrEqual(1.55);
+  });
+
+  it('locks timeOfDay in fixed lighting mode while still advancing village days and preserving saves', () => {
+    const w = createNewWorld('meadow', 'fixed', 21);
+    w.timeOfDay = 12.4;
+    const startDay = w.dayCount;
+    for (let i = 0; i < 3100; i++) {
+      stepWorld(w, 0.08, 1, 1440, 900);
+    }
+    expect(w.timeOfDay).toBeCloseTo(12.4, 5);
+    expect(w.dayCount).toBeGreaterThan(startDay);
+
+    const restored = hydrateWorldFromJson(serializeWorld(w))!;
+    expect(restored.timeMode).toBe('fixed');
+    expect(restored.timeOfDay).toBeCloseTo(12.4, 5);
   });
 
   it('prioritizes power state, then cruising and crowd size', () => {

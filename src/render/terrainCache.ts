@@ -51,7 +51,7 @@ export class TerrainCache {
   private lightStep = -1;
   private lastPlantCheck = -1;
   private buildingsSig = '';
-  private pixelBudget = 1_850_000;
+  private pixelBudget = 4_800_000;
   private keepLandscapeCache = true;
 
   // Precomputed indices so SceneRenderer never scans 1,764 tiles every frame.
@@ -63,7 +63,7 @@ export class TerrainCache {
   private buildingIndexKey = '';
 
   public setPixelBudget(maxPixels: number, retainLandscape = true): void {
-    const next = Math.max(1_300_000, Math.min(2_600_000, maxPixels));
+    const next = Math.max(1_600_000, Math.min(7_200_000, maxPixels));
     this.keepLandscapeCache = retainLandscape;
     if (!retainLandscape && this.landscape.canvas.width > 0) {
       this.landscape.canvas.width = 0;
@@ -318,11 +318,14 @@ export class TerrainCache {
     this.originY = 102 - Math.floor(top);
     this.width = this.originX + Math.ceil(right) + 116;
     this.height = this.originY + Math.ceil(bottom) + 148;
-    // Supersample small islands while bounding pair memory cleanly on large maps.
-    const scale = Math.min(1.55, Math.sqrt(this.pixelBudget / Math.max(1, this.width * this.height)));
+    // Keep large Era-7 archipelagos above 1.15x native scale so baked roofs, roads
+    // and foliage stay crisp on Retina wallpapers without double-downsampling blur.
+    const scale = Math.min(1.85, Math.sqrt(this.pixelBudget / Math.max(1, this.width * this.height)));
     for (const ctx of [this.landscape, this.composite]) {
       ctx.canvas.width = Math.ceil(this.width * scale);
       ctx.canvas.height = Math.ceil(this.height * scale);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.scale(ctx.canvas.width / this.width, ctx.canvas.height / this.height);
       ctx.translate(this.originX, this.originY);
     }
