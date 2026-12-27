@@ -499,8 +499,30 @@ function updateVillagers(world: WorldState, dt: number): void {
 
     // 6. Gathering wood / stone / herbs / berries
     if (v.task === 'gather') {
-      if (v.taskTimer > 0) continue;
       const t = v.targetTile ? tileAt(world, v.targetTile.gx, v.targetTile.gy) : null;
+      if (t?.resource && Math.random() < dt * 2.6) {
+        const resKind = t.resource.type;
+        spawnParticle(world, {
+          kind: resKind === 'rock' ? 'spark' : 'dust',
+          x: t.gx + (Math.random() - 0.5) * 0.35,
+          y: t.gy + (Math.random() - 0.5) * 0.35,
+          z: resKind === 'tree' ? 0.9 : 0.45,
+          vx: (Math.random() - 0.5) * 0.7,
+          vy: (Math.random() - 0.5) * 0.7,
+          vz: resKind === 'rock' ? 1.15 : 0.65,
+          maxLife: 0.48,
+          size: resKind === 'rock' ? 1.5 : 1.7,
+          color:
+            resKind === 'rock'
+              ? '#ffe394'
+              : resKind === 'tree'
+                ? '#c89258'
+                : resKind === 'herb'
+                  ? '#8de086'
+                  : '#f2787c',
+        });
+      }
+      if (v.taskTimer > 0) continue;
       if (t?.resource) {
         const type: ResourceKey =
           t.resource.type === 'rock'
@@ -528,6 +550,20 @@ function updateVillagers(world: WorldState, dt: number): void {
 
     // 7. Farming (paused in harsh winter!)
     if (v.task === 'farm') {
+      if (Math.random() < dt * 2.1) {
+        spawnParticle(world, {
+          kind: 'dust',
+          x: v.gx + (Math.random() - 0.5) * 0.5,
+          y: v.gy + (Math.random() - 0.5) * 0.5,
+          z: 0.45,
+          vx: (Math.random() - 0.5) * 0.45,
+          vy: (Math.random() - 0.5) * 0.45,
+          vz: 0.55,
+          maxLife: 0.55,
+          size: 1.6,
+          color: world.season === 'autumn' ? '#f5cf6e' : '#b7d46c',
+        });
+      }
       if (v.taskTimer > 0) continue;
       const seasonYield = world.season === 'autumn' ? 7 : world.season === 'winter' ? 2 : 5;
       v.carrying = { type: 'food', amount: seasonYield };
@@ -544,7 +580,7 @@ function updateVillagers(world: WorldState, dt: number): void {
     }
 
     if (v.task === 'hobby') {
-      // Emit cozy floating music notes while street-busking!
+      // Emit cozy visual storytelling cues for each hobby!
       if (v.hobby === 'music' && Math.random() < dt * 2.4) {
         spawnParticle(world, {
           kind: 'note',
@@ -558,11 +594,59 @@ function updateVillagers(world: WorldState, dt: number): void {
           size: 1,
           color: Math.random() > 0.5 ? '#ffe07d' : '#96e6ff',
         });
+      } else if (v.hobby === 'fishing' && Math.random() < dt * 1.1) {
+        spawnParticle(world, {
+          kind: 'ripple',
+          x: v.gx + (v.facing > 0 ? 0.55 : -0.55),
+          y: v.gy + 0.3,
+          z: 0.05,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          maxLife: 0.85,
+          size: 1.6,
+          color: 'rgba(218, 248, 255, 0.78)',
+        });
+      } else if (v.hobby === 'gardening' && Math.random() < dt * 1.8) {
+        spawnParticle(world, {
+          kind: 'heal',
+          x: v.gx + (Math.random() - 0.5) * 0.4,
+          y: v.gy + (Math.random() - 0.5) * 0.4,
+          z: 0.65,
+          vx: 0,
+          vy: 0,
+          vz: -0.45,
+          maxLife: 0.55,
+          size: 1.35,
+          color: '#bfeaff',
+        });
       }
       if (v.taskTimer <= 0) {
         completeHobbySession(world, v);
         v.task = 'idle';
         v.taskTimer = 1.6 + Math.random() * 1.8;
+      }
+      continue;
+    }
+
+    if (v.task === 'pet_care') {
+      if (Math.random() < dt * 1.5) {
+        spawnParticle(world, {
+          kind: 'heal',
+          x: v.gx + (Math.random() - 0.5) * 0.35,
+          y: v.gy + (Math.random() - 0.5) * 0.35,
+          z: 1.0,
+          vx: 0,
+          vy: 0,
+          vz: 0.65,
+          maxLife: 0.85,
+          size: 1.8,
+          color: '#ff9ec0',
+        });
+      }
+      if (v.taskTimer <= 0) {
+        v.task = 'idle';
+        v.taskTimer = 1.4 + Math.random() * 1.6;
       }
       continue;
     }
@@ -783,12 +867,35 @@ function updateVillagers(world: WorldState, dt: number): void {
       }
     }
 
-    // I. Socialize & deepen friendships
+    // I. Crouch to pet a nearby cat or dog (brings the crouching pet_care pose to life!)
+    const nearbyPet = world.pets.find(
+      (p) => p.state !== 'bark_beast' && Math.hypot(p.gx - v.gx, p.gy - v.gy) < 2.2,
+    );
+    if (nearbyPet && Math.random() < 0.28) {
+      const dx = nearbyPet.gx - v.gx;
+      const dy = nearbyPet.gy - v.gy;
+      if (dx - dy !== 0) v.facing = dx - dy >= 0 ? 1 : -1;
+      v.task = 'pet_care';
+      v.taskTimer = 3.2;
+      v.mood = Math.min(100, v.mood + 6);
+      nearbyPet.affection = Math.min(100, nearbyPet.affection + 8);
+      if (!nearbyPet.bubble) nearbyPet.bubble = { text: nearbyPet.species === 'cat' ? '呼噜~❤' : '汪!❤', ttl: 2.2 };
+      v.thought = `在路边遇到了可爱的「${nearbyPet.name}」，蹲下来陪它玩一会儿！`;
+      continue;
+    }
+
+    // I1. Socialize face-to-face & deepen friendships
     const peer = world.villagers.find(
       (o) => o.id !== v.id && o.task === 'idle' && o.illness === 'none' && Math.hypot(o.gx - v.gx, o.gy - v.gy) < 3.6,
     );
     if (peer && Math.random() < 0.36) {
       const [lineA, lineB] = CHAT_SNIPPETS[Math.floor(Math.random() * CHAT_SNIPPETS.length)];
+      const dx = peer.gx - v.gx;
+      const dy = peer.gy - v.gy;
+      if (dx - dy !== 0) {
+        v.facing = dx - dy >= 0 ? 1 : -1;
+        peer.facing = -v.facing as 1 | -1;
+      }
       v.task = 'socialize';
       peer.task = 'socialize';
       v.taskTimer = 3.4;
@@ -843,12 +950,24 @@ function updateVillagers(world: WorldState, dt: number): void {
       }
     }
 
-    if (night && hub && Math.random() < 0.55) {
-      const adj = findAdjacentWalkable(world, hub.gx, hub.gy);
-      v.task = 'warm';
-      v.taskTimer = 5.5;
-      assignWalkTo(world, v, adj.gx, adj.gy);
-      continue;
+    if (night) {
+      const lateNight = world.timeOfDay >= 22.5 || world.timeOfDay < 5.0;
+      const home = v.homeId ? world.buildings.find((b) => b.id === v.homeId && b.progress >= 1) : null;
+      if (lateNight && home && v.role !== 'guard' && v.hobby !== 'stargazing' && Math.random() < 0.62) {
+        const adj = findAdjacentWalkable(world, home.gx, home.gy);
+        v.task = 'warm';
+        v.taskTimer = 6.5;
+        v.thought = '夜深了，回屋点上暖灯歇息，明天继续照料小镇。';
+        assignWalkTo(world, v, adj.gx, adj.gy);
+        continue;
+      }
+      if (hub && Math.random() < 0.55) {
+        const adj = findAdjacentWalkable(world, hub.gx, hub.gy);
+        v.task = 'warm';
+        v.taskTimer = 5.5;
+        assignWalkTo(world, v, adj.gx, adj.gy);
+        continue;
+      }
     }
 
     const rx = Math.max(6, Math.min(world.gridW - 6, Math.round(v.gx + (Math.random() - 0.5) * 8)));
@@ -1297,6 +1416,20 @@ export function applyWorldTool(world: WorldState, tool: ToolType, gx: number, gy
       world.selectedVillagerId = null;
       world.selectedBuildingId = null;
       petAnimalByUser(world, hitPet);
+      for (let k = 0; k < 4; k++) {
+        spawnParticle(world, {
+          kind: 'heal',
+          x: hitPet.gx + (Math.random() - 0.5) * 0.4,
+          y: hitPet.gy + (Math.random() - 0.5) * 0.4,
+          z: 0.7,
+          vx: (Math.random() - 0.5) * 0.25,
+          vy: (Math.random() - 0.5) * 0.25,
+          vz: 0.85,
+          maxLife: 0.85,
+          size: 1.9,
+          color: '#ff9ec0',
+        });
+      }
       return;
     }
     const hitVillager = world.villagers.find((v) => subjectId ? v.id === subjectId : Math.hypot(v.gx - gx, v.gy - gy) < 1.2);

@@ -199,6 +199,20 @@ export function updatePets(world: WorldState, dt: number): void {
       }
     }
 
+    // Playful cats & dogs occasionally chase passing butterflies!
+    if (p.state === 'wander' && Math.random() < dt * 0.55) {
+      const butterfly = world.wildlife.find(
+        (w) => w.kind === 'butterfly' && Math.hypot(w.gx - p.gx, w.gy - p.gy) < 3.4,
+      );
+      if (butterfly) {
+        p.state = 'play';
+        p.stateTimer = 2.6;
+        p.targetGx = butterfly.gx;
+        p.targetGy = butterfly.gy;
+        if (!p.bubble) p.bubble = { text: '追蝴蝶🦋', ttl: 2.0 };
+      }
+    }
+
     // State movement
     if (p.state === 'nap') {
       if (p.stateTimer <= 0) {
