@@ -18,11 +18,39 @@ import {
   type SampledAtmosphere,
   sampleAtmosphere,
 } from './palette';
-import { spriteAtlas, type NatureSpriteKey } from './spriteAtlas';
 import { drawGrove } from './grove';
 import { paintSea } from './sea';
 import { getSprite, paint } from './illustrations';
 import { TerrainCache, bridgeElevation } from './terrainCache';
+
+type BloomKind = 'warm' | 'fire' | 'cool';
+const bloomSprites = new Map<BloomKind, HTMLCanvasElement>();
+
+function getBloomSprite(kind: BloomKind): HTMLCanvasElement {
+  let cvs = bloomSprites.get(kind);
+  if (cvs) return cvs;
+  cvs = document.createElement('canvas');
+  cvs.width = cvs.height = 96;
+  const g = cvs.getContext('2d')!;
+  const grad = g.createRadialGradient(48, 48, 0, 48, 48, 48);
+  if (kind === 'fire') {
+    grad.addColorStop(0, 'rgba(255, 174, 82, 1)');
+    grad.addColorStop(0.45, 'rgba(255, 138, 52, 0.45)');
+    grad.addColorStop(1, 'rgba(255, 120, 40, 0)');
+  } else if (kind === 'cool') {
+    grad.addColorStop(0, 'rgba(176, 232, 255, 1)');
+    grad.addColorStop(0.48, 'rgba(148, 210, 255, 0.42)');
+    grad.addColorStop(1, 'rgba(140, 200, 255, 0)');
+  } else {
+    grad.addColorStop(0, 'rgba(255, 214, 124, 1)');
+    grad.addColorStop(0.45, 'rgba(255, 192, 92, 0.42)');
+    grad.addColorStop(1, 'rgba(255, 178, 72, 0)');
+  }
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 96, 96);
+  bloomSprites.set(kind, cvs);
+  return cvs;
+}
 
 interface DepthItem {
   depth: number;
@@ -80,6 +108,7 @@ export class SceneRenderer {
     }
 
     // 2. Blit cached static 2.5D archipelago terrain (ultra-fast single drawImage!)
+    this.terrainCache.setPixelBudget(showBubbles ? 2_500_000 : 1_900_000);
     const cachedTerrain = this.terrainCache.getCanvas(world);
     const drawX = viewW * 0.5 + (cam.panX - this.terrainCache.originX) * cam.zoom;
     const drawY = viewH * 0.52 + (cam.panY - this.terrainCache.originY) * cam.zoom;
@@ -96,45 +125,44 @@ export class SceneRenderer {
     this.drawWaterReflections(ctx, world, cam, viewW, viewH, atmo);
     ctx.strokeStyle = 'rgba(236, 250, 255, 0.34)';
     ctx.lineWidth = 1.2 * s;
-    for (const t of world.tiles) {
-      if (!t.unlocked) continue;
-      if (t.terrain === 'water' && !t.bridge && (t.gx + t.gy) % 2 === 0) {
-        const pos = gridToScreen(t.gx, t.gy, 0, cam, viewW, viewH, world.gridW, world.gridH);
-        if (pos.x < -40 || pos.x > viewW + 40 || pos.y < -40 || pos.y > viewH + 40) continue;
-        const wave = Math.sin(world.elapsed * 2.3 + t.gx * 0.9 + t.gy * 0.7) * 4 * s;
-        ctx.beginPath();
-        ctx.moveTo(pos.x - 9 * s + wave, pos.y + 2 * s);
-        ctx.lineTo(pos.x + 6 * s + wave, pos.y + 2 * s);
-        ctx.stroke();
+    for (const t of this.terrainCache.waterShimmerTiles) {
+      const pos = gridToScreen(t.gx, t.gy, 0, cam, viewW, viewH, world.gridW, world.gridH);
+      if (pos.x < -40 || pos.x > viewW + 40 || pos.y < -40 || pos.y > viewH + 40) continue;
+      const wave = Math.sin(world.elapsed * 2.3 + t.gx * 0.9 + t.gy * 0.7) * 4 * s;
+      ctx.beginPath();
+      ctx.moveTo(pos.x - 9 * s + wave, pos.y + 2 * s);
+      ctx.lineTo(pos.x + 6 * s + wave, pos.y + 2 * s);
+      ctx.stroke();
 
-        // Floating spring petals / autumn maple leaves gliding along the river!
-        if ((world.season === 'spring' || world.season === 'autumn') && (t.gx * 11 + t.gy * 5) % 4 === 0) {
-          const drift = ((world.elapsed * 8 + t.gy * 17) % 16) * s - 8 * s;
-          ctx.fillStyle = world.season === 'spring' ? 'rgba(255, 200, 218, 0.75)' : 'rgba(228, 122, 62, 0.75)';
-          ctx.beginPath();
-          ctx.ellipse(pos.x + wave * 0.5, pos.y + drift * 0.25, 2.2 * s, 1.3 * s, 0.4, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else if (t.terrain === 'sand' && !t.buildingId && !t.resource && (t.gx * 13 + t.gy * 7) % 5 === 0) {
-        const pos = gridToScreen(t.gx, t.gy, t.elevation, cam, viewW, viewH, world.gridW, world.gridH);
-        if (pos.x < -40 || pos.x > viewW + 40 || pos.y < -40 || pos.y > viewH + 40) continue;
-        const reeds = getSprite('props', 13);
-        if (reeds && !pal.snowCovered) {
-          paint(ctx, reeds, pos.x, pos.y + s * 3, s * (15 + (t.gx * 7 + t.gy) % 9));
-          continue;
-        }
-        const sway = Math.sin(world.elapsed * 2.1 + t.gx) * 1.8 * s;
-        ctx.save();
-        ctx.strokeStyle = pal.snowCovered ? '#92a8b8' : '#659650';
-        ctx.lineWidth = 1.1 * s;
-        for (let r = -1; r <= 1; r++) {
-          ctx.beginPath();
-          ctx.moveTo(pos.x + r * 3 * s, pos.y);
-          ctx.lineTo(pos.x + r * 3 * s + sway, pos.y - (5.5 + Math.abs(r)) * s);
-          ctx.stroke();
-        }
-        ctx.restore();
+      // Floating spring petals / autumn maple leaves gliding along the river!
+      if ((world.season === 'spring' || world.season === 'autumn') && (t.gx * 11 + t.gy * 5) % 4 === 0) {
+        const drift = ((world.elapsed * 8 + t.gy * 17) % 16) * s - 8 * s;
+        ctx.fillStyle = world.season === 'spring' ? 'rgba(255, 200, 218, 0.75)' : 'rgba(228, 122, 62, 0.75)';
+        ctx.beginPath();
+        ctx.ellipse(pos.x + wave * 0.5, pos.y + drift * 0.25, 2.2 * s, 1.3 * s, 0.4, 0, Math.PI * 2);
+        ctx.fill();
       }
+    }
+    for (const t of this.terrainCache.sandReedTiles) {
+      if (t.buildingId || t.resource) continue;
+      const pos = gridToScreen(t.gx, t.gy, t.elevation, cam, viewW, viewH, world.gridW, world.gridH);
+      if (pos.x < -40 || pos.x > viewW + 40 || pos.y < -40 || pos.y > viewH + 40) continue;
+      const reeds = getSprite('props', 13);
+      if (reeds && !pal.snowCovered) {
+        paint(ctx, reeds, pos.x, pos.y + s * 3, s * (15 + (t.gx * 7 + t.gy) % 9));
+        continue;
+      }
+      const sway = Math.sin(world.elapsed * 2.1 + t.gx) * 1.8 * s;
+      ctx.save();
+      ctx.strokeStyle = pal.snowCovered ? '#92a8b8' : '#659650';
+      ctx.lineWidth = 1.1 * s;
+      for (let r = -1; r <= 1; r++) {
+        ctx.beginPath();
+        ctx.moveTo(pos.x + r * 3 * s, pos.y);
+        ctx.lineTo(pos.x + r * 3 * s + sway, pos.y - (5.5 + Math.abs(r)) * s);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // 4. Collect & Z-sort all visible vertical objects (with viewport frustum culling!)
@@ -161,7 +189,7 @@ export class SceneRenderer {
     const overlaps = (column: number, depth: number) =>
       foreground.get(column)?.some(d => d < depth && d > depth - 8);
 
-    for (const tile of world.tiles) {
+    for (const tile of this.terrainCache.resourceTiles) {
       if (!tile.unlocked || !tile.resource || tile.buildingId) continue;
       const baked = this.terrainCache.baked(tile);
       if (baked) {
@@ -513,50 +541,27 @@ export class SceneRenderer {
       );
       ctx.fill();
 
-      // Choose high-detail hand-painted storybook sprite!
-      let spriteKey: NatureSpriteKey = 'tree_oak';
-      if (pal.snowCovered) {
-        spriteKey = 'tree_snow_pine';
-      } else if (world.biome === 'sakura' || (world.season === 'spring' && res.variant === 1) || tile.protectedPark) {
-        spriteKey = 'tree_sakura';
-      } else if (world.season === 'autumn') {
-        spriteKey = res.variant === 2 ? 'tree_pine' : 'tree_maple';
-      } else if (res.variant === 2 || tile.terrain === 'forest_floor') {
-        spriteKey = (tile.gx + tile.gy) % 3 === 0 ? 'tree_oak' : 'tree_pine';
-      }
-
-      const sprite = spriteAtlas.get(spriteKey);
-      if (sprite) {
-        const sizeScale = (spriteKey === 'tree_pine' || spriteKey === 'tree_snow_pine' ? 42 : 40) * s * g;
-        const flipX = (tile.gx * 7 + tile.gy * 13) % 2 === 0 ? 1 : -1;
-        ctx.save();
-        ctx.translate(sx, sy + 3 * s * g);
-        ctx.transform(flipX, 0, swayRad, 1, 0, 0);
-        ctx.drawImage(sprite, -sizeScale * 0.5, -sizeScale * 0.94, sizeScale, sizeScale);
-        ctx.restore();
-      } else {
-        // Fallback crisp vector foliage while PNG initializes on first frame
-        const sway = swayRad * 32 * s * g;
-        ctx.fillStyle = res.burning > 0 ? '#3a2216' : '#6c4b34';
-        ctx.beginPath();
-        ctx.roundRect(sx - 1.8 * s * g, sy - 11 * s * g, 3.6 * s * g, 11.5 * s * g, 1.2 * s);
-        ctx.fill();
-        const [cDark, cMid, cLight] = pal.treeCanopy;
-        const cy = sy - 14 * s * g;
-        ctx.fillStyle = cDark;
-        ctx.beginPath();
-        ctx.arc(sx - 4.5 * s * g + sway, cy + 2 * s * g, 6.5 * s * g, 0, Math.PI * 2);
-        ctx.arc(sx + 4.8 * s * g + sway, cy + 2.5 * s * g, 6 * s * g, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = cMid;
-        ctx.beginPath();
-        ctx.arc(sx + sway, cy - 1 * s * g, 8.2 * s * g, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = cLight;
-        ctx.beginPath();
-        ctx.arc(sx - 2.4 * s * g + sway, cy - 3.5 * s * g, 5.2 * s * g, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      // Fallback crisp vector foliage if nature atlas is still loading
+      const sway = swayRad * 32 * s * g;
+      ctx.fillStyle = res.burning > 0 ? '#3a2216' : '#6c4b34';
+      ctx.beginPath();
+      ctx.roundRect(sx - 1.8 * s * g, sy - 11 * s * g, 3.6 * s * g, 11.5 * s * g, 1.2 * s);
+      ctx.fill();
+      const [cDark, cMid, cLight] = pal.treeCanopy;
+      const cy = sy - 14 * s * g;
+      ctx.fillStyle = cDark;
+      ctx.beginPath();
+      ctx.arc(sx - 4.5 * s * g + sway, cy + 2 * s * g, 6.5 * s * g, 0, Math.PI * 2);
+      ctx.arc(sx + 4.8 * s * g + sway, cy + 2.5 * s * g, 6 * s * g, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = cMid;
+      ctx.beginPath();
+      ctx.arc(sx + sway, cy - 1 * s * g, 8.2 * s * g, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = cLight;
+      ctx.beginPath();
+      ctx.arc(sx - 2.4 * s * g + sway, cy - 3.5 * s * g, 5.2 * s * g, 0, Math.PI * 2);
+      ctx.fill();
 
       if (res.burning > 0) {
         const fl = Math.sin(world.elapsed * 20 + tile.gx) * 2 * s;
@@ -659,28 +664,21 @@ export class SceneRenderer {
       ctx.arc(sx + 2.4 * s, sy - 4.8 * s, 1.2 * s, 0, Math.PI * 2);
       ctx.fill();
     } else if (res.type === 'berry') {
-      // High-detail hand-painted storybook berry & wildflower shrub sprite!
       ctx.fillStyle = 'rgba(18, 28, 34, 0.2)';
       ctx.beginPath();
       ctx.ellipse(sx, sy + 1.8 * s, 8.2 * s, 3.8 * s, 0, 0, Math.PI * 2);
       ctx.fill();
-      const bushSprite = spriteAtlas.get('bush_berry');
-      if (bushSprite) {
-        const bs = 23 * s;
-        ctx.drawImage(bushSprite, sx - bs * 0.5, sy - bs * 0.85, bs, bs);
-      } else {
-        ctx.fillStyle = '#4e8a48';
-        ctx.beginPath();
-        ctx.arc(sx - 3 * s, sy - 2 * s, 4.2 * s, 0, Math.PI * 2);
-        ctx.arc(sx + 3 * s, sy - 2 * s, 3.8 * s, 0, Math.PI * 2);
-        ctx.arc(sx, sy - 4.5 * s, 4.2 * s, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#e85a64';
-        ctx.beginPath();
-        ctx.arc(sx - 2 * s, sy - 4 * s, 1.2 * s, 0, Math.PI * 2);
-        ctx.arc(sx + 2.5 * s, sy - 2.5 * s, 1.2 * s, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      ctx.fillStyle = '#4e8a48';
+      ctx.beginPath();
+      ctx.arc(sx - 3 * s, sy - 2 * s, 4.2 * s, 0, Math.PI * 2);
+      ctx.arc(sx + 3 * s, sy - 2 * s, 3.8 * s, 0, Math.PI * 2);
+      ctx.arc(sx, sy - 4.5 * s, 4.2 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#e85a64';
+      ctx.beginPath();
+      ctx.arc(sx - 2 * s, sy - 4 * s, 1.2 * s, 0, Math.PI * 2);
+      ctx.arc(sx + 2.5 * s, sy - 2.5 * s, 1.2 * s, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -693,16 +691,13 @@ export class SceneRenderer {
     atmo: SampledAtmosphere,
   ): void {
     const strength = Math.max(0.16, atmo.nightFactor * 1.18);
-    const drawBloom = (gx: number, gy: number, elev: number, radius: number, color: string) => {
+    const drawBloom = (gx: number, gy: number, elev: number, radius: number, kind: BloomKind, alpha: number) => {
+      if (alpha <= 0.01) return;
       const pos = gridToScreen(gx, gy, elev, cam, viewW, viewH, world.gridW, world.gridH);
       const r = radius * cam.zoom;
-      const g = ctx.createRadialGradient(pos.x, pos.y - 6 * cam.zoom, 0, pos.x, pos.y - 6 * cam.zoom, r);
-      g.addColorStop(0, color);
-      g.addColorStop(1, 'rgba(255, 195, 95, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(pos.x, pos.y - 6 * cam.zoom, r, 0, Math.PI * 2);
-      ctx.fill();
+      if (pos.x + r < 0 || pos.x - r > viewW || pos.y + r < 0 || pos.y - r > viewH) return;
+      ctx.globalAlpha = Math.min(1, alpha);
+      ctx.drawImage(getBloomSprite(kind), pos.x - r, pos.y - 6 * cam.zoom - r, r * 2, r * 2);
     };
 
     ctx.save();
@@ -713,17 +708,17 @@ export class SceneRenderer {
       const elev = tileAt(world, b.gx, b.gy)?.elevation ?? 1;
       if (b.kind === 'campfire' || b.kind === 'watchtower') {
         const pulse = 1 + Math.sin(world.elapsed * 9 + b.smokePhase) * 0.08;
-        drawBloom(b.gx, b.gy, elev + (b.kind === 'watchtower' ? 1.8 : 0), 56 * pulse, `rgba(255, 158, 66, ${(0.38 * strength).toFixed(3)})`);
+        drawBloom(b.gx, b.gy, elev + (b.kind === 'watchtower' ? 1.8 : 0), 56 * pulse, 'fire', 0.38 * strength);
       } else if (b.kind === 'lantern' || b.kind === 'dock') {
         if (atmo.nightFactor > 0.2) {
-          drawBloom(b.gx, b.gy, elev + 0.8, 44, `rgba(255, 206, 108, ${(0.36 * strength).toFixed(3)})`);
+          drawBloom(b.gx, b.gy, elev + 0.8, 44, 'warm', 0.36 * strength);
         }
       } else if (b.kind === 'house' && atmo.nightFactor > 0.22) {
-        drawBloom(b.gx, b.gy, elev + 0.5, 20 + b.level * 4, `rgba(255, 204, 118, ${(0.22 * strength).toFixed(3)})`);
+        drawBloom(b.gx, b.gy, elev + 0.5, 20 + b.level * 4, 'warm', 0.22 * strength);
       } else if (b.kind === 'sky_wonder' && b.level >= 3) {
-        drawBloom(b.gx, b.gy, elev + 2.2, 56, `rgba(148, 232, 255, ${(0.36 * strength).toFixed(3)})`);
+        drawBloom(b.gx, b.gy, elev + 2.2, 56, 'cool', 0.36 * strength);
       } else if ((b.kind === 'clocktower' || b.kind === 'observatory' || b.kind === 'library') && atmo.nightFactor > 0.2) {
-        drawBloom(b.gx, b.gy, elev + 1.4, 60, `rgba(195, 224, 255, ${(0.22 * strength).toFixed(3)})`);
+        drawBloom(b.gx, b.gy, elev + 1.4, 60, 'cool', 0.22 * strength);
       }
     }
 
@@ -738,27 +733,17 @@ export class SceneRenderer {
     viewH: number,
     atmo: SampledAtmosphere,
   ): void {
+    const refs = this.terrainCache.refreshWaterfrontIndex(world);
+    if (!refs.length) return;
     const s = cam.zoom;
+    const isNight = atmo.nightFactor > 0.25;
+    const alpha = isNight ? 0.36 : 0.16;
     ctx.save();
-    for (const b of world.buildings) {
-      if (b.progress < 1) continue;
-      // Check if building sits near river water
-      const nearWater = [
-        tileAt(world, b.gx + 1, b.gy),
-        tileAt(world, b.gx + 2, b.gy),
-        tileAt(world, b.gx - 1, b.gy),
-        tileAt(world, b.gx, b.gy + 1),
-        tileAt(world, b.gx, b.gy + 2),
-      ].find((nt) => nt?.unlocked && nt.terrain === 'water');
-      if (!nearWater) continue;
-
-      const wPos = gridToScreen(nearWater.gx, nearWater.gy, 0, cam, viewW, viewH, world.gridW, world.gridH);
-      const shimmer = Math.sin(world.elapsed * 3 + b.gx) * 2.2 * s;
-      const alpha = atmo.nightFactor > 0.25 ? 0.34 : 0.16;
-      const grad = ctx.createLinearGradient(wPos.x, wPos.y - 4 * s, wPos.x, wPos.y + 14 * s);
-      grad.addColorStop(0, atmo.nightFactor > 0.25 ? `rgba(255, 206, 118, ${alpha})` : `rgba(255, 248, 232, ${alpha})`);
-      grad.addColorStop(1, 'rgba(255, 206, 118, 0)');
-      ctx.fillStyle = grad;
+    ctx.fillStyle = isNight ? `rgba(255, 206, 118, ${alpha})` : `rgba(255, 248, 232, ${alpha})`;
+    for (const ref of refs) {
+      const wPos = gridToScreen(ref.waterGx, ref.waterGy, 0, cam, viewW, viewH, world.gridW, world.gridH);
+      if (wPos.x < -30 || wPos.x > viewW + 30 || wPos.y < -30 || wPos.y > viewH + 30) continue;
+      const shimmer = Math.sin(world.elapsed * 3 + ref.gx) * 2.2 * s;
       ctx.beginPath();
       ctx.ellipse(wPos.x + shimmer, wPos.y + 4 * s, 9 * s, 4.5 * s, 0, 0, Math.PI * 2);
       ctx.fill();

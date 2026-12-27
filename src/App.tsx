@@ -19,6 +19,7 @@ import {
   type CameraState,
 } from './render/isoCamera';
 import { loadIllustrations } from './render/illustrations';
+import { setActorCacheBudget, trimActorCache } from './render/actorPaint';
 import { createShowcase } from './world/showcase';
 import { pickSubject } from './render/picking';
 import { SceneRenderer } from './render/sceneRenderer';
@@ -606,10 +607,36 @@ export function App() {
     let suspendedAt: number | null = null;
     let focusAt = 0;
     let rafId = 0;
+    let sleepTimerId = 0;
     let lastNow = performance.now();
     let deadline = 0;
     let lastMode = modeRef.current;
     let saveTimer = 0;
+
+    const clearSchedule = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (sleepTimerId) {
+        window.clearTimeout(sleepTimerId);
+        sleepTimerId = 0;
+      }
+    };
+
+    const scheduleNext = (delayMs: number) => {
+      if (disposed || suspendedAt !== null) return;
+      if (delayMs > 26) {
+        sleepTimerId = window.setTimeout(() => {
+          sleepTimerId = 0;
+          if (!disposed && suspendedAt === null && !rafId) {
+            rafId = requestAnimationFrame(frame);
+          }
+        }, Math.max(4, Math.floor(delayMs - 12)));
+      } else {
+        rafId = requestAnimationFrame(frame);
+      }
+    };
 
     const updateVisibility = () => {
       if (disposed) return;
@@ -620,8 +647,8 @@ export function App() {
         suspendedAt = Date.now();
         focusAt = suspendedAt;
         setSuspended(true);
-        cancelAnimationFrame(rafId);
-        rafId = 0;
+        clearSchedule();
+        trimActorCache(1 * 1024 * 1024);
         safePersist(w);
         return;
       }
@@ -638,7 +665,7 @@ export function App() {
         setSuspended(false);
         saveTimer = 0;
       }
-      if (ready && !rafId) {
+      if (ready && !rafId && !sleepTimerId) {
         lastNow = performance.now();
         deadline = 0;
         rafId = requestAnimationFrame(frame);
@@ -713,19 +740,29 @@ export function App() {
     let initialSnapTaken = false;
 
     const frame = (now: number) => {
-      rafId = requestAnimationFrame(frame);
+      rafId = 0;
       const w = worldRef.current;
       if (!w) return;
-      const profile = cadence(modeRef.current, lowPower, onBattery, w.wallpaperCruise, w.villagers.length);
-      if (lastMode === modeRef.current && now + 0.5 < deadline) return;
-      lastMode = modeRef.current;
+      const curMode = modeRef.current;
+      const profile = cadence(curMode, lowPower, onBattery, w.wallpaperCruise, w.villagers.length);
+      if (lastMode !== curMode) {
+        lastMode = curMode;
+        setActorCacheBudget(curMode === 'wallpaper' ? 8 * 1024 * 1024 : 18 * 1024 * 1024);
+        deadline = 0;
+      } else if (now + 0.5 < deadline) {
+        scheduleNext(deadline - now);
+        return;
+      }
       deadline = nextDeadline(deadline, now, profile.fps);
       const rawDt = Math.max(0, Math.min(0.4, (now - lastNow) / 1000));
       lastNow = now;
 
       const cvs = canvasRef.current;
       const renderer = rendererRef.current;
-      if (!cvs || !renderer) return;
+      if (!cvs || !renderer) {
+        scheduleNext(deadline - performance.now());
+        return;
+      }
 
       const width = cvs.clientWidth, height = cvs.clientHeight;
 
@@ -810,8 +847,10 @@ export function App() {
         weatherPollTimer = 0;
         void refreshLiveWeather();
       }
+      scheduleNext(deadline - performance.now());
     };
 
+    setActorCacheBudget(modeRef.current === 'wallpaper' ? 8 * 1024 * 1024 : 18 * 1024 * 1024);
     document.addEventListener('visibilitychange', updateVisibility);
     void artReady.then(() => {
       ready = true;
@@ -830,7 +869,7 @@ export function App() {
     return () => {
       disposed = true;
       document.removeEventListener('visibilitychange', updateVisibility);
-      cancelAnimationFrame(rafId);
+      clearSchedule();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('beforeunload', onBeforeUnload);
       delete window.__TERRARIUM__;

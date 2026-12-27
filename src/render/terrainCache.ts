@@ -1,4 +1,5 @@
-import type { Tile, WorldState } from '../world/types';
+import type { Building, Tile, WorldState } from '../world/types';
+import { tileAt } from '../world/mapGen';
 import { getSeasonalPalette, sampleAtmosphere } from './palette';
 import { drawGrove } from './grove';
 import { project } from './terrainGeometry';
@@ -13,6 +14,14 @@ function layer(): CanvasRenderingContext2D {
   return brush;
 }
 
+export interface WaterfrontReflection {
+  buildingId: string;
+  gx: number;
+  gy: number;
+  waterGx: number;
+  waterGy: number;
+}
+
 // Cache only the visible island bounds and retain one world at a time. A busy
 // village wears new footpaths frequently, but its land and water rarely change.
 export class TerrainCache {
@@ -22,6 +31,22 @@ export class TerrainCache {
   private staticPlants = new Set<Tile>();
   private wind = false;
   private lightStep = -1;
+  private pixelBudget = 2_200_000;
+
+  // Precomputed indices so SceneRenderer never scans 1,764 tiles every frame.
+  public waterShimmerTiles: Tile[] = [];
+  public sandReedTiles: Tile[] = [];
+  public resourceTiles: Tile[] = [];
+  public waterfrontReflections: WaterfrontReflection[] = [];
+  private buildingIndexKey = '';
+
+  public setPixelBudget(maxPixels: number): void {
+    const next = Math.max(1_400_000, Math.min(2_800_000, maxPixels));
+    if (Math.abs(next - this.pixelBudget) > 150_000) {
+      this.pixelBudget = next;
+      this.geography = '';
+    }
+  }
 
   public baked(tile: Tile) {
     return this.staticPlants.has(tile);
@@ -31,7 +56,8 @@ export class TerrainCache {
     for (const t of this.staticPlants) {
       if (t.buildingId || !t.resource || t.resource.burning > 0 || t.resource.growth < 1) return true;
     }
-    return this.wind !== (world.weather !== 'clear') || this.lightStep !== Math.floor(world.timeOfDay * 2);
+    // Re-bake static tree shadow angle hourly instead of every 30 game minutes.
+    return this.wind !== (world.weather !== 'clear') || this.lightStep !== Math.floor(world.timeOfDay);
   }
 
   private version = -1;
@@ -42,6 +68,34 @@ export class TerrainCache {
   public width = 0;
   public height = 0;
 
+  public refreshWaterfrontIndex(world: WorldState): WaterfrontReflection[] {
+    const bKey = `${world.tribeId}/${world.terrainVersion}/${world.buildings.length}/${world.buildings.reduce((s, b) => s + (b.progress >= 1 ? 1 : 0), 0)}`;
+    if (bKey === this.buildingIndexKey) return this.waterfrontReflections;
+    this.buildingIndexKey = bKey;
+    const refs: WaterfrontReflection[] = [];
+    for (const b of world.buildings) {
+      if (b.progress < 1) continue;
+      const nearWater = [
+        tileAt(world, b.gx + 1, b.gy),
+        tileAt(world, b.gx + 2, b.gy),
+        tileAt(world, b.gx - 1, b.gy),
+        tileAt(world, b.gx, b.gy + 1),
+        tileAt(world, b.gx, b.gy + 2),
+      ].find((nt) => nt?.unlocked && nt.terrain === 'water');
+      if (nearWater) {
+        refs.push({
+          buildingId: b.id,
+          gx: b.gx,
+          gy: b.gy,
+          waterGx: nearWater.gx,
+          waterGy: nearWater.gy,
+        });
+      }
+    }
+    this.waterfrontReflections = refs;
+    return refs;
+  }
+
   public getCanvas(world: WorldState): HTMLCanvasElement {
     const key = [world.tribeId, world.seed, world.gridW, world.gridH, world.biome, world.season, ...world.unlockedZones].join('/');
     const changed = this.tiles !== world.tiles || this.key !== key;
@@ -49,6 +103,26 @@ export class TerrainCache {
 
     const visible = world.tiles.filter(t => t.unlocked && t.terrain !== 'sky_void');
     const pal = getSeasonalPalette(world.biome, world.season);
+
+    // Rebuild lightweight per-frame dynamic tile lists only when terrain invalidates
+    const shimmers: Tile[] = [];
+    const reeds: Tile[] = [];
+    const resources: Tile[] = [];
+    for (const t of visible) {
+      if (t.terrain === 'water' && !t.bridge && (t.gx + t.gy) % 2 === 0) {
+        shimmers.push(t);
+      } else if (t.terrain === 'sand' && !t.buildingId && !t.resource && (t.gx * 13 + t.gy * 7) % 5 === 0) {
+        reeds.push(t);
+      }
+      if (t.resource && !t.buildingId) {
+        resources.push(t);
+      }
+    }
+    this.waterShimmerTiles = shimmers;
+    this.sandReedTiles = reeds;
+    this.resourceTiles = resources;
+    this.buildingIndexKey = '';
+
     // Scan topology only on invalidation. Farming a meadow changes its building
     // and path, while unlocking an additional bridge tile can change the coast.
     const geography = visible.map(t => [t.gx, t.gy, t.elevation, t.terrain === 'farmland' ? 'grass' : t.terrain, t.zone].join(',')).join('/');
@@ -70,9 +144,9 @@ export class TerrainCache {
     // obscure a building or another moving tree stays in the depth pass.
     this.staticPlants.clear();
     this.wind = world.weather !== 'clear';
-    this.lightStep = Math.floor(world.timeOfDay * 2);
+    this.lightStep = Math.floor(world.timeOfDay);
     const light = sampleAtmosphere(world.timeOfDay, this.wind);
-    const plants = visible.filter(t => t.resource && !t.buildingId).sort((a,b) => a.gx + a.gy - b.gx - b.gy);
+    const plants = visible.filter(t => t.resource && !t.buildingId).sort((a, b) => a.gx + a.gy - b.gx - b.gy);
     const obstacles: { gx: number; gy: number }[] = [...world.buildings];
     for (const tile of plants) {
       const r = tile.resource!;
@@ -109,8 +183,8 @@ export class TerrainCache {
     this.originY = 102 - Math.floor(top);
     this.width = this.originX + Math.ceil(right) + 116;
     this.height = this.originY + Math.ceil(bottom) + 148;
-    // Supersample small islands, keeping the pair under 26 MiB on large maps.
-    const scale = Math.min(1.65, Math.sqrt(2_800_000 / (this.width * this.height)));
+    // Supersample small islands while bounding pair memory cleanly on large maps.
+    const scale = Math.min(1.55, Math.sqrt(this.pixelBudget / Math.max(1, this.width * this.height)));
     for (const ctx of [this.landscape, this.composite]) {
       ctx.canvas.width = Math.ceil(this.width * scale);
       ctx.canvas.height = Math.ceil(this.height * scale);
@@ -119,3 +193,5 @@ export class TerrainCache {
     }
   }
 }
+
+export type { Building };

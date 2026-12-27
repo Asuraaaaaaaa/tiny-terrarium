@@ -70,7 +70,23 @@ export function selection(c: Brush, x: number, y: number, s: number, width: numb
 type Strip = { ctx: Brush; ready: number; bytes: number };
 const strips = new Map<string, Strip>();
 let used = 0;
-const LIMIT = 18 * 1024 * 1024;
+let limit = 14 * 1024 * 1024;
+
+export function trimActorCache(targetBytes = limit) {
+  while (used > targetBytes && strips.size) {
+    const [oldKey, old] = strips.entries().next().value!;
+    used -= old.bytes;
+    strips.delete(oldKey);
+    // Release WebKit's backing store even if GC hasn't run yet.
+    old.ctx.canvas.width = 0;
+    old.ctx.canvas.height = 0;
+  }
+}
+
+export function setActorCacheBudget(limitBytes: number) {
+  limit = Math.max(2 * 1024 * 1024, limitBytes);
+  trimActorCache(limit);
+}
 
 function acquire(key: string, width: number, height: number): Strip | undefined {
   const hit = strips.get(key);
@@ -81,13 +97,7 @@ function acquire(key: string, width: number, height: number): Strip | undefined 
   }
   if (typeof document === 'undefined') return;
   const bytes = width * height * 4;
-  while (used + bytes > LIMIT && strips.size) {
-    const [oldKey, old] = strips.entries().next().value!;
-    used -= old.bytes;
-    strips.delete(oldKey);
-    // Release WebKit's backing store even if GC hasn't run yet.
-    old.ctx.canvas.width = 0;
-  }
+  trimActorCache(Math.max(0, limit - bytes));
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;

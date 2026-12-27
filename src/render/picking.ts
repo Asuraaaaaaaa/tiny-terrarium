@@ -1,6 +1,6 @@
 import { tileAt } from '../world/mapGen';
 import type { WorldState } from '../world/types';
-import { getSprite } from './illustrations';
+import { getSprite, hitSpriteMask } from './illustrations';
 import { gridToScreen, type CameraState } from './isoCamera';
 import { bridgeElevation } from './terrainBridge';
 import { buildingDesign, houseFacesLeft } from './villageArt';
@@ -36,8 +36,7 @@ export function pickSubject(world: WorldState, cam: CameraState, width: number, 
     const u = Math.floor((.5 + (houseFacesLeft(world, b) ? -dx : dx) / w) * sprite.w);
     const v = Math.floor(sprite.h + (dy - Math.min(9, w * .15)) * sprite.w / w);
     if (u >= sprite.w || v < 0 || v >= sprite.h) continue;
-    const i = v * sprite.w + u;
-    if (!(sprite.mask[i >> 3] & (1 << (i & 7)))) continue;
+    if (!hitSpriteMask(sprite, u, v)) continue;
     best = depth;
     hit = b;
   }

@@ -1234,6 +1234,7 @@ export function applyWorldTool(world: WorldState, tool: ToolType, gx: number, gy
         variant: Math.floor(Math.random() * 3),
         burning: 0,
       };
+      world.terrainVersion += 1;
     } else if (tile.resource) {
       tile.resource.growth = 1;
       tile.resource.burning = 0;
