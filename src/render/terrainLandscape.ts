@@ -230,6 +230,21 @@ function ground(ctx: Brush, world: WorldState, pal: BiomeArtPalette, tiles: Tile
     if (t.elevation !== z) continue;
     const patch = Math.sin(x * 0.047 + y * 0.028) + Math.cos(y * 0.082 - x * 0.013);
     if (stone || sand) {
+      if (stone) {
+        // Geological rock strata cracks & mossy / ore-vein highlights so stone highlands feel sculpted, not flat
+        const crackAngle = -0.35 + (rand() - 0.5) * 0.25;
+        dab(ctx, '#2b2d3436', x + (rand() - 0.5) * 14, y + (rand() - 0.5) * 7, 10 + rand() * 8, 1.05, crackAngle);
+        if (rand() < 0.42) {
+          const accent = pal.snowCovered
+            ? '#eef6fc72'
+            : world.tribeId === 'tribe_chitong'
+              ? '#c87e4255'
+              : world.tribeId === 'tribe_xingqiong'
+                ? '#9be6ff58'
+                : pal.grassDark + '58';
+          wash(ctx, accent, x + (rand() - 0.5) * 16, y + (rand() - 0.5) * 8, 13 + rand() * 8, 6 + rand() * 4);
+        }
+      }
       for (let i = 0; i < 3; i++) {
         const px = x + rand() * 38 - 19, py = y + rand() * 18 - 9;
         if (rand() < (stone ? 0.69 : 0.26)) boulder(ctx, rand, pal, px, py, 1.2 + rand() * (stone ? 6 : 2));
