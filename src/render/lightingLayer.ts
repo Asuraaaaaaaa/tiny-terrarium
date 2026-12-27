@@ -191,6 +191,54 @@ export class LightingLayer {
     ctx.restore();
   }
 
+  /**
+   * Soft swaying golden dappled sunbeams filtering across sunny meadows & forest edges.
+   * Uses the pre-baked warm sprite with screen blending for near-zero CPU/GPU cost.
+   */
+  public drawDappledSunlight(
+    ctx: CanvasRenderingContext2D,
+    world: WorldState,
+    cam: CameraState,
+    viewW: number,
+    viewH: number,
+    atmo: SampledAtmosphere,
+    snowCovered: boolean,
+  ): void {
+    if (snowCovered || atmo.nightFactor > 0.14) return;
+    if (world.weather === 'rain' || world.weather === 'storm' || world.weather === 'blizzard') return;
+    const h = ((world.timeOfDay % 24) + 24) % 24;
+    if (h < 8.2 || h > 16.8) return;
+
+    const sunArc = Math.sin(((h - 8.2) / 8.6) * Math.PI);
+    const strength = sunArc * 0.11;
+    if (strength <= 0.015) return;
+
+    const s = cam.zoom;
+    const warm = getGlowSprite('warm');
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const spots: ReadonlyArray<[number, number, number]> = [
+      [15, 16, 46],
+      [21, 18, 52],
+      [18, 22, 42],
+      [29, 19, 48],
+      [16, 32, 44],
+    ];
+    for (let i = 0; i < spots.length; i++) {
+      const [gx, gy, radius] = spots[i];
+      const t = tileAt(world, gx, gy);
+      if (!t?.unlocked || t.terrain === 'water') continue;
+      const pos = gridToScreen(gx, gy, t.elevation, cam, viewW, viewH, world.gridW, world.gridH);
+      const r = radius * s;
+      if (pos.x + r < 0 || pos.x - r > viewW || pos.y + r < 0 || pos.y - r > viewH) continue;
+      const swayX = Math.sin(world.elapsed * 0.45 + i * 1.7) * 6 * s;
+      const swayY = Math.cos(world.elapsed * 0.38 + i * 2.1) * 3 * s;
+      ctx.globalAlpha = strength * (0.78 + 0.22 * Math.sin(world.elapsed * 0.6 + i));
+      ctx.drawImage(warm, pos.x + swayX - r, pos.y + swayY - r * 0.56, r * 2, r * 1.12);
+    }
+    ctx.restore();
+  }
+
   public drawMorningMist(
     ctx: CanvasRenderingContext2D,
     viewW: number,

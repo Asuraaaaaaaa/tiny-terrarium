@@ -29,10 +29,20 @@ interface DepthItem {
   draw: () => void;
 }
 
+interface SnowTrack {
+  gx: number;
+  gy: number;
+  elev: number;
+  born: number;
+  small: boolean;
+}
+
 export class SceneRenderer {
   private terrainCache = new TerrainCache();
   private lighting = new LightingLayer();
   private stars: Array<{ x: number; y: number; r: number; phase: number }> = [];
+  private snowTracks: SnowTrack[] = [];
+  private lastTrackElapsed = -1;
 
   constructor() {
     for (let i = 0; i < 105; i++) {
@@ -99,9 +109,16 @@ export class SceneRenderer {
       this.terrainCache.height * cam.zoom,
     );
 
-    // 3. Dynamic animated water shimmers, soft waterfront reflections, drifting petals & reeds
+    // 3. Dynamic animated water shimmers, soft waterfront reflections, wakes, wet roads & snow tracks
     const s = cam.zoom;
     this.drawWaterReflections(ctx, world, cam, viewW, viewH, atmo);
+    this.drawWaterWakes(ctx, world, cam, viewW, viewH);
+    this.drawWetRoadSheen(ctx, world, cam, viewW, viewH, pal.snowCovered, atmo.nightFactor);
+    if (pal.snowCovered) {
+      this.updateAndDrawSnowTracks(ctx, world, cam, viewW, viewH);
+    } else if (this.snowTracks.length > 0) {
+      this.snowTracks.length = 0;
+    }
     ctx.strokeStyle = 'rgba(236, 250, 255, 0.34)';
     ctx.lineWidth = 1.2 * s;
     ctx.beginPath();
@@ -342,8 +359,9 @@ export class SceneRenderer {
     this.lighting.drawChimneySmoke(ctx, world, cam, viewW, viewH, pal.snowCovered, atmo.nightFactor);
     this.lighting.drawMorningMist(ctx, viewW, viewH, world, atmo);
 
-    // 5 & 6. Offscreen twilight/night lighting pass (localized warm cutouts + halos), god rays & seasonal decor
+    // 5 & 6. Offscreen twilight/night lighting pass (localized warm cutouts + halos), dappled sun, god rays & seasonal decor
     this.lighting.renderLightingPass(ctx, world, cam, viewW, viewH, atmo);
+    this.lighting.drawDappledSunlight(ctx, world, cam, viewW, viewH, atmo, pal.snowCovered);
     this.drawVolumetricGodRays(ctx, viewW, viewH, world);
     this.drawPomodoroBeacon(ctx, world, cam, viewW, viewH);
     this.drawSeasonalDecor(ctx, world, cam, viewW, viewH, pal.snowCovered, atmo.nightFactor);
@@ -359,6 +377,14 @@ export class SceneRenderer {
     if (world.flash > 0.02) {
       ctx.fillStyle = `rgba(255, 250, 238, ${(world.flash * 0.35).toFixed(3)})`;
       ctx.fillRect(0, 0, viewW, viewH);
+    } else if (world.weather === 'storm') {
+      // Occasional distant soft lightning glow during storms (subtle, never harsh)
+      const pulse = Math.sin(world.elapsed * 0.73) * Math.sin(world.elapsed * 3.17);
+      if (pulse > 0.965) {
+        const a = ((pulse - 0.965) / 0.035) * 0.16;
+        ctx.fillStyle = `rgba(218, 236, 255, ${a.toFixed(3)})`;
+        ctx.fillRect(0, 0, viewW, viewH);
+      }
     }
 
     ctx.restore();
@@ -783,19 +809,193 @@ export class SceneRenderer {
     const refs = this.terrainCache.refreshWaterfrontIndex(world);
     if (!refs.length) return;
     const s = cam.zoom;
-    const isNight = atmo.nightFactor > 0.25;
-    const alpha = isNight ? 0.36 : 0.16;
+    const isNight = atmo.nightFactor > 0.22;
+    const isCanal = world.archStyle === 'oriental' || world.tribeId === 'tribe_yingxue';
+    const isAstral = world.tribeId === 'tribe_xingqiong';
+
     ctx.save();
-    ctx.fillStyle = isNight ? `rgba(255, 206, 118, ${alpha})` : `rgba(255, 248, 232, ${alpha})`;
+    if (isNight) {
+      // Multi-ribbon shimmering lantern/window reflections dancing down the river!
+      const colCore = isCanal
+        ? `rgba(255, 132, 88, ${(0.38 * atmo.nightFactor).toFixed(3)})`
+        : isAstral
+          ? `rgba(156, 226, 255, ${(0.38 * atmo.nightFactor).toFixed(3)})`
+          : `rgba(255, 212, 126, ${(0.38 * atmo.nightFactor).toFixed(3)})`;
+      const colSoft = isCanal
+        ? `rgba(255, 178, 122, ${(0.22 * atmo.nightFactor).toFixed(3)})`
+        : isAstral
+          ? `rgba(216, 246, 255, ${(0.22 * atmo.nightFactor).toFixed(3)})`
+          : `rgba(255, 236, 176, ${(0.22 * atmo.nightFactor).toFixed(3)})`;
+
+      ctx.fillStyle = colCore;
+      ctx.beginPath();
+      for (const ref of refs) {
+        const wPos = gridToScreen(ref.waterGx, ref.waterGy, 0, cam, viewW, viewH, world.gridW, world.gridH);
+        if (wPos.x < -36 || wPos.x > viewW + 36 || wPos.y < -36 || wPos.y > viewH + 36) continue;
+        for (let r = 0; r < 3; r++) {
+          const shimmer = Math.sin(world.elapsed * 3.1 + ref.gx * 1.3 + r * 1.9) * (1.8 + r * 0.9) * s;
+          const rx = (8.8 - r * 2.1) * s;
+          const ry = (2.2 - r * 0.35) * s;
+          const ryY = wPos.y + (2.5 + r * 4.4) * s;
+          ctx.moveTo(wPos.x + shimmer + rx, ryY);
+          ctx.ellipse(wPos.x + shimmer, ryY, rx, ry, 0, 0, Math.PI * 2);
+        }
+      }
+      ctx.fill();
+
+      ctx.fillStyle = colSoft;
+      ctx.beginPath();
+      for (const ref of refs) {
+        const wPos = gridToScreen(ref.waterGx, ref.waterGy, 0, cam, viewW, viewH, world.gridW, world.gridH);
+        if (wPos.x < -36 || wPos.x > viewW + 36 || wPos.y < -36 || wPos.y > viewH + 36) continue;
+        const shimmer = Math.sin(world.elapsed * 3.6 + ref.gy) * 1.4 * s;
+        ctx.moveTo(wPos.x + shimmer + 4.5 * s, wPos.y + 4.5 * s);
+        ctx.ellipse(wPos.x + shimmer, wPos.y + 4.5 * s, 4.5 * s, 1.3 * s, 0, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(255, 248, 232, 0.16)';
+      ctx.beginPath();
+      for (const ref of refs) {
+        const wPos = gridToScreen(ref.waterGx, ref.waterGy, 0, cam, viewW, viewH, world.gridW, world.gridH);
+        if (wPos.x < -30 || wPos.x > viewW + 30 || wPos.y < -30 || wPos.y > viewH + 30) continue;
+        const shimmer = Math.sin(world.elapsed * 2.8 + ref.gx) * 2.2 * s;
+        ctx.moveTo(wPos.x + shimmer + 9 * s, wPos.y + 4 * s);
+        ctx.ellipse(wPos.x + shimmer, wPos.y + 4 * s, 9 * s, 4.2 * s, 0, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /** Draws soft V-shaped water wakes trailing behind boats, merchant ships, and swimming ducks. */
+  private drawWaterWakes(
+    ctx: CanvasRenderingContext2D,
+    world: WorldState,
+    cam: CameraState,
+    viewW: number,
+    viewH: number,
+  ): void {
+    const s = cam.zoom;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(235, 252, 255, 0.38)';
+    ctx.lineWidth = 1.05 * s;
     ctx.beginPath();
-    for (const ref of refs) {
-      const wPos = gridToScreen(ref.waterGx, ref.waterGy, 0, cam, viewW, viewH, world.gridW, world.gridH);
-      if (wPos.x < -30 || wPos.x > viewW + 30 || wPos.y < -30 || wPos.y > viewH + 30) continue;
-      const shimmer = Math.sin(world.elapsed * 3 + ref.gx) * 2.2 * s;
-      ctx.moveTo(wPos.x + shimmer + 9 * s, wPos.y + 4 * s);
-      ctx.ellipse(wPos.x + shimmer, wPos.y + 4 * s, 9 * s, 4.5 * s, 0, 0, Math.PI * 2);
+
+    const addWake = (gx: number, gy: number, vy: number, size: number, phase: number) => {
+      const pos = gridToScreen(gx, gy, 0, cam, viewW, viewH, world.gridW, world.gridH);
+      if (pos.x < -45 || pos.x > viewW + 45 || pos.y < -45 || pos.y > viewH + 45) return;
+      const trailDir = vy >= 0 ? -1 : 1;
+      for (let k = 1; k <= 3; k++) {
+        const pulse = ((world.elapsed * 0.95 + phase + k * 0.33) % 1);
+        const dist = (4 + pulse * 14) * size * s;
+        const spread = (3.5 + pulse * 8.5) * size * s;
+        const bx = pos.x - trailDir * dist * 0.72;
+        const by = pos.y + trailDir * dist * 0.38 + 2.5 * s;
+        ctx.moveTo(bx - spread * 0.45, by - spread * 0.25);
+        ctx.quadraticCurveTo(bx, by + spread * 0.12, bx + spread * 0.55, by + spread * 0.28);
+      }
+    };
+
+    for (const w of world.wildlife) {
+      if (w.kind === 'boat') addWake(w.gx, w.gy, w.vy, 1.0, w.phase * 0.2);
+      else if (w.kind === 'duck') addWake(w.gx, w.gy, w.vy, 0.62, w.phase * 0.3);
+    }
+    if (world.merchantShip && world.merchantShip.state !== 'docked') {
+      addWake(
+        world.merchantShip.gx,
+        world.merchantShip.gy,
+        world.merchantShip.state === 'arriving' ? 1 : -1,
+        1.35,
+        0,
+      );
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Subtle cool sky-sheen puddles along stone roads during rain/storms (batched single fill). */
+  private drawWetRoadSheen(
+    ctx: CanvasRenderingContext2D,
+    world: WorldState,
+    cam: CameraState,
+    viewW: number,
+    viewH: number,
+    snowCovered: boolean,
+    nightFactor: number,
+  ): void {
+    if (snowCovered || (world.weather !== 'rain' && world.weather !== 'storm')) return;
+    if (this.terrainCache.roadTiles.length === 0) return;
+    const s = cam.zoom;
+    ctx.save();
+    ctx.fillStyle = nightFactor > 0.35 ? 'rgba(176, 205, 240, 0.16)' : 'rgba(216, 238, 250, 0.22)';
+    ctx.beginPath();
+    for (let i = 0; i < this.terrainCache.roadTiles.length; i += 2) {
+      const t = this.terrainCache.roadTiles[i];
+      if (t.roadLevel < 2) continue;
+      const pos = gridToScreen(t.gx, t.gy, t.elevation, cam, viewW, viewH, world.gridW, world.gridH);
+      if (pos.x < -25 || pos.x > viewW + 25 || pos.y < -25 || pos.y > viewH + 25) continue;
+      const rx = 5.4 * s;
+      const ry = 2.4 * s;
+      ctx.moveTo(pos.x + rx, pos.y + 1 * s);
+      ctx.ellipse(pos.x, pos.y + 1 * s, rx, ry, -0.25, 0, Math.PI * 2);
     }
     ctx.fill();
+    ctx.restore();
+  }
+
+  /** Leaves delicate melting footprints behind villagers & pets walking through winter snow. */
+  private updateAndDrawSnowTracks(
+    ctx: CanvasRenderingContext2D,
+    world: WorldState,
+    cam: CameraState,
+    viewW: number,
+    viewH: number,
+  ): void {
+    const now = world.elapsed;
+    if (now < this.lastTrackElapsed) {
+      this.snowTracks.length = 0;
+      this.lastTrackElapsed = now;
+    }
+    if (now - this.lastTrackElapsed >= 0.42) {
+      this.lastTrackElapsed = now;
+      for (const v of world.villagers) {
+        if (v.path.length === 0) continue;
+        const t = tileAt(world, v.gx, v.gy);
+        if (!t || t.terrain === 'water' || t.bridge) continue;
+        this.snowTracks.push({ gx: v.gx, gy: v.gy, elev: t.elevation, born: now, small: v.stage === 'child' });
+      }
+      for (const p of world.pets) {
+        if (Math.hypot(p.targetGx - p.gx, p.targetGy - p.gy) <= 0.25) continue;
+        const t = tileAt(world, p.gx, p.gy);
+        if (!t || t.terrain === 'water' || t.bridge) continue;
+        this.snowTracks.push({ gx: p.gx, gy: p.gy, elev: t.elevation, born: now, small: true });
+      }
+      while (this.snowTracks.length > 72) this.snowTracks.shift();
+    }
+
+    // Expire tracks after 8.5 seconds as fresh snow gently fills them in
+    const maxAge = 8.5;
+    while (this.snowTracks.length > 0 && now - this.snowTracks[0].born > maxAge) {
+      this.snowTracks.shift();
+    }
+    if (this.snowTracks.length === 0) return;
+
+    const s = cam.zoom;
+    ctx.save();
+    for (const tr of this.snowTracks) {
+      const age = now - tr.born;
+      const alpha = Math.max(0, (1 - age / maxAge) * 0.34);
+      if (alpha <= 0.02) continue;
+      const pos = gridToScreen(tr.gx, tr.gy, tr.elev, cam, viewW, viewH, world.gridW, world.gridH);
+      if (pos.x < -15 || pos.x > viewW + 15 || pos.y < -15 || pos.y > viewH + 15) continue;
+      const r = (tr.small ? 1.15 : 1.65) * s;
+      ctx.fillStyle = `rgba(116, 146, 174, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(pos.x - r * 0.7, pos.y + 0.5 * s, r, r * 0.55, 0.2, 0, Math.PI * 2);
+      ctx.ellipse(pos.x + r * 0.7, pos.y + 1.4 * s, r, r * 0.55, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
