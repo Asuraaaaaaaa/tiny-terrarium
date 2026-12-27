@@ -31,7 +31,9 @@ export class TerrainCache {
   private staticPlants = new Set<Tile>();
   private wind = false;
   private lightStep = -1;
-  private pixelBudget = 2_200_000;
+  private lastPlantCheck = -1;
+  private pixelBudget = 1_850_000;
+  private keepLandscapeCache = true;
 
   // Precomputed indices so SceneRenderer never scans 1,764 tiles every frame.
   public waterShimmerTiles: Tile[] = [];
@@ -41,11 +43,32 @@ export class TerrainCache {
   public waterfrontReflections: WaterfrontReflection[] = [];
   private buildingIndexKey = '';
 
-  public setPixelBudget(maxPixels: number): void {
-    const next = Math.max(1_400_000, Math.min(2_800_000, maxPixels));
+  public setPixelBudget(maxPixels: number, retainLandscape = true): void {
+    const next = Math.max(1_300_000, Math.min(2_600_000, maxPixels));
+    this.keepLandscapeCache = retainLandscape;
+    if (!retainLandscape && this.landscape.canvas.width > 0) {
+      this.landscape.canvas.width = 0;
+      this.landscape.canvas.height = 0;
+      this.geography = '';
+    }
     if (Math.abs(next - this.pixelBudget) > 150_000) {
       this.pixelBudget = next;
       this.geography = '';
+    }
+  }
+
+  public releaseTransientLayers(full = false): void {
+    if (this.landscape.canvas.width > 0) {
+      this.landscape.canvas.width = 0;
+      this.landscape.canvas.height = 0;
+      this.geography = '';
+    }
+    if (full && this.composite.canvas.width > 0) {
+      this.composite.canvas.width = 0;
+      this.composite.canvas.height = 0;
+      this.key = '';
+      this.version = -1;
+      this.staticPlants.clear();
     }
   }
 
@@ -54,11 +77,15 @@ export class TerrainCache {
   }
 
   private plantsChanged(world: WorldState): boolean {
+    if (this.wind !== (world.weather !== 'clear') || this.lightStep !== Math.floor(world.timeOfDay)) {
+      return true;
+    }
+    if (Math.abs(world.elapsed - this.lastPlantCheck) < 0.65) return false;
+    this.lastPlantCheck = world.elapsed;
     for (const t of this.staticPlants) {
       if (t.buildingId || !t.resource || t.resource.burning > 0 || t.resource.growth < 1) return true;
     }
-    // Re-bake static tree shadow angle hourly instead of every 30 game minutes.
-    return this.wind !== (world.weather !== 'clear') || this.lightStep !== Math.floor(world.timeOfDay);
+    return false;
   }
 
   private version = -1;
@@ -132,7 +159,8 @@ export class TerrainCache {
     // Scan topology only on invalidation. Farming a meadow changes its building
     // and path, while unlocking an additional bridge tile can change the coast.
     const geography = visible.map(t => [t.gx, t.gy, t.elevation, t.terrain === 'farmland' ? 'grass' : t.terrain, t.zone].join(',')).join('/');
-    if (changed || this.geography !== geography) {
+    const landscapeMissing = this.landscape.canvas.width === 0 || this.landscape.canvas.height === 0;
+    if (changed || this.geography !== geography || landscapeMissing) {
       this.fit(world, visible);
       paintLandscape(this.landscape, world, visible, pal);
       this.geography = geography;
@@ -144,6 +172,13 @@ export class TerrainCache {
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
     ctx.drawImage(this.landscape.canvas, 0, 0);
     ctx.restore();
+    // In wallpaper mode, release the redundant landscape backing store immediately
+    // after blitting into composite to save ~7–10 MiB of GPU texture memory!
+    if (!this.keepLandscapeCache) {
+      this.landscape.canvas.width = 0;
+      this.landscape.canvas.height = 0;
+      this.geography = '';
+    }
     paintRoads(ctx, world, visible, pal);
 
     // Bake mature, still plants into the existing composite. A tree that can

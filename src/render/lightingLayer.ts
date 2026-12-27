@@ -14,9 +14,9 @@ interface PointLight {
   strength: number;
 }
 
-const glowSprites = new Map<LightColor | 'cut', HTMLCanvasElement>();
+const glowSprites = new Map<LightColor | 'cut' | 'mist_warm' | 'mist_cool', HTMLCanvasElement>();
 
-function getGlowSprite(kind: LightColor | 'cut'): HTMLCanvasElement {
+export function getGlowSprite(kind: LightColor | 'cut' | 'mist_warm' | 'mist_cool'): HTMLCanvasElement {
   let cvs = glowSprites.get(kind);
   if (cvs) return cvs;
   cvs = document.createElement('canvas');
@@ -27,6 +27,14 @@ function getGlowSprite(kind: LightColor | 'cut'): HTMLCanvasElement {
     grad.addColorStop(0, 'rgba(0, 0, 0, 1)');
     grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.55)');
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  } else if (kind === 'mist_warm') {
+    grad.addColorStop(0, 'rgba(255, 248, 236, 0.9)');
+    grad.addColorStop(0.55, 'rgba(255, 248, 236, 0.38)');
+    grad.addColorStop(1, 'rgba(255, 248, 236, 0)');
+  } else if (kind === 'mist_cool') {
+    grad.addColorStop(0, 'rgba(210, 224, 242, 0.9)');
+    grad.addColorStop(0.55, 'rgba(210, 224, 242, 0.38)');
+    grad.addColorStop(1, 'rgba(210, 224, 242, 0)');
   } else if (kind === 'fire') {
     grad.addColorStop(0, 'rgba(255, 174, 82, 1)');
     grad.addColorStop(0.45, 'rgba(255, 132, 48, 0.48)');
@@ -114,6 +122,15 @@ export class LightingLayer {
   private lightCanvas: HTMLCanvasElement | null = null;
   private lightCtx: CanvasRenderingContext2D | null = null;
 
+  public releaseBuffer(): void {
+    if (this.lightCanvas) {
+      this.lightCanvas.width = 0;
+      this.lightCanvas.height = 0;
+      this.lightCanvas = null;
+      this.lightCtx = null;
+    }
+  }
+
   private ensureBuffer(viewW: number, viewH: number): CanvasRenderingContext2D | null {
     if (typeof document === 'undefined') return null;
     const lw = Math.max(64, Math.ceil(viewW / 3));
@@ -196,21 +213,15 @@ export class LightingLayer {
     if (intensity <= 0.01) return;
 
     ctx.save();
-    const tint = atmo.nightFactor > 0.35 ? '210, 224, 242' : '255, 248, 236';
+    const mistSprite = getGlowSprite(atmo.nightFactor > 0.35 ? 'mist_cool' : 'mist_warm');
     for (let i = 0; i < 4; i++) {
       const bandW = viewW * (0.58 + (i % 2) * 0.18);
       const bandH = viewH * (0.14 + (i % 3) * 0.04);
       const speed = 7 + i * 2.5;
       const cx = ((world.elapsed * speed + i * viewW * 0.37) % (viewW + bandW)) - bandW * 0.5;
       const cy = viewH * (0.34 + i * 0.13) + Math.sin(world.elapsed * 0.25 + i * 1.9) * 14;
-      const grad = ctx.createRadialGradient(cx, cy, bandH * 0.12, cx, cy, bandW * 0.52);
-      grad.addColorStop(0, `rgba(${tint}, ${(intensity * (0.85 - i * 0.1)).toFixed(3)})`);
-      grad.addColorStop(0.55, `rgba(${tint}, ${(intensity * 0.38).toFixed(3)})`);
-      grad.addColorStop(1, `rgba(${tint}, 0)`);
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, bandW * 0.52, bandH * 0.65, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.globalAlpha = Math.max(0.01, intensity * (0.85 - i * 0.1));
+      ctx.drawImage(mistSprite, cx - bandW * 0.52, cy - bandH * 0.65, bandW * 1.04, bandH * 1.3);
     }
     ctx.restore();
   }
@@ -321,7 +332,8 @@ export class LightingLayer {
     }
 
     // 1. Atmospheric veil with localized warm light cutouts on the 1/3-scale offscreen canvas
-    if (atmo.tintAlpha > 0.01) {
+    // Skip imperceptible midday tint fills (tintAlpha <= 0.035) to avoid a wasted full-screen GPU pass.
+    if (atmo.tintAlpha > 0.035 || night > 0.18) {
       const veilAlpha = atmo.tintAlpha * (night > 0.25 ? 1.16 : 0.78);
       if (night > 0.18 && lights.length > 0) {
         const lctx = this.ensureBuffer(viewW, viewH);
@@ -367,23 +379,6 @@ export class LightingLayer {
         ctx.drawImage(getGlowSprite(l.kind), l.x - l.r, l.y - l.r, l.r * 2, l.r * 2);
       }
       ctx.restore();
-    }
-
-    // 3. Subtle distant aerial perspective vignette (adds tabletop diorama depth)
-    if (night < 0.65) {
-      const edgeAlpha = (1 - night) * 0.09;
-      const vig = ctx.createRadialGradient(
-        viewW * 0.5,
-        viewH * 0.5,
-        Math.min(viewW, viewH) * 0.34,
-        viewW * 0.5,
-        viewH * 0.5,
-        Math.max(viewW, viewH) * 0.72,
-      );
-      vig.addColorStop(0, 'rgba(255, 250, 238, 0)');
-      vig.addColorStop(1, `rgba(232, 242, 246, ${edgeAlpha.toFixed(3)})`);
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, viewW, viewH);
     }
   }
 }

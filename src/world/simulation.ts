@@ -1157,29 +1157,24 @@ function updateEnvironment(world: WorldState, dt: number, viewW: number, viewH: 
     }
   }
 
-  // Smoke from chimneys, campfires & steam works
+  // Campfire embers/smoke particles (house & steam_works chimney smoke is handled smoothly by LightingLayer)
   for (const b of world.buildings) {
     if (b.progress < 1) continue;
-    if (
-      b.kind === 'campfire' ||
-      b.kind === 'steam_works' ||
-      (b.kind === 'house' && b.level >= 2 && (isNightHour(world.timeOfDay) || world.season === 'winter'))
-    ) {
+    if (b.kind === 'campfire') {
       b.smokePhase += dt;
-      const interval = b.kind === 'steam_works' ? 0.35 : b.kind === 'campfire' ? 0.48 : 1.3;
-      if (b.smokePhase >= interval) {
+      if (b.smokePhase >= 0.55) {
         b.smokePhase = 0;
         spawnParticle(world, {
           kind: 'smoke',
-          x: b.gx + (b.kind === 'house' ? 0.2 : 0),
-          y: b.gy - (b.kind === 'house' ? 0.15 : 0),
-          z: b.kind === 'campfire' ? 0.8 : b.kind === 'steam_works' ? 2.6 : 1.9 + b.level * 0.2,
-          vx: 0.15,
+          x: b.gx,
+          y: b.gy,
+          z: 0.8,
+          vx: 0.14,
           vy: -0.06,
-          vz: 0.65,
-          maxLife: 2.3,
-          size: b.kind === 'steam_works' ? 3.5 : 2.5,
-          color: 'rgba(244, 247, 252, 0.36)',
+          vz: 0.62,
+          maxLife: 2.1,
+          size: 2.3,
+          color: 'rgba(244, 247, 252, 0.34)',
         });
       }
     }

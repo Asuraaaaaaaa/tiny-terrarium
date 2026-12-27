@@ -14,6 +14,30 @@ export function isWalkable(tile: Tile | null, allowTargetId?: string | null): bo
   return true;
 }
 
+// Reusable scratch buffers to eliminate 5x TypedArray allocations per A* call.
+let scratchSize = 0;
+let gScoreBuf = new Float32Array(0);
+let fScoreBuf = new Float32Array(0);
+let cameFromBuf = new Int32Array(0);
+let closedBuf = new Uint8Array(0);
+let inOpenBuf = new Uint8Array(0);
+
+function ensureScratch(total: number): void {
+  if (scratchSize !== total) {
+    scratchSize = total;
+    gScoreBuf = new Float32Array(total);
+    fScoreBuf = new Float32Array(total);
+    cameFromBuf = new Int32Array(total);
+    closedBuf = new Uint8Array(total);
+    inOpenBuf = new Uint8Array(total);
+  }
+  gScoreBuf.fill(Infinity);
+  fScoreBuf.fill(Infinity);
+  cameFromBuf.fill(-1);
+  closedBuf.fill(0);
+  inOpenBuf.fill(0);
+}
+
 export function findPath(
   world: Pick<WorldState, 'tiles' | 'gridW' | 'gridH'>,
   startGx: number,
@@ -30,11 +54,12 @@ export function findPath(
   if (sx === gx && sy === gy) return [];
 
   const total = world.gridW * world.gridH;
-  const gScore = new Float32Array(total).fill(Infinity);
-  const fScore = new Float32Array(total).fill(Infinity);
-  const cameFrom = new Int32Array(total).fill(-1);
-  const closed = new Uint8Array(total);
-  const inOpen = new Uint8Array(total);
+  ensureScratch(total);
+  const gScore = gScoreBuf;
+  const fScore = fScoreBuf;
+  const cameFrom = cameFromBuf;
+  const closed = closedBuf;
+  const inOpen = inOpenBuf;
 
   const idx = (x: number, y: number) => y * world.gridW + x;
   const startIdx = idx(sx, sy);

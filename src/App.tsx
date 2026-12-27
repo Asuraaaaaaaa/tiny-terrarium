@@ -653,6 +653,7 @@ export function App() {
         setSuspended(true);
         clearSchedule();
         trimActorCache(1 * 1024 * 1024);
+        rendererRef.current?.onSuspend();
         safePersist(w);
         return;
       }

@@ -19,7 +19,7 @@ import {
   sampleAtmosphere,
 } from './palette';
 import { drawGrove } from './grove';
-import { paintSea } from './sea';
+import { paintSea, trimSeaCache } from './sea';
 import { getSprite, paint } from './illustrations';
 import { LightingLayer } from './lightingLayer';
 import { TerrainCache, bridgeElevation } from './terrainCache';
@@ -43,6 +43,12 @@ export class SceneRenderer {
         phase: Math.random() * Math.PI * 2,
       });
     }
+  }
+
+  public onSuspend(): void {
+    this.lighting.releaseBuffer();
+    this.terrainCache.releaseTransientLayers(true);
+    trimSeaCache();
   }
 
   public render(
@@ -81,7 +87,7 @@ export class SceneRenderer {
     }
 
     // 2. Blit cached static 2.5D archipelago terrain (ultra-fast single drawImage!)
-    this.terrainCache.setPixelBudget(showBubbles ? 2_500_000 : 1_900_000);
+    this.terrainCache.setPixelBudget(showBubbles ? 2_400_000 : 1_850_000, true);
     const cachedTerrain = this.terrainCache.getCanvas(world);
     const drawX = viewW * 0.5 + (cam.panX - this.terrainCache.originX) * cam.zoom;
     const drawY = viewH * 0.52 + (cam.panY - this.terrainCache.originY) * cam.zoom;
@@ -98,23 +104,30 @@ export class SceneRenderer {
     this.drawWaterReflections(ctx, world, cam, viewW, viewH, atmo);
     ctx.strokeStyle = 'rgba(236, 250, 255, 0.34)';
     ctx.lineWidth = 1.2 * s;
+    ctx.beginPath();
+    const hasDriftingFoliage = world.season === 'spring' || world.season === 'autumn';
+    const petalPts: Array<[number, number]> = [];
     for (const t of this.terrainCache.waterShimmerTiles) {
       const pos = gridToScreen(t.gx, t.gy, 0, cam, viewW, viewH, world.gridW, world.gridH);
       if (pos.x < -40 || pos.x > viewW + 40 || pos.y < -40 || pos.y > viewH + 40) continue;
       const wave = Math.sin(world.elapsed * 2.3 + t.gx * 0.9 + t.gy * 0.7) * 4 * s;
-      ctx.beginPath();
       ctx.moveTo(pos.x - 9 * s + wave, pos.y + 2 * s);
       ctx.lineTo(pos.x + 6 * s + wave, pos.y + 2 * s);
-      ctx.stroke();
 
-      // Floating spring petals / autumn maple leaves gliding along the river!
-      if ((world.season === 'spring' || world.season === 'autumn') && (t.gx * 11 + t.gy * 5) % 4 === 0) {
+      if (hasDriftingFoliage && (t.gx * 11 + t.gy * 5) % 4 === 0) {
         const drift = ((world.elapsed * 8 + t.gy * 17) % 16) * s - 8 * s;
-        ctx.fillStyle = world.season === 'spring' ? 'rgba(255, 200, 218, 0.75)' : 'rgba(228, 122, 62, 0.75)';
-        ctx.beginPath();
-        ctx.ellipse(pos.x + wave * 0.5, pos.y + drift * 0.25, 2.2 * s, 1.3 * s, 0.4, 0, Math.PI * 2);
-        ctx.fill();
+        petalPts.push([pos.x + wave * 0.5, pos.y + drift * 0.25]);
       }
+    }
+    ctx.stroke();
+    if (petalPts.length > 0) {
+      ctx.fillStyle = world.season === 'spring' ? 'rgba(255, 200, 218, 0.75)' : 'rgba(228, 122, 62, 0.75)';
+      ctx.beginPath();
+      for (const [px, py] of petalPts) {
+        ctx.moveTo(px + 2.2 * s, py);
+        ctx.ellipse(px, py, 2.2 * s, 1.3 * s, 0.4, 0, Math.PI * 2);
+      }
+      ctx.fill();
     }
     for (const t of this.terrainCache.sandReedTiles) {
       if (t.buildingId || t.resource) continue;
@@ -765,14 +778,15 @@ export class SceneRenderer {
     const alpha = isNight ? 0.36 : 0.16;
     ctx.save();
     ctx.fillStyle = isNight ? `rgba(255, 206, 118, ${alpha})` : `rgba(255, 248, 232, ${alpha})`;
+    ctx.beginPath();
     for (const ref of refs) {
       const wPos = gridToScreen(ref.waterGx, ref.waterGy, 0, cam, viewW, viewH, world.gridW, world.gridH);
       if (wPos.x < -30 || wPos.x > viewW + 30 || wPos.y < -30 || wPos.y > viewH + 30) continue;
       const shimmer = Math.sin(world.elapsed * 3 + ref.gx) * 2.2 * s;
-      ctx.beginPath();
+      ctx.moveTo(wPos.x + shimmer + 9 * s, wPos.y + 4 * s);
       ctx.ellipse(wPos.x + shimmer, wPos.y + 4 * s, 9 * s, 4.5 * s, 0, 0, Math.PI * 2);
-      ctx.fill();
     }
+    ctx.fill();
     ctx.restore();
   }
 

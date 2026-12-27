@@ -2,7 +2,7 @@ import { tileAt } from '../world/mapGen';
 import type { Building, BuildingKind, VillagerRole, WorldState } from '../world/types';
 import { type CourtyardDetailKind, drawCourtyardDetail } from './courtyardDetails';
 import { getSprite, groundShadow, paint, variation, type Sheet } from './illustrations';
-import { isHouseLit } from './lightingLayer';
+import { getGlowSprite, isHouseLit } from './lightingLayer';
 import type { SampledAtmosphere } from './palette';
 
 interface HouseholdProfile {
@@ -432,20 +432,14 @@ export function drawVillageBuilding(
   if (isHouseLit(w, b, light.nightFactor)) {
     const [wx, wy] = sheet === 'homes' ? windows[index] : [.36, .64];
     const px = width * (wx - .5), py = top + height * wy;
-    const glow = ctx.createRadialGradient(px, py, 0, px, py, 10);
-    glow.addColorStop(0, '#ffbd44d8'); glow.addColorStop(1, '#ff9e2600');
-    ctx.fillStyle = glow; ctx.fillRect(px - 10, py - 10, 20, 20);
+    ctx.drawImage(getGlowSprite('warm'), px - 10, py - 10, 20, 20);
     ctx.fillStyle = '#ffefa8'; ctx.fillRect(px - 1.5, py - 1.8, 1.3, 3.6); ctx.fillRect(px + .25, py - 1.8, 1.3, 3.6);
   } else if (
     light.nightFactor > 0.22 &&
     (b.kind === 'market' || b.kind === 'clinic' || b.kind === 'library' || b.kind === 'observatory')
   ) {
     const px = width * 0.1, py = top + height * 0.62;
-    const glow = ctx.createRadialGradient(px, py, 0, px, py, 12);
-    glow.addColorStop(0, 'rgba(255, 202, 98, 0.85)');
-    glow.addColorStop(1, 'rgba(255, 165, 58, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(px - 12, py - 12, 24, 24);
+    ctx.drawImage(getGlowSprite('warm'), px - 12, py - 12, 24, 24);
     ctx.fillStyle = '#fff0b2';
     ctx.fillRect(px - 1.8, py - 1.4, 3.6, 2.8);
   }
