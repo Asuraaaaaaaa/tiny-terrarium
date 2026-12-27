@@ -81,6 +81,7 @@ interface ToolbarProps {
   speed: 1 | 2 | 4;
   muted: boolean;
   wallpaperCruise: boolean;
+  cinemaTour: boolean;
   showChronicle: boolean;
   showSoundMixer: boolean;
   timelapseCount: number;
@@ -104,6 +105,7 @@ interface ToolbarProps {
   onTogglePause: () => void;
   onCycleSpeed: () => void;
   onToggleCruise: () => void;
+  onToggleCinemaTour: () => void;
   onToggleChronicle: () => void;
   onResetCamera: () => void;
   onResetWorld: () => void;
@@ -202,6 +204,7 @@ export function Toolbar({
   speed,
   muted,
   wallpaperCruise,
+  cinemaTour,
   showChronicle,
   showSoundMixer,
   timelapseCount,
@@ -225,6 +228,7 @@ export function Toolbar({
   onTogglePause,
   onCycleSpeed,
   onToggleCruise,
+  onToggleCinemaTour,
   onToggleChronicle,
   onResetCamera,
   onResetWorld,
@@ -363,6 +367,16 @@ export function Toolbar({
 
           <button
             type="button"
+            className={`icon-btn ${cinemaTour ? 'active' : ''}`}
+            onClick={onToggleCinemaTour}
+            title="电影巡游（纯享屏保：隐藏全部 UI 慢镜巡览全岛，按 C / Esc 退出）"
+          >
+            <Sparkles size={13} />
+            巡游
+          </button>
+
+          <button
+            type="button"
             className="icon-btn active"
             onClick={onOpenNewspaper}
             title="《微境社区早报》：查看各小区邻里八卦、社区评比与猫狗萌宠趣闻"
@@ -432,20 +446,19 @@ export function Toolbar({
             <RotateCcw size={13} />
             {confirmReset ? '确认?' : ''}
           </button>
-
-          <span className="stat-divider" />
-
-          <button
-            type="button"
-            className="icon-btn primary"
-            onClick={onEnterWallpaperMode}
-            title="切回纯净桌面壁纸 (Esc / ⌥⇧T)"
-          >
-            <Monitor size={13} />
-            {isNativeShell ? '回壁纸' : '壁纸模式'}
-          </button>
         </div>
       </div>
+
+      {/* Always-visible pinned top-right exit button so users never lose "回壁纸" on narrow screens */}
+      <button
+        type="button"
+        className="pinned-wallpaper-exit"
+        onClick={onEnterWallpaperMode}
+        title="切回纯净桌面壁纸 (Esc / ⌥⇧T)"
+      >
+        <Monitor size={14} />
+        <span>{isNativeShell ? '回壁纸' : '壁纸模式'}</span>
+      </button>
 
       <div className="bottom-dock-wrap">
         {hud.latestHeadline && (

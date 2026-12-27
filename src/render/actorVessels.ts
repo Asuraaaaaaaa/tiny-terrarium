@@ -62,12 +62,73 @@ function rig(c: Brush, wave: number, merchant: boolean) {
   }
 }
 
-export function watercraft(c: Brush, t: number, oriental: boolean, merchant: boolean, moving: boolean) {
+export type VesselStyle = 'valley' | 'canal' | 'alpine' | 'foundry' | 'astral';
+
+function steamWheelBoat(c: Brush, t: number) {
+  // Riveted bronze steamboat cabin + rotating paddle wheel + puffing brass funnel
+  fill(c, shade(c, -8, -8, 8, -2, '#8b5c3e', '#5a3d31', '#3b2b27'), 'M-7 -3.2V-8.8H5.4V-3.2Z');
+  line(c, brass, 0.7, -7.2, -8.8, 5.6, -8.8);
+  for (const x of [-5, -1.8, 1.4]) oval(c, '#ffd67a', x, -6.0, 0.95);
+  // Brass smokestack + tiny steam puff
+  fill(c, '#443632', 'M-1.5 -8.8H1.5V-13.6H-1.5Z');
+  line(c, brass, 0.65, -1.8, -12.6, 1.8, -12.6);
+  const puff = (t / (Math.PI * 2)) % 1;
+  oval(c, 'rgba(246,248,250,0.62)', -1.5 - puff * 6, -15 - puff * 4, 1.8 + puff * 1.4, 1.2 + puff * 0.9);
+  // Rotating side paddlewheel
+  c.save();
+  c.translate(-1, -1.6);
+  c.rotate(t * 2);
+  oval(c, '#6b4226', 0, 0, 3.2, 3.2);
+  stroke(c, brass, 0.6, 'M-3.1 0H3.1M0 -3.1V3.1M-2.2 -2.2L2.2 2.2M-2.2 2.2L2.2 -2.2');
+  c.restore();
+}
+
+function astralSkiff(c: Brush, t: number) {
+  // Ivory & champagne-gold starlit skiff with floating crystal lantern
+  fill(c, shade(c, -10, -6, 10, 0, '#eef6fc', '#cadbf0', '#8ba5c4'),
+    'M-11 -3.4Q0 -6.4 11.5 -4.4L8.5 -0.4Q2 1.8 -8 0.4Z');
+  stroke(c, '#f3d88c', 0.65, 'M-10.5 -3.3Q0 -5.6 11 -4.2');
+  // Floating glowing cyan crystal lantern at bow
+  const bob = Math.sin(t) * 0.9;
+  oval(c, 'rgba(150,236,255,0.45)', 7.5, -8.2 + bob, 3.0, 3.0);
+  fill(c, '#d8fbff', `M7.5 ${-10.6 + bob}L9.0 ${-8.2 + bob}L7.5 ${-5.8 + bob}L6.0 ${-8.2 + bob}Z`);
+  // Translucent crescent sail
+  fill(c, 'rgba(232, 244, 255, 0.78)', 'M-1 -3.8Q-6 -12.5 1.5 -17.5Q3.8 -10.5 -1 -3.8');
+  stroke(c, '#f3d88c', 0.5, 'M-1 -3.8L1.5 -17.5');
+}
+
+function alpineLongboat(c: Brush) {
+  // Nordic timber shield-lined boat with warm brazier at bow
+  for (const x of [-6, -2.5, 1, 4.5]) {
+    oval(c, x % 2 === 0 ? '#a84434' : '#3d6375', x, -2.8, 1.45, 1.45);
+    oval(c, brass, x, -2.8, 0.45);
+  }
+  line(c, '#5c3c24', 0.9, -1, -3, -1, -13.5);
+  fill(c, '#f2e4c4', 'M-6.2 -12.2H4.2L3.5 -5.4H-5.5Z');
+  line(c, '#b84232', 1.2, -5.8, -8.8, 3.8, -8.8);
+  oval(c, '#ffba52', 9.2, -5.2, 1.3, 1.5);
+}
+
+export function watercraft(
+  c: Brush,
+  t: number,
+  style: VesselStyle | boolean,
+  merchant: boolean,
+  moving: boolean,
+) {
   const wave = Math.sin(t);
-  c.rotate(wave*.03);
-  hull(c,moving,wave);
-  if (oriental) junk(c);
-  else rig(c,wave,merchant);
+  const resolved: VesselStyle = typeof style === 'boolean' ? (style ? 'canal' : 'valley') : style;
+  c.rotate(wave * 0.03);
+  if (resolved === 'astral' && !merchant) {
+    oval(c, '#1c373c52', 0, 0.9, 11.5, 1.9);
+    astralSkiff(c, t);
+    return;
+  }
+  hull(c, moving, wave);
+  if (resolved === 'canal') junk(c);
+  else if (resolved === 'foundry' && !merchant) steamWheelBoat(c, t);
+  else if (resolved === 'alpine' && !merchant) alpineLongboat(c);
+  else rig(c, wave, merchant);
 }
 
 export function drawMerchantShip(ctx: Brush, ship: MerchantShip, sx: number, sy: number, scale: number, elapsed: number) {

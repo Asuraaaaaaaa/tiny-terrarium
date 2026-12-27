@@ -118,6 +118,11 @@ export function drawBridge(ctx: Brush, world: WorldState, tile: Tile, pal: Biome
   }
 
   const posts = Math.ceil(length / (stone ? 13 : 16));
+  const isCanal = world.archStyle === 'oriental' || world.tribeId === 'tribe_yingxue';
+  const isFoundry = world.tribeId === 'tribe_chitong';
+  const isAstral = world.tribeId === 'tribe_xingqiong';
+  const isAlpine = world.archStyle === 'nordic' || world.tribeId === 'tribe_lindong';
+
   for (const side of [1, -1]) {
     for (let i = 0; i <= posts; i++) {
       const a = i * length / posts, b = (i + 1) * length / posts;
@@ -125,12 +130,31 @@ export function drawBridge(ctx: Brush, world: WorldState, tile: Tile, pal: Biome
       const x2 = b + side * width, y2 = deck(b) - side * width * 0.5;
       const post = stone ? 5 : 7;
       if (i < posts) {
-        line(stone ? '#725e50' : '#5c3823', stone ? 3.9 : 2, x, y - post + 2, x2, y2 - post + 2);
-        line(stone ? '#ecd8b2' : '#ecad66', 1.2, x, y - post, x2, y2 - post);
+        const railDark = isFoundry ? '#4f3a32' : isAstral ? '#9cb2c8' : stone ? '#725e50' : '#5c3823';
+        const railLit = isFoundry ? '#c88c52' : isAstral ? '#eef6ff' : stone ? '#ecd8b2' : '#ecad66';
+        line(railDark, stone ? 3.9 : 2, x, y - post + 2, x2, y2 - post + 2);
+        line(railLit, 1.2, x, y - post, x2, y2 - post);
       }
       const pier = !stone && side < 0 && i % 2 !== 0 && i < posts;
-      line(stone ? '#857766' : '#664326', stone ? 3.5 : 2.7, x, y - post - 1, x, pier ? a / 2 + 20 : y + 1);
-      dab(ctx, stone ? '#f4dfba' : '#efb467', x, y - post - 1, 1.8, 1.1);
+      const postColor = isFoundry ? '#5b4338' : isAstral ? '#c8d9ea' : stone ? '#857766' : '#664326';
+      line(postColor, stone ? 3.5 : 2.7, x, y - post - 1, x, pier ? a / 2 + 20 : y + 1);
+      dab(ctx, isAstral ? '#e8f7ff' : stone ? '#f4dfba' : '#efb467', x, y - post - 1, 1.8, 1.1);
+
+      // Tribe-distinctive bridgehead accents at ends and center!
+      if (i === 0 || i === posts || (posts >= 4 && i === Math.floor(posts / 2))) {
+        if (isCanal) {
+          dab(ctx, '#c93c28', x, y - post - 3.6, 2.0, 2.5);
+          dab(ctx, '#ffd068', x, y - post - 3.6, 0.9, 1.7);
+        } else if (isAstral) {
+          dab(ctx, '#8ee8ff', x, y - post - 4.0, 1.7, 2.6);
+          dab(ctx, '#ffffff', x, y - post - 4.4, 0.8, 1.2);
+        } else if (isFoundry) {
+          dab(ctx, '#d48d46', x, y - post - 3.0, 1.8, 1.4);
+          dab(ctx, '#ffe49c', x, y - post - 3.4, 0.9, 0.9);
+        } else if (isAlpine && (i === 0 || i === posts)) {
+          dab(ctx, '#ffab48', x, y - post - 3.4, 1.6, 1.9);
+        }
+      }
     }
   }
   for (const edge of [0, length]) {

@@ -74,12 +74,54 @@ body,
   position: absolute;
   top: calc(var(--safe-top, 16px) + 12px);
   left: 18px;
-  right: 18px;
+  right: 132px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.pinned-wallpaper-exit {
+  position: fixed;
+  top: calc(var(--safe-top, 16px) + 12px);
+  right: 18px;
+  z-index: 45;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(235, 193, 114, 0.94), rgba(212, 158, 78, 0.94));
+  color: #1f170d;
+  border: 1px solid rgba(255, 240, 200, 0.72);
+  box-shadow: 0 8px 24px rgba(10, 12, 18, 0.42);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.16s ease, filter 0.16s ease;
+}
+
+.pinned-wallpaper-exit:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+.cinema-tour-exit {
+  position: fixed;
+  right: 18px;
+  bottom: calc(var(--safe-bottom, 16px) + 16px);
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  opacity: 0.72;
+  transition: opacity 0.2s ease;
+}
+
+.cinema-tour-exit:hover {
+  opacity: 1;
 }
 
 .glass-pill {

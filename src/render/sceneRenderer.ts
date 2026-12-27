@@ -283,7 +283,16 @@ export class SceneRenderer {
       }
     }
 
-    const orientalBoats = world.archStyle === 'oriental' || world.tribeId === 'tribe_yingxue';
+    const boatStyle =
+      world.tribeId === 'tribe_xingqiong'
+        ? 'astral'
+        : world.tribeId === 'tribe_chitong'
+          ? 'foundry'
+          : world.archStyle === 'oriental' || world.tribeId === 'tribe_yingxue'
+            ? 'canal'
+            : world.archStyle === 'nordic' || world.tribeId === 'tribe_lindong'
+              ? 'alpine'
+              : 'valley';
     for (const w of world.wildlife) {
       const t = tileAt(world, w.gx, w.gy);
       if (w.kind !== 'bird' && (!t || !t.unlocked)) continue;
@@ -294,7 +303,7 @@ export class SceneRenderer {
       if (!inView(pos.x, pos.y)) continue;
       items.push({
         depth: w.kind === 'bird' ? 120 : w.kind === 'koi' ? w.gx + w.gy - 0.1 : w.gx + w.gy + 0.42,
-        draw: () => drawWildlife(ctx, w, pos.x, pos.y, s, atmo.nightFactor, orientalBoats),
+        draw: () => drawWildlife(ctx, w, pos.x, pos.y, s, atmo.nightFactor, boatStyle),
       });
     }
 
@@ -312,7 +321,10 @@ export class SceneRenderer {
       item.draw();
     }
 
-    // 4.5 Chimney smoke, morning valley mist & rain surface ripples
+    // 4.5 Era signature flourishes (Era 4+ festive street bunting/lanterns, Era 7 celestial star-rings)
+    this.drawEraFlourishes(ctx, world, cam, viewW, viewH, atmo.nightFactor);
+
+    // 4.6 Chimney smoke, morning valley mist & rain surface ripples
     this.lighting.drawRainSurfaceRipples(ctx, world, cam, viewW, viewH);
     this.lighting.drawChimneySmoke(ctx, world, cam, viewW, viewH, pal.snowCovered, atmo.nightFactor);
     this.lighting.drawMorningMist(ctx, viewW, viewH, world, atmo);
@@ -652,6 +664,89 @@ export class SceneRenderer {
       ctx.arc(sx - 2 * s, sy - 4 * s, 1.2 * s, 0, Math.PI * 2);
       ctx.arc(sx + 2.5 * s, sy - 2.5 * s, 1.2 * s, 0, Math.PI * 2);
       ctx.fill();
+    }
+  }
+
+  private drawEraFlourishes(
+    ctx: CanvasRenderingContext2D,
+    world: WorldState,
+    cam: CameraState,
+    viewW: number,
+    viewH: number,
+    nightFactor: number,
+  ): void {
+    const s = cam.zoom;
+    // Era 4+ (Lantern City & beyond): warm festive string lights/bunting hung between central civic landmarks
+    if (world.era >= 4) {
+      const anchors = world.buildings.filter(
+        (b) =>
+          b.progress >= 1 &&
+          (b.kind === 'market' || b.kind === 'fountain' || b.kind === 'clocktower' || b.kind === 'lantern'),
+      );
+      if (anchors.length >= 2) {
+        ctx.save();
+        let drawn = 0;
+        for (let i = 0; i < anchors.length && drawn < 5; i++) {
+          for (let j = i + 1; j < anchors.length && drawn < 5; j++) {
+            const a = anchors[i];
+            const b = anchors[j];
+            const dist = Math.hypot(a.gx - b.gx, a.gy - b.gy);
+            if (dist < 2.2 || dist > 6.5) continue;
+            const pa = gridToScreen(a.gx, a.gy, (tileAt(world, a.gx, a.gy)?.elevation ?? 1) + 1.25, cam, viewW, viewH, world.gridW, world.gridH);
+            const pb = gridToScreen(b.gx, b.gy, (tileAt(world, b.gx, b.gy)?.elevation ?? 1) + 1.25, cam, viewW, viewH, world.gridW, world.gridH);
+            if (pa.x < -80 || pa.x > viewW + 80 || pb.x < -80 || pb.x > viewW + 80) continue;
+            const mx = (pa.x + pb.x) * 0.5;
+            const my = (pa.y + pb.y) * 0.5 + 8 * s + Math.sin(world.elapsed * 2 + i) * 1.1 * s;
+            ctx.strokeStyle = nightFactor > 0.3 ? 'rgba(130, 108, 86, 0.55)' : 'rgba(110, 86, 64, 0.45)';
+            ctx.lineWidth = 0.85 * s;
+            ctx.beginPath();
+            ctx.moveTo(pa.x, pa.y);
+            ctx.quadraticCurveTo(mx, my, pb.x, pb.y);
+            ctx.stroke();
+
+            const bulbColors = ['#ffd97a', '#ff8b7b', '#fff3c4', '#7ed6ff', '#ffb6c8'];
+            for (let k = 1; k <= 5; k++) {
+              const t = k / 6;
+              const u = 1 - t;
+              const bx = u * u * pa.x + 2 * u * t * mx + t * t * pb.x;
+              const by = u * u * pa.y + 2 * u * t * my + t * t * pb.y;
+              ctx.fillStyle = nightFactor > 0.25 ? '#ffe48f' : bulbColors[(k + i) % bulbColors.length];
+              ctx.beginPath();
+              ctx.arc(bx, by + 1.2 * s, (nightFactor > 0.25 ? 1.85 : 1.55) * s, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            drawn++;
+          }
+        }
+        ctx.restore();
+      }
+    }
+
+    // Era 7 (Sky Sanctuary): shimmering golden astrolabe orbit & starlight waterfall dust around sky_wonder
+    if (world.era >= 7) {
+      const wonder = world.buildings.find((b) => b.kind === 'sky_wonder' && b.progress >= 1);
+      if (wonder) {
+        const elev = tileAt(world, wonder.gx, wonder.gy)?.elevation ?? 4;
+        const pos = gridToScreen(wonder.gx, wonder.gy, elev + 2.4, cam, viewW, viewH, world.gridW, world.gridH);
+        if (pos.x > -100 && pos.x < viewW + 100 && pos.y > -100 && pos.y < viewH + 100) {
+          ctx.save();
+          ctx.translate(pos.x, pos.y);
+          ctx.strokeStyle = `rgba(247, 220, 140, ${(0.38 + nightFactor * 0.3).toFixed(2)})`;
+          ctx.lineWidth = 1.15 * s;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 32 * s, 11 * s, Math.sin(world.elapsed * 0.22) * 0.14, 0, Math.PI * 2);
+          ctx.stroke();
+          // Orbiting star mote
+          const ang = world.elapsed * 0.85;
+          const ox = Math.cos(ang) * 32 * s;
+          const oy = Math.sin(ang) * 11 * s;
+          ctx.fillStyle = '#d8ffff';
+          ctx.beginPath();
+          ctx.arc(ox, oy, 2.2 * s, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
     }
   }
 

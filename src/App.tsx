@@ -133,6 +133,7 @@ export function App() {
   const [muted, setMuted] = useState(true);
   const [soundLevels, setSoundLevels] = useState<SoundscapeLevels>(() => soundEngine.getLevels());
   const [wallpaperCruise, setWallpaperCruise] = useState(getInitialCruiseOverride);
+  const [cinemaTour, setCinemaTour] = useState(false);
   const [showChronicle, setShowChronicle] = useState(false);
   const [showTimelapse, setShowTimelapse] = useState(false);
   const [showAlmanac, setShowAlmanac] = useState(false);
@@ -203,6 +204,8 @@ export function App() {
   followPetRef.current = followingPetId;
   const guestRef = useRef(guestTownName);
   guestRef.current = guestTownName;
+  const cinemaRef = useRef(cinemaTour);
+  cinemaRef.current = cinemaTour;
 
   const dragStateRef = useRef({
     active: false,
@@ -562,6 +565,7 @@ export function App() {
     setShowPostOffice(false);
     setShowWorldMap(false);
     setShowSoundMixer(false);
+    setCinemaTour(false);
     setMode('wallpaper');
     fitCameraToUnlocked(false);
     getNativeBridge().notifyExitInteractive();
@@ -804,13 +808,32 @@ export function App() {
         } else {
           setFollowingVillagerId(null);
         }
-      } else if (modeRef.current === 'wallpaper' && w.wallpaperCruise && w.buildings.length > 0) {
-        const focusIdx = Math.floor(w.elapsed / 18) % w.buildings.length;
-        const targetB = w.buildings[focusIdx];
-        const iso = gridToIsoLocal(targetB.gx, targetB.gy, 1, w.gridW, w.gridH);
-        cameraRef.current.targetPanX = -iso.ix;
-        cameraRef.current.targetPanY = -iso.iy + 24;
-        cameraRef.current.targetZoom = 1.48;
+      } else if ((modeRef.current === 'wallpaper' && w.wallpaperCruise) || cinemaRef.current) {
+        // Prioritize scenic landmarks (windmill, market, fountain, dock, clocktower, sky_wonder) during cinema tour
+        const scenic = w.buildings.filter(
+          (b) =>
+            b.progress >= 1 &&
+            (b.kind === 'windmill' ||
+              b.kind === 'market' ||
+              b.kind === 'fountain' ||
+              b.kind === 'dock' ||
+              b.kind === 'clocktower' ||
+              b.kind === 'sky_wonder' ||
+              b.kind === 'library'),
+        );
+        const pool = scenic.length > 0 ? scenic : w.buildings;
+        if (pool.length > 0) {
+          const dwell = cinemaRef.current ? 14 : 18;
+          const focusIdx = Math.floor(w.elapsed / dwell) % pool.length;
+          const targetB = pool[focusIdx];
+          const elev = tileAt(w, targetB.gx, targetB.gy)?.elevation ?? 1;
+          const iso = gridToIsoLocal(targetB.gx, targetB.gy, elev, w.gridW, w.gridH);
+          const driftX = Math.sin(w.elapsed * 0.25) * 18;
+          const driftY = Math.cos(w.elapsed * 0.2) * 10;
+          cameraRef.current.targetPanX = -iso.ix + driftX;
+          cameraRef.current.targetPanY = -iso.iy + 22 + driftY;
+          cameraRef.current.targetZoom = cinemaRef.current ? 1.62 : 1.48;
+        }
       }
 
       updateCamera(cameraRef.current, rawDt);
@@ -823,7 +846,7 @@ export function App() {
       }
 
       const ratio = backingRatio(profile, window.devicePixelRatio || 1, width, height);
-      renderer.render(cvs, w, cameraRef.current, modeRef.current === 'interactive', ratio);
+      renderer.render(cvs, w, cameraRef.current, modeRef.current === 'interactive' && !cinemaRef.current, ratio);
       if (!initialSnapTaken) {
         initialSnapTaken = true;
         if (!preview && loadTimelapseFrames().length === 0) captureTimelapseSnapshot('初见微境');
@@ -906,6 +929,11 @@ export function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement) return;
       if (e.key === 'Escape') {
+        if (cinemaRef.current) {
+          setCinemaTour(false);
+          fitCameraToUnlocked(false);
+          return;
+        }
         if (showTimelapse || showAlmanac || showNewspaper || showSoundMixer) {
           setShowTimelapse(false);
           setShowAlmanac(false);
@@ -923,6 +951,8 @@ export function App() {
         setPaused((p) => !p);
       } else if (keyMap[e.key]) {
         setActiveTool(keyMap[e.key]);
+      } else if (e.key.toLowerCase() === 'c') {
+        setCinemaTour((v) => !v);
       } else if (e.key.toLowerCase() === 'h') {
         handleEnterWallpaperMode();
       }
@@ -1062,7 +1092,7 @@ export function App() {
         onPointerCancel={handlePointerUp}
       />
 
-      {mode === 'interactive' && <div className="hud-layer">
+      {mode === 'interactive' && !cinemaTour && <div className="hud-layer">
         {preview && !guestTownName && <div className="guest-banner">场景预览 · 进度不会写入存档</div>}
         {guestTownName && (
           <div className="guest-banner">
@@ -1080,6 +1110,7 @@ export function App() {
           speed={speed}
           muted={muted}
           wallpaperCruise={wallpaperCruise}
+          cinemaTour={cinemaTour}
           showChronicle={showChronicle}
           showSoundMixer={showSoundMixer}
           timelapseCount={timelapseFrames.length}
@@ -1124,6 +1155,7 @@ export function App() {
           onTogglePause={() => setPaused((p) => !p)}
           onCycleSpeed={() => setSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : 1))}
           onToggleCruise={() => handleSetCruise(!wallpaperCruise)}
+          onToggleCinemaTour={() => setCinemaTour((v) => !v)}
           onToggleChronicle={() => setShowChronicle((v) => !v)}
           onResetCamera={() => {
             setFollowingVillagerId(null);
@@ -1343,6 +1375,29 @@ export function App() {
         <div className="realm-transition-veil">
           <div className="realm-veil-title">{transitionBanner.title}</div>
           <div className="realm-veil-sub">{transitionBanner.sub}</div>
+        </div>
+      )}
+
+      {mode === 'interactive' && cinemaTour && (
+        <div className="cinema-tour-exit">
+          <button
+            type="button"
+            className="glass-pill icon-btn"
+            onClick={() => {
+              setCinemaTour(false);
+              fitCameraToUnlocked(false);
+            }}
+          >
+            🎬 退出纯享巡游 (Esc)
+          </button>
+          <button
+            type="button"
+            className="glass-pill icon-btn primary"
+            onClick={handleEnterWallpaperMode}
+          >
+            <Monitor size={13} />
+            {bridge.isNativeShell ? '回壁纸' : '壁纸模式'}
+          </button>
         </div>
       )}
 

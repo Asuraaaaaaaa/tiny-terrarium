@@ -146,4 +146,12 @@ describe('Desktop scheduling', () => {
     w.timeOfDay = 18.2;
     expect(houses.some((b) => isChimneySmoking(w, b, false))).toBe(true);
   });
+
+  it('spawns river duck flocks, koi, and forest deer in fresh worlds', () => {
+    const w = createNewWorld('meadow', 'cycle', 42);
+    const kinds = new Set(w.wildlife.map((a) => a.kind));
+    expect(kinds.has('duck')).toBe(true);
+    expect(kinds.has('koi')).toBe(true);
+    expect(kinds.has('deer')).toBe(true);
+  });
 });

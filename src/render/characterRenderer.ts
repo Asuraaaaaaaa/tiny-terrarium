@@ -1,7 +1,7 @@
 import type { Wildlife } from '../world/types';
 import { deer, duckFlock, koi, sheep } from './actorFauna';
 import { CYCLE, fill, line, oval, stamp, tone, type Brush } from './actorPaint';
-import { watercraft } from './actorVessels';
+import { type VesselStyle, watercraft } from './actorVessels';
 
 export { drawPet, drawWildBeast } from './actorFauna';
 export { drawMerchantShip, drawSkyCraft } from './actorVessels';
@@ -42,9 +42,16 @@ function glow(c: Brush) {
 }
 
 export function drawWildlife(
-  ctx: Brush, w: Wildlife, sx: number, sy: number, scale: number, nightFactor: number, orientalBoat = false,
+  ctx: Brush,
+  w: Wildlife,
+  sx: number,
+  sy: number,
+  scale: number,
+  nightFactor: number,
+  boatStyle: VesselStyle | boolean = false,
 ) {
   const dir = w.vx < w.vy ? -1 : 1;
+  const resolvedBoat: VesselStyle = typeof boatStyle === 'boolean' ? (boatStyle ? 'canal' : 'valley') : boatStyle;
   switch (w.kind) {
     case 'bird':
       if (nightFactor > .7) return;
@@ -68,8 +75,8 @@ export function drawWildlife(
       break;
     }
     case 'boat':
-      stamp(ctx,sx,sy+Math.sin(w.phase*2)*.63*scale,scale*(orientalBoat ? .94 : .81),dir,
-        'boat'+orientalBoat,[21,22,38,28],10,w.phase*2%CYCLE,(c,t)=>watercraft(c,t,orientalBoat,false,true));
+      stamp(ctx,sx,sy+Math.sin(w.phase*2)*.63*scale,scale*(resolvedBoat === 'canal' || resolvedBoat === 'foundry' ? .94 : .84),dir,
+        'boat|'+resolvedBoat,[21,22,38,28],10,w.phase*2%CYCLE,(c,t)=>watercraft(c,t,resolvedBoat,false,true));
       break;
     case 'duck':
       stamp(ctx, sx, sy, scale * 0.92, dir, 'duck_flock', [12, 7, 22, 12], 8, w.phase * 1.4, (c, t) => duckFlock(c, t));
