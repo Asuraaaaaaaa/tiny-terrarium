@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Monitor } from 'lucide-react';
 import { AlmanacModal } from './components/AlmanacModal';
-import { CityHud } from './components/CityHud';
 import { Inspector } from './components/Inspector';
 import { Minimap } from './components/Minimap';
 import { NewspaperModal } from './components/NewspaperModal';
@@ -10,14 +9,6 @@ import { SoundMixerModal } from './components/SoundMixerModal';
 import { TimelapseModal } from './components/TimelapseModal';
 import { Toolbar, type HudSnapshot } from './components/Toolbar';
 import { WorldMapModal } from './components/WorldMapModal';
-import { loadCityAtlas } from './city/cityAtlas';
-import {
-  cityGridToLocal,
-  CityRenderer,
-  computeCityFitCamera,
-} from './city/cityRenderer';
-import { createCityWorld, setCitySeason, setCityWeather, stepCityWorld } from './city/citySim';
-import type { CityLandmark, CityWorldState, UniverseMode } from './city/cityTypes';
 import { soundEngine, type SoundscapeLevels } from './engine/sound';
 import {
   computeFitCameraForUnlocked,
@@ -87,7 +78,6 @@ declare global {
     __TERRARIUM__?: {
       setRuntimeState: (occluded: boolean, lowPower: boolean, onBattery: boolean) => void;
       setMode: (mode: AppMode) => void;
-      setUniverse: (u: UniverseMode) => void;
       setBiome: (biome: BiomeType) => void;
       setArchStyle: (style: ArchStyle) => void;
       setTimeMode: (timeMode: TimeMode) => void;
@@ -126,34 +116,15 @@ function getInitialCruiseOverride(): boolean {
   return params.get('cruise') === '1';
 }
 
-const UNIVERSE_STORAGE_KEY = 'tiny_terrarium_universe_mode_v1';
-function getInitialUniverse(): UniverseMode {
-  const params = new URLSearchParams(window.location.search);
-  const q = params.get('universe');
-  if (q === 'city' || q === 'fantasy') return q;
-  try {
-    const saved = localStorage.getItem(UNIVERSE_STORAGE_KEY);
-    if (saved === 'city' || saved === 'fantasy') return saved;
-  } catch {
-    // Ignore
-  }
-  return 'fantasy';
-}
-
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const realmRef = useRef<RealmState | null>(null);
   const worldRef = useRef<WorldState | null>(null);
   const ownWorldBackupRef = useRef<WorldState | null>(null);
   const rendererRef = useRef<SceneRenderer | null>(null);
-  const cityWorldRef = useRef<CityWorldState | null>(null);
-  const cityRendererRef = useRef<CityRenderer | null>(null);
   const cameraRef = useRef<CameraState>(createCamera());
 
   const bridge = getNativeBridge();
-  const [universe, setUniverse] = useState<UniverseMode>(getInitialUniverse);
-  const [cityHudState, setCityHudState] = useState<CityWorldState | null>(null);
-  const [selectedCityLandmark, setSelectedCityLandmark] = useState<CityLandmark | null>(null);
   const [mode, setMode] = useState<AppMode>(getInitialMode);
   const [suspended, setSuspended] = useState(false);
   const [activeTool, setActiveTool] = useState<ToolType>('inspect');
@@ -221,8 +192,6 @@ export function App() {
 
   const modeRef = useRef(mode);
   modeRef.current = mode;
-  const universeRef = useRef(universe);
-  universeRef.current = universe;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const speedRef = useRef(speed);
@@ -257,25 +226,13 @@ export function App() {
 
   const fitCameraToUnlocked = useCallback((instant = false) => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const vw = canvas.clientWidth || window.innerWidth;
-    const vh = canvas.clientHeight || window.innerHeight;
-    if (universeRef.current === 'city' && cityWorldRef.current) {
-      const fit = computeCityFitCamera(vw, vh, cityWorldRef.current.gridSize);
-      const cam = cameraRef.current;
-      cam.targetPanX = fit.panX;
-      cam.targetPanY = fit.panY;
-      cam.targetZoom = fit.zoom;
-      if (instant) {
-        cam.panX = fit.panX;
-        cam.panY = fit.panY;
-        cam.zoom = fit.zoom;
-      }
-      return;
-    }
     const w = worldRef.current;
-    if (!w) return;
-    const fit = computeFitCameraForUnlocked(vw, vh, w);
+    if (!canvas || !w) return;
+    const fit = computeFitCameraForUnlocked(
+      canvas.clientWidth || window.innerWidth,
+      canvas.clientHeight || window.innerHeight,
+      w,
+    );
     if (preview) {
       const sky = w.tribeId === 'tribe_xingqiong';
       const focus = gridToIsoLocal(sky ? 30 : 22, sky ? 11 : 18, 1, w.gridW, w.gridH);
@@ -293,43 +250,6 @@ export function App() {
       cam.zoom = fit.zoom;
     }
   }, []);
-
-  const handleSwitchUniverse = useCallback(
-    (next: UniverseMode) => {
-      if (universeRef.current === next) return;
-      universeRef.current = next;
-      setUniverse(next);
-      setCinemaTour(false);
-      setSelectedCityLandmark(null);
-      try {
-        localStorage.setItem(UNIVERSE_STORAGE_KEY, next);
-      } catch {
-        // Ignore
-      }
-      if (next === 'city') {
-        void loadCityAtlas();
-        if (!cityWorldRef.current) {
-          cityWorldRef.current = createCityWorld('beijing_tongzhou', 'realtime');
-        }
-        setCityHudState({ ...cityWorldRef.current });
-        setTransitionBanner({
-          title: '🏙️ 北京市 · 通州区城市副中心',
-          sub: '独立写实移轴微缩沙盘 · 环球影城 / 湾里王府井奥莱 / 太医院东区',
-        });
-      } else {
-        void loadIllustrations();
-        const w = worldRef.current;
-        setTransitionBanner({
-          title: `${w?.tribeEmblem ?? '🌿'} ${w?.tribeName ?? '奇幻微境'}`,
-          sub: '手绘童话微缩群岛 · 5 大独立部落自主演化',
-        });
-      }
-      window.setTimeout(() => setTransitionBanner(null), 650);
-      fitCameraToUnlocked(true);
-      soundEngine.playPlop(next === 'city' ? 620 : 480);
-    },
-    [fitCameraToUnlocked],
-  );
 
   const jumpCameraToGrid = useCallback((gx: number, gy: number, zoom?: number) => {
     const w = worldRef.current;
@@ -674,13 +594,8 @@ export function App() {
     realmRef.current = realm;
     worldRef.current = world;
     setRealmTribes(realm.tribes.map(({ worldJson: _omit, ...meta }) => meta));
-    const artReady = universeRef.current === 'fantasy' ? loadIllustrations() : Promise.resolve();
+    const artReady = loadIllustrations();
     rendererRef.current = new SceneRenderer();
-    cityWorldRef.current = createCityWorld('beijing_tongzhou', world.timeMode);
-    cityRendererRef.current = new CityRenderer();
-    setCityHudState({ ...cityWorldRef.current });
-    const cityArtReady = universeRef.current === 'city' ? loadCityAtlas() : Promise.resolve();
-    if (universeRef.current === 'city') void loadIllustrations();
     setWallpaperCruise(world.wallpaperCruise);
 
     // Frame the current tribe's unlocked territory cleanly on the desktop wallpaper!
@@ -778,13 +693,9 @@ export function App() {
             worldRef.current.selectedBuildingId = null;
             safePersist(worldRef.current);
           }
-          if (cityWorldRef.current) {
-            cityWorldRef.current.selectedLandmarkId = null;
-          }
           setSelectedVillager(null);
           setSelectedBuilding(null);
           setSelectedPet(null);
-          setSelectedCityLandmark(null);
           setFollowingVillagerId(null);
           setFollowingPetId(null);
           setShowWorldMap(false);
@@ -796,7 +707,6 @@ export function App() {
           fitCameraToUnlocked(false);
         }
       },
-      setUniverse: (u: UniverseMode) => handleSwitchUniverse(u),
       setBiome: (b) => handleSetBiome(b),
       setArchStyle: (st) => handleSetArchStyle(st),
       setTimeMode: (tm) => handleSetTimeMode(tm),
@@ -859,32 +769,6 @@ export function App() {
       }
 
       const width = cvs.clientWidth, height = cvs.clientHeight;
-
-      if (universeRef.current === 'city' && cityWorldRef.current && cityRendererRef.current) {
-        const cw = cityWorldRef.current;
-        if (cinemaRef.current && cw.landmarks.length > 0) {
-          const idx = Math.floor(cw.elapsed / 10) % cw.landmarks.length;
-          const lm = cw.landmarks[idx];
-          const loc = cityGridToLocal(lm.gx, lm.gy, cw.gridSize);
-          cameraRef.current.targetPanX = -loc.ix + Math.sin(cw.elapsed * 0.28) * 16;
-          cameraRef.current.targetPanY = -loc.iy + 24 + Math.cos(cw.elapsed * 0.22) * 10;
-          cameraRef.current.targetZoom = 1.42;
-        }
-        updateCamera(cameraRef.current, rawDt);
-        if (!pausedRef.current) {
-          const mult = curMode === 'wallpaper' ? 1 : speedRef.current;
-          stepCityWorld(cw, rawDt, mult);
-        }
-        const ratio = backingRatio(profile, window.devicePixelRatio || 1, width, height);
-        cityRendererRef.current.render(cvs, cw, cameraRef.current, curMode === 'interactive' && !cinemaRef.current, ratio);
-        hudTimer += rawDt;
-        if (hudTimer >= 0.45 && curMode === 'interactive') {
-          hudTimer = 0;
-          setCityHudState({ ...cw });
-        }
-        scheduleNext(deadline - performance.now());
-        return;
-      }
 
       if (w.unlockedZones.length !== lastZoneCount) {
         lastZoneCount = w.unlockedZones.length;
@@ -991,7 +875,7 @@ export function App() {
 
     setActorCacheBudget(modeRef.current === 'wallpaper' ? 8 * 1024 * 1024 : 18 * 1024 * 1024);
     document.addEventListener('visibilitychange', updateVisibility);
-    void Promise.all([artReady, cityArtReady]).then(() => {
+    void artReady.then(() => {
       ready = true;
       updateVisibility();
     });
@@ -1124,22 +1008,11 @@ export function App() {
     if (wasDrag) return;
 
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const w = worldRef.current;
+    if (!canvas || !w) return;
     const rect = canvas.getBoundingClientRect();
     const clickX = e.clientX - rect.left;
     const clickY = e.clientY - rect.top;
-
-    if (universeRef.current === 'city' && cityWorldRef.current && cityRendererRef.current) {
-      const picked = cityRendererRef.current.pickLandmark(clickX, clickY);
-      cityWorldRef.current.selectedLandmarkId = picked?.id ?? null;
-      setSelectedCityLandmark(picked ? { ...picked } : null);
-      setCityHudState({ ...cityWorldRef.current });
-      if (picked) soundEngine.playPlop(560);
-      return;
-    }
-
-    const w = worldRef.current;
-    if (!w) return;
     const subject = activeToolRef.current === 'inspect'
       ? pickSubject(w, cameraRef.current, rect.width, rect.height, clickX, clickY)
       : undefined;
@@ -1221,63 +1094,7 @@ export function App() {
         onPointerCancel={handlePointerUp}
       />
 
-      {mode === 'interactive' && !cinemaTour && universe === 'city' && cityHudState && (
-        <div className="hud-layer">
-          <CityHud
-            city={cityHudState}
-            paused={paused}
-            speed={speed}
-            cinemaTour={cinemaTour}
-            isNativeShell={bridge.isNativeShell}
-            selectedLandmark={selectedCityLandmark}
-            onSwitchUniverse={handleSwitchUniverse}
-            onCycleSeason={() => {
-              const cw = cityWorldRef.current;
-              if (!cw) return;
-              const next = SEASONS[(SEASONS.indexOf(cw.season) + 1) % SEASONS.length];
-              setCitySeason(cw, next);
-              setCityHudState({ ...cw });
-            }}
-            onToggleWeather={() => {
-              const cw = cityWorldRef.current;
-              if (!cw) return;
-              const next = cw.weather === 'clear' ? 'rain' : cw.weather === 'rain' ? 'blizzard' : 'clear';
-              setCityWeather(cw, next);
-              setCityHudState({ ...cw });
-            }}
-            onToggleTimeMode={() => {
-              const cw = cityWorldRef.current;
-              if (!cw) return;
-              cw.timeMode = cw.timeMode === 'realtime' ? 'cycle' : 'realtime';
-              if (cw.timeMode === 'realtime') cw.timeOfDay = getRealtimeHours();
-              setCityHudState({ ...cw });
-            }}
-            onTogglePause={() => setPaused((p) => !p)}
-            onCycleSpeed={() => setSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : 1))}
-            onToggleCinemaTour={() => setCinemaTour((v) => !v)}
-            onResetCamera={() => fitCameraToUnlocked(false)}
-            onFocusLandmark={(lm) => {
-              const cw = cityWorldRef.current;
-              if (!cw) return;
-              cw.selectedLandmarkId = lm.id;
-              setSelectedCityLandmark({ ...lm });
-              setCityHudState({ ...cw });
-              const loc = cityGridToLocal(lm.gx, lm.gy, cw.gridSize);
-              cameraRef.current.targetPanX = -loc.ix;
-              cameraRef.current.targetPanY = -loc.iy + 24;
-              cameraRef.current.targetZoom = 1.48;
-              soundEngine.playPlop(580);
-            }}
-            onCloseLandmark={() => {
-              if (cityWorldRef.current) cityWorldRef.current.selectedLandmarkId = null;
-              setSelectedCityLandmark(null);
-            }}
-            onEnterWallpaperMode={handleEnterWallpaperMode}
-          />
-        </div>
-      )}
-
-      {mode === 'interactive' && !cinemaTour && universe === 'fantasy' && <div className="hud-layer">
+      {mode === 'interactive' && !cinemaTour && <div className="hud-layer">
         {preview && !guestTownName && <div className="guest-banner">场景预览 · 进度不会写入存档</div>}
         {guestTownName && (
           <div className="guest-banner">
@@ -1347,7 +1164,6 @@ export function App() {
             fitCameraToUnlocked(false);
           }}
           onResetWorld={handleResetButtonClick}
-          onSwitchUniverse={handleSwitchUniverse}
           onEnterWallpaperMode={handleEnterWallpaperMode}
         />
 

@@ -29,33 +29,8 @@ function paving(
   tribeId: string,
 ): void {
   const length = Math.hypot(bend.x - start.x, bend.y - start.y) + Math.hypot(end.x - bend.x, end.y - bend.y);
-  const isModernCity = tribeId === 'tribe_tongzhou';
   const isFoundry = tribeId === 'tribe_chitong';
   const isAstral = tribeId === 'tribe_xingqiong';
-
-  if (isModernCity) {
-    // Realistic Beijing asphalt road: crisp white dashed lane centerline + subtle curb highlight
-    const dashes = Math.max(2, Math.round(length / 9));
-    ctx.save();
-    ctx.strokeStyle = snowCovered ? 'rgba(232, 240, 248, 0.72)' : 'rgba(252, 250, 242, 0.86)';
-    ctx.lineWidth = stone ? 1.15 : 0.85;
-    for (let i = 0; i < dashes; i++) {
-      if (i % 2 === 1) continue;
-      const t0 = i / dashes;
-      const t1 = Math.min(1, (i + 0.55) / dashes);
-      const s0 = 1 - t0, s1 = 1 - t1;
-      const x0 = start.x * s0 * s0 + bend.x * 2 * s0 * t0 + end.x * t0 * t0;
-      const y0 = start.y * s0 * s0 + bend.y * 2 * s0 * t0 + end.y * t0 * t0;
-      const x1 = start.x * s1 * s1 + bend.x * 2 * s1 * t1 + end.x * t1 * t1;
-      const y1 = start.y * s1 * s1 + bend.y * 2 * s1 * t1 + end.y * t1 * t1;
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.stroke();
-    }
-    ctx.restore();
-    return;
-  }
 
   const count = Math.max(2, Math.round(length / (stone ? 4.4 : 6)));
   for (let i = 0; i < count; i++) {
@@ -112,8 +87,6 @@ function garden(ctx: Brush, rand: Random, pal: BiomeArtPalette, x: number, y: nu
 export function paintRoads(ctx: Brush, world: WorldState, tiles: Tile[], pal: BiomeArtPalette): void {
   const routes: { start: Point; bend: Point; end: Point; stone: boolean }[] = [];
   const dirt = new Path2D(), stone = new Path2D();
-  const isModernCity = world.tribeId === 'tribe_tongzhou';
-  const intersections: Point[] = [];
   for (const t of tiles) {
     if (t.bridge || (!t.roadLevel && !t.protectedPark && !t.buildingId)) continue;
     const { x, y } = project(world, t);
@@ -129,8 +102,6 @@ export function paintRoads(ctx: Brush, world: WorldState, tiles: Tile[], pal: Bi
     for (const [dx, dy] of offsets) {
       const n = tileAt(world, t.gx + dx, t.gy + dy);
       if (!n?.unlocked || !(n.bridge || n.buildingId || n.roadLevel)) continue;
-      // Pathfinding can take a diagonal when both corners are walkable. Draw
-      // it only if the same tiles are not already joined around the corner.
       if (dx && dy) {
         const a = tileAt(world, t.gx + dx, t.gy);
         const b = tileAt(world, t.gx, t.gy + dy);
@@ -148,13 +119,8 @@ export function paintRoads(ctx: Brush, world: WorldState, tiles: Tile[], pal: Bi
       routes.push({ start, bend, end, stone: paved });
     };
     if (neighbors.length >= 3) {
-      if (isModernCity) {
-        intersections.push(center);
-      } else {
-        // Soft organic cobble plaza at street intersections
-        const plazaBase = pal.snowCovered ? '#c4d2de88' : paved ? '#d5c19e82' : '#c9a6726a';
-        wash(ctx, plazaBase, center.x, center.y, paved ? 16 : 13, paved ? 8.5 : 6.8);
-      }
+      const plazaBase = pal.snowCovered ? '#c4d2de88' : paved ? '#d5c19e82' : '#c9a6726a';
+      wash(ctx, plazaBase, center.x, center.y, paved ? 16 : 13, paved ? 8.5 : 6.8);
       for (const p of neighbors) segment(center, { x: (p.x + center.x) / 2, y: (p.y + center.y) / 2 }, p);
     } else if (neighbors.length === 2) segment(neighbors[0], center, neighbors[1]);
     else if (neighbors.length) {
@@ -167,28 +133,17 @@ export function paintRoads(ctx: Brush, world: WorldState, tiles: Tile[], pal: Bi
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  const outerBorder = isModernCity ? '#b9c1c9b5' : pal.snowCovered ? '#8d9fae40' : '#56391233';
-  const innerBorder = isModernCity ? '#737c86cc' : pal.snowCovered ? '#d2dee899' : '#986e41a6';
-  for (const extra of [isModernCity ? 4.4 : 4.2, isModernCity ? 2.0 : 2.1, 0]) {
+  const outerBorder = pal.snowCovered ? '#8d9fae40' : '#56391233';
+  const innerBorder = pal.snowCovered ? '#d2dee899' : '#986e41a6';
+  for (const extra of [4.2, 2.1, 0]) {
     for (const path of [dirt, stone]) {
-      ctx.lineWidth = (path === stone ? (isModernCity ? 12.2 : 9.4) : (isModernCity ? 9.6 : 7.6)) + extra;
+      ctx.lineWidth = (path === stone ? 9.4 : 7.6) + extra;
       ctx.strokeStyle = extra ? (extra > 3 ? outerBorder : innerBorder) : (path === stone ? pal.roadStone : pal.roadDirt);
       ctx.stroke(path);
     }
   }
   const rand = randomStream(world.seed + 796);
   for (const r of routes) paving(ctx, rand, r.start, r.bend, r.end, r.stone, pal.snowCovered, world.tribeId);
-
-  // Crisp crosswalk zebra stripes at modern Beijing Tongzhou intersections!
-  if (isModernCity && intersections.length > 0) {
-    ctx.fillStyle = pal.snowCovered ? 'rgba(235, 244, 252, 0.72)' : 'rgba(252, 250, 245, 0.84)';
-    for (const pt of intersections) {
-      for (let i = -1; i <= 1; i++) {
-        ctx.fillRect(pt.x + i * 3.1 - 0.8, pt.y - 4.2, 1.5, 2.2);
-        ctx.fillRect(pt.x + i * 3.1 - 0.8, pt.y + 2.2, 1.5, 2.2);
-      }
-    }
-  }
   for (const t of tiles) if (t.bridge) drawBridge(ctx, world, t, pal);
   ctx.restore();
 }

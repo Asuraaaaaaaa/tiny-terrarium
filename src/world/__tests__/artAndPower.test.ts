@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { backingRatio, cadence, nextDeadline } from '../../engine/cadence';
-import { createCityWorld, getTrafficSignal, stepCityWorld } from '../../city/citySim';
 import { isChimneySmoking, isHouseLit } from '../../render/lightingLayer';
 import { getSeasonalPalette } from '../../render/palette';
 import { createCamera, gridToScreen } from '../../render/isoCamera';
@@ -157,29 +156,13 @@ describe('Desktop scheduling', () => {
     expect(kinds.has('deer')).toBe(true);
   });
 
-  it('provides distinct fantasy tribe palettes and runs an independent realistic Beijing Tongzhou city system', () => {
+  it('provides distinct terrain and road palettes across the five fantasy tribes', () => {
     const pQinglan = getSeasonalPalette('meadow', 'spring', 'tribe_qinglan');
     const pChitong = getSeasonalPalette('meadow', 'spring', 'tribe_chitong');
     const pXingqiong = getSeasonalPalette('sakura', 'spring', 'tribe_xingqiong');
+    const pYingxue = getSeasonalPalette('sakura', 'spring', 'tribe_yingxue');
     expect(pChitong.grassMid).not.toBe(pQinglan.grassMid);
     expect(pXingqiong.grassMid).not.toBe(pQinglan.grassMid);
-
-    // Independent realistic city diorama system (Beijing Tongzhou)
-    const city = createCityWorld('beijing_tongzhou', 'cycle');
-    const names = city.landmarks.map((l) => l.name);
-    expect(names).toContain('北京环球影城');
-    expect(names).toContain('湾里 · 王府井 WellTown 奥莱');
-    expect(names).toContain('太医院东区');
-    expect(names).toContain('燃灯佛舍利塔');
-    expect(names).toContain('北京城市图书馆');
-    expect(names).toContain('北京大运河博物馆');
-    expect(names).toContain('北京艺术中心');
-    expect(city.metroTrains.length).toBeGreaterThanOrEqual(2);
-    expect(city.vehicles.length).toBeGreaterThanOrEqual(8);
-
-    const sig0 = getTrafficSignal(city);
-    for (let i = 0; i < 200; i++) stepCityWorld(city, 0.08, 1);
-    const sig1 = getTrafficSignal(city);
-    expect(sig1.ew).not.toBe(sig0.ew);
+    expect(pYingxue.roadStone).not.toBe(pQinglan.roadStone);
   });
 });

@@ -1,6 +1,5 @@
 import {
   BookOpen,
-  Building2,
   Clock,
   CloudRain,
   CloudSun,
@@ -23,14 +22,12 @@ import {
   Sprout,
   Sun,
   Timer,
-  Trees,
   UserPlus,
   Users,
   Video,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { UniverseMode } from '../city/cityTypes';
 import {
   ERA_METADATA,
   SEASON_LABEL,
@@ -112,7 +109,6 @@ interface ToolbarProps {
   onToggleChronicle: () => void;
   onResetCamera: () => void;
   onResetWorld: () => void;
-  onSwitchUniverse: (u: UniverseMode) => void;
   onEnterWallpaperMode: () => void;
 }
 
@@ -236,7 +232,6 @@ export function Toolbar({
   onToggleChronicle,
   onResetCamera,
   onResetWorld,
-  onSwitchUniverse,
   onEnterWallpaperMode,
 }: ToolbarProps) {
   const activeMeta = TOOLS.find((t) => t.id === activeTool) ?? TOOLS[0];
@@ -245,22 +240,6 @@ export function Toolbar({
     <>
       <div className="top-bar">
         <div className="glass-pill">
-          <div className="universe-switch">
-            <button type="button" className="universe-seg active">
-              <Trees size={12} />
-              奇幻微境
-            </button>
-            <button
-              type="button"
-              className="universe-seg"
-              onClick={() => onSwitchUniverse('city')}
-              title="切换至独立写实微缩城市系统：北京 · 通州副中心（环球影城/湾里奥莱/太医院东区）"
-            >
-              <Building2 size={12} />
-              现实城邦 · 通州
-            </button>
-          </div>
-          <span className="stat-divider" />
           <button
             type="button"
             className="era-pill era-pill-btn"

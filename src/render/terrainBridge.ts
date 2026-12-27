@@ -118,35 +118,10 @@ export function drawBridge(ctx: Brush, world: WorldState, tile: Tile, pal: Biome
   }
 
   const posts = Math.ceil(length / (stone ? 13 : 16));
-  const isModernCity = world.tribeId === 'tribe_tongzhou';
-  const isCanal = !isModernCity && (world.archStyle === 'oriental' || world.tribeId === 'tribe_yingxue');
+  const isCanal = world.archStyle === 'oriental' || world.tribeId === 'tribe_yingxue';
   const isFoundry = world.tribeId === 'tribe_chitong';
   const isAstral = world.tribeId === 'tribe_xingqiong';
-  const isAlpine = !isModernCity && (world.archStyle === 'nordic' || world.tribeId === 'tribe_lindong');
-
-  // Iconic Tongzhou Qianhe Xielu white modern arched cable-stayed pedestrian bridge!
-  if (isModernCity) {
-    ctx.save();
-    ctx.strokeStyle = '#f2f7fc';
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.moveTo(0, deck(0) - 4);
-    ctx.quadraticCurveTo(length * 0.5, deck(length * 0.5) - 26, length, deck(length) - 4);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(130, 198, 232, 0.72)';
-    ctx.lineWidth = 0.75;
-    for (let k = 1; k < 6; k++) {
-      const t = k / 6;
-      const sx = t * length;
-      const syDeck = deck(sx) - 3;
-      const syArch = (1 - t) * (1 - t) * (deck(0) - 4) + 2 * (1 - t) * t * (deck(length * 0.5) - 26) + t * t * (deck(length) - 4);
-      ctx.beginPath();
-      ctx.moveTo(sx, syDeck);
-      ctx.lineTo(sx, syArch);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
+  const isAlpine = world.archStyle === 'nordic' || world.tribeId === 'tribe_lindong';
 
   for (const side of [1, -1]) {
     for (let i = 0; i <= posts; i++) {

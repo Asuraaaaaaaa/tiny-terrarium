@@ -160,54 +160,6 @@ export function getSeasonalPalette(biome: BiomeType, season: SeasonType, tribeId
     };
   }
 
-  if (tribeId === 'tribe_tongzhou') {
-    // Realistic Beijing Tongzhou Sub-Center: Grand Canal parks, asphalt avenues & golden ginkgo autumn!
-    if (base.snowCovered) {
-      return {
-        ...base,
-        grassLight: '#f6f9fc',
-        grassMid: '#dce6ee',
-        grassDark: '#afc1d1',
-        waterShallow: '#6ba0b2',
-        waterDeep: '#325f73',
-        roadDirt: '#68717a',
-        roadStone: '#555e68',
-      };
-    }
-    if (season === 'autumn') {
-      return {
-        ...base,
-        grassLight: '#d8c96c',
-        grassMid: '#8fa858',
-        grassDark: '#647f42',
-        forestFloor: '#686b3a',
-        sand: '#d5c7a8',
-        stoneTop: '#92989e',
-        waterShallow: '#5da0ae',
-        waterDeep: '#2e687a',
-        roadDirt: '#6a7078',
-        roadStone: '#4d545d',
-        treeCanopy: ['#c48c1d', '#eab832', '#ffe066'],
-      };
-    }
-    return {
-      ...base,
-      grassLight: '#9bc268',
-      grassMid: '#76a452',
-      grassDark: '#507d3f',
-      forestFloor: '#42663c',
-      sand: '#d5c8ae',
-      stoneTop: '#959ca3',
-      waterShallow: '#58a3b2',
-      waterDeep: '#296b7d',
-      cliffLeft: '#7d8288',
-      cliffRight: '#50565e',
-      roadDirt: '#697078',
-      roadStone: '#4c535c',
-      treeCanopy: ['#3b7042', '#64984a', '#96be5c'],
-    };
-  }
-
   return base;
 }
 
