@@ -107,29 +107,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private var hotKeyRef: EventHotKeyRef?
 
     private var isInteractive = false
-    private var currentBiome = "meadow"
-    private var currentStyle = "mixed"
-    private var currentTimeMode = "realtime"
-    private var isMuted = true
-    private var wallpaperCruise = false
-    private var syncRealWeather = false
     private var selectedScreenIndex = 0
-
-    private var summaryMenuItem: NSMenuItem!
-    private var modeMenuItem: NSMenuItem!
-    private var pomodoroMenuItem: NSMenuItem!
-    private var weatherMenuItem: NSMenuItem!
-    private var biomeItems: [String: NSMenuItem] = [:]
-    private var styleItems: [String: NSMenuItem] = [:]
-    private var realtimeItem: NSMenuItem!
-    private var fixedTimeItem: NSMenuItem!
-    private var cycleItem: NSMenuItem!
-    private var cruiseItem: NSMenuItem!
-    private var launchAtLoginItem: NSMenuItem!
-    private var soundItem: NSMenuItem!
-    private var screenSubmenu: NSMenu!
-    private var tribeSubmenu: NSMenu!
-    private var activeTribeId = "tribe_qinglan"
+    private lazy var controls = TerrariumMenu(system: { [unowned self] in
+        TerrariumMenu.System(interactive: self.isInteractive, dualDisplay: self.dualDisplayEnabled,
+            launchAtLogin: SMAppService.mainApp.status == .enabled,
+            screens: NSScreen.screens.map { $0.localizedName.isEmpty ? "显示器" : $0.localizedName },
+            selectedScreen: self.selectedScreenIndex)
+    }, perform: { [weak self] command in self?.perform(command) })
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         sharedAppDelegate = self
@@ -387,181 +371,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             button.toolTip = "微境生态缸 · 快捷键 ⌥⇧T 切换互动模式"
         }
 
-        let menu = NSMenu()
-
-        summaryMenuItem = NSMenuItem(title: "🏘️ 微境正在苏醒…", action: nil, keyEquivalent: "")
-        summaryMenuItem.isEnabled = false
-        menu.addItem(summaryMenuItem)
-
-        modeMenuItem = NSMenuItem(title: "✨ 进入互动模式 (⌥⇧T)", action: #selector(toggleInteractiveMode), keyEquivalent: "")
-        modeMenuItem.target = self
-        menu.addItem(modeMenuItem)
-
-        pomodoroMenuItem = NSMenuItem(title: "🍅 开启 25 分钟陪跑专注", action: #selector(handleTogglePomodoro), keyEquivalent: "")
-        pomodoroMenuItem.target = self
-        menu.addItem(pomodoroMenuItem)
-
-        let tribeParent = NSMenuItem(title: "🗺️ 切换壁纸展示的部落", action: nil, keyEquivalent: "")
-        tribeSubmenu = NSMenu()
-        let placeholder = NSMenuItem(title: "正在载入大世界部落…", action: nil, keyEquivalent: "")
-        placeholder.isEnabled = false
-        tribeSubmenu.addItem(placeholder)
-        tribeParent.submenu = tribeSubmenu
-        menu.addItem(tribeParent)
-
-        menu.addItem(.separator())
-
-        let miracleParent = NSMenuItem(title: "✨ 降下快捷神迹", action: nil, keyEquivalent: "")
-        let miracleMenu = NSMenu()
-        let miracles: [(String, String)] = [
-            ("🎆 放一场烟花", "fireworks"),
-            ("💚 治愈病患与驱散野兽", "heal"),
-            ("🌧️ 切换细雨 / 晴天", "rain"),
-            ("🌾 丰收赐福（加速发展）", "bless"),
-            ("☄️ 降下星辉流星", "meteor"),
-        ]
-        for (title, eventId) in miracles {
-            let item = NSMenuItem(title: title, action: #selector(handleMiracle(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = eventId
-            miracleMenu.addItem(item)
-        }
-        miracleParent.submenu = miracleMenu
-        menu.addItem(miracleParent)
-
-        let styleParent = NSMenuItem(title: "🏛️ 建筑美学流派", action: nil, keyEquivalent: "")
-        let styleMenu = NSMenu()
-        let styles: [(String, String)] = [
-            ("🏝️ 群岛百花混搭（推荐）", "mixed"),
-            ("🏮 东方水乡飞檐派", "oriental"),
-            ("⚙️ 吉卜力田园蒸汽派", "euro"),
-            ("🌲 北欧极光木构派", "nordic"),
-        ]
-        for (title, id) in styles {
-            let item = NSMenuItem(title: title, action: #selector(handleSelectStyle(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = id
-            item.state = (id == currentStyle) ? .on : .off
-            styleItems[id] = item
-            styleMenu.addItem(item)
-        }
-        styleParent.submenu = styleMenu
-        menu.addItem(styleParent)
-
-        let biomeParent = NSMenuItem(title: "🌍 切换生态群系", action: nil, keyEquivalent: "")
-        let biomeMenu = NSMenu()
-        let biomes: [(String, String)] = [
-            ("🌿 温带绿洲", "meadow"),
-            ("🌸 樱花山谷", "sakura"),
-            ("❄️ 雪域松林", "alpine"),
-        ]
-        for (title, id) in biomes {
-            let item = NSMenuItem(title: title, action: #selector(handleSelectBiome(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = id
-            item.state = (id == currentBiome) ? .on : .off
-            biomeItems[id] = item
-            biomeMenu.addItem(item)
-        }
-        biomeParent.submenu = biomeMenu
-        menu.addItem(biomeParent)
-
-        let timeParent = NSMenuItem(title: "🕒 晨昏光影时刻", action: nil, keyEquivalent: "")
-        let timeMenu = NSMenu()
-        realtimeItem = NSMenuItem(title: "🌍 跟随真实时间", action: #selector(handleSelectRealtime), keyEquivalent: "")
-        realtimeItem.target = self
-        realtimeItem.state = .on
-        fixedTimeItem = NSMenuItem(title: "📌 固定当前光影时刻", action: #selector(handleSelectFixedTime), keyEquivalent: "")
-        fixedTimeItem.target = self
-        fixedTimeItem.state = .off
-        cycleItem = NSMenuItem(title: "⏳ 加速昼夜流转", action: #selector(handleSelectCycle), keyEquivalent: "")
-        cycleItem.target = self
-        cycleItem.state = .off
-        timeMenu.addItem(realtimeItem)
-        timeMenu.addItem(fixedTimeItem)
-        timeMenu.addItem(cycleItem)
-        timeMenu.addItem(.separator())
-        let presets: [(String, Double)] = [
-            ("🌅 锁定晨雾 (06:54)", 6.9),
-            ("☀️ 锁定晴午 (12:24)", 12.4),
-            ("🌇 锁定晚霞 (18:06)", 18.1),
-            ("🌌 锁定灯夜 (21:24)", 21.4),
-        ]
-        for (title, hour) in presets {
-            let item = NSMenuItem(title: title, action: #selector(handleSelectPresetHour(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = hour
-            timeMenu.addItem(item)
-        }
-        timeParent.submenu = timeMenu
-        menu.addItem(timeParent)
-
-        let screenParent = NSMenuItem(title: "🖥️ 显示器选择", action: nil, keyEquivalent: "")
-        screenSubmenu = NSMenu()
-        rebuildScreenMenu()
-        screenParent.submenu = screenSubmenu
-        menu.addItem(screenParent)
-
-        menu.addItem(.separator())
-
-        weatherMenuItem = NSMenuItem(title: "🌤️ 同步当地真实天气", action: #selector(handleToggleRealWeather), keyEquivalent: "")
-        weatherMenuItem.target = self
-        weatherMenuItem.state = .off
-        menu.addItem(weatherMenuItem)
-
-        cruiseItem = NSMenuItem(title: "🎥 壁纸慢镜头航拍巡游", action: #selector(toggleCruise), keyEquivalent: "")
-        cruiseItem.target = self
-        cruiseItem.state = .off
-        menu.addItem(cruiseItem)
-
-        soundItem = NSMenuItem(title: "🔊 开启氛围音效", action: #selector(toggleSound), keyEquivalent: "")
-        soundItem.target = self
-        soundItem.state = .off
-        menu.addItem(soundItem)
-
-        launchAtLoginItem = NSMenuItem(title: "🚀 开机自动启动", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
-        launchAtLoginItem.target = self
-        launchAtLoginItem.state = (SMAppService.mainApp.status == .enabled) ? .on : .off
-        menu.addItem(launchAtLoginItem)
-
-        let openSaveDir = NSMenuItem(title: "📂 查看永久存档位置", action: #selector(handleRevealSaveFile), keyEquivalent: "")
-        openSaveDir.target = self
-        menu.addItem(openSaveDir)
-
-        let resetItem = NSMenuItem(title: "🔄 重塑全新世界", action: #selector(handleResetWorld), keyEquivalent: "")
-        resetItem.target = self
-        menu.addItem(resetItem)
-
-        menu.addItem(.separator())
-
-        let quitItem = NSMenuItem(title: "保存并退出微境生态缸", action: #selector(handleQuit), keyEquivalent: "q")
-        quitItem.target = self
-        menu.addItem(quitItem)
-
-        statusItem.menu = menu
+        controls.menuNeedsUpdate(controls.root)
+        statusItem.menu = controls.root
     }
 
-    private func rebuildScreenMenu() {
-        screenSubmenu.removeAllItems()
-        let screens = NSScreen.screens
-        if screens.count >= 2 {
-            let dualItem = NSMenuItem(
-                title: "✨ 双屏联动（主屏全景 + 副屏航拍巡游）",
-                action: #selector(toggleDualDisplaySync),
-                keyEquivalent: ""
-            )
-            dualItem.target = self
-            dualItem.state = dualDisplayEnabled ? .on : .off
-            screenSubmenu.addItem(dualItem)
-            screenSubmenu.addItem(.separator())
+    private func perform(_ command: TerrariumMenu.Command) {
+        switch command {
+        case let .web(action, args):
+            if action == .openPanel && !isInteractive { applyInteractiveMode(true) }
+            send(action, args)
+        case .mode: applyInteractiveMode(!isInteractive)
+        case .selectScreen(let index): selectScreen(index)
+        case .dualDisplay: toggleDualDisplaySync()
+        case .launchAtLogin: toggleLaunchAtLogin()
+        case .revealSaves: NSWorkspace.shared.open(WorldDiskStore.directory)
+        case .confirmReset: confirmReset()
+        case .quit: NSApp.terminate(nil)
         }
-        for (idx, screen) in screens.enumerated() {
-            let name = screen.localizedName.isEmpty ? "显示器 \(idx + 1)" : screen.localizedName
-            let item = NSMenuItem(title: name, action: #selector(handleSelectScreen(_:)), keyEquivalent: "")
-            item.target = self
-            item.tag = idx
-            item.state = (!dualDisplayEnabled && idx == selectedScreenIndex) ? .on : .off
-            screenSubmenu.addItem(item)
+    }
+
+    // Imported tribe IDs are data. Only a known bridge method can be executable.
+    private func send(_ action: TerrariumMenu.Web, _ args: [Any] = []) {
+        guard let script = action.script(args) else { return }
+        evalJS(script)
+        if controls.visiting && action != .switchTribe { return }
+        switch action {
+        case .switchTribe, .setBiome, .setArchStyle, .setTimeMode, .setSeason, .setAutoSeason,
+             .setWallpaperQuality, .setWallpaperFraming, .setLifePace:
+            secondaryWebView?.evaluateJavaScript(script, completionHandler: nil)
+        default: break
         }
     }
 
@@ -635,7 +473,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         } else {
             teardownSecondaryWindow()
         }
-        rebuildScreenMenu()
     }
 
     private func applyInteractiveMode(_ interactive: Bool) {
@@ -644,14 +481,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         window.ignoresMouseEvents = !interactive
 
         if interactive {
-            modeMenuItem.title = "🖼️ 切回桌面壁纸 (Esc / ⌥⇧T)"
             window.level = .floating
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
             evalJS("window.__TERRARIUM__?.setMode('interactive')")
         } else {
-            modeMenuItem.title = "✨ 进入互动模式 (⌥⇧T)"
             evalJS("window.__TERRARIUM__?.setMode('wallpaper')")
             window.hidesOnDeactivate = false
             window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
@@ -663,143 +498,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     private func evalJS(_ script: String) {
         webView.evaluateJavaScript(script, completionHandler: nil)
-        if script.contains("setBiome") || script.contains("setArchStyle") || script.contains("switchTribe") || script.contains("setTimeMode") {
-            secondaryWebView?.evaluateJavaScript(script, completionHandler: nil)
-        }
     }
 
-    @objc private func toggleInteractiveMode() {
-        applyInteractiveMode(!isInteractive)
-    }
-
-    @objc private func handleTogglePomodoro() {
-        evalJS("window.__TERRARIUM__?.togglePomodoro()")
-    }
-
-    @objc private func handleToggleRealWeather() {
-        syncRealWeather.toggle()
-        weatherMenuItem.state = syncRealWeather ? .on : .off
-        evalJS("window.__TERRARIUM__?.toggleRealWeather()")
-    }
-
-    @objc private func handleMiracle(_ sender: NSMenuItem) {
-        guard let eventId = sender.representedObject as? String else { return }
-        evalJS("window.__TERRARIUM__?.triggerEvent('\(eventId)')")
-    }
-
-    @objc private func handleSwitchTribe(_ sender: NSMenuItem) {
-        guard let tribeId = sender.representedObject as? String else { return }
-        activeTribeId = tribeId
-        evalJS("window.__TERRARIUM__?.switchTribe('\(tribeId)')")
-    }
-
-    private func rebuildTribeMenu(_ tribes: [[String: Any]]) {
-        tribeSubmenu.removeAllItems()
-        for tr in tribes {
-            guard let id = tr["id"] as? String,
-                  let name = tr["name"] as? String else { continue }
-            let emblem = (tr["emblem"] as? String) ?? "🌿"
-            let era = (tr["era"] as? Int) ?? 1
-            let item = NSMenuItem(
-                title: "\(emblem) \(name)（时代 \(era)）",
-                action: #selector(handleSwitchTribe(_:)),
-                keyEquivalent: ""
-            )
-            item.target = self
-            item.representedObject = id
-            item.state = (id == activeTribeId) ? .on : .off
-            tribeSubmenu.addItem(item)
-        }
-    }
-
-    @objc private func handleSelectStyle(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String else { return }
-        currentStyle = id
-        updateStyleChecks()
-        evalJS("window.__TERRARIUM__?.setArchStyle('\(id)')")
-    }
-
-    @objc private func handleSelectBiome(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String else { return }
-        currentBiome = id
-        updateBiomeChecks()
-        evalJS("window.__TERRARIUM__?.setBiome('\(id)')")
-    }
-
-    private func updateTimeModeChecks() {
-        realtimeItem.state = (currentTimeMode == "realtime") ? .on : .off
-        fixedTimeItem.state = (currentTimeMode == "fixed") ? .on : .off
-        cycleItem.state = (currentTimeMode == "cycle") ? .on : .off
-    }
-
-    @objc private func handleSelectRealtime() {
-        currentTimeMode = "realtime"
-        updateTimeModeChecks()
-        evalJS("window.__TERRARIUM__?.setTimeMode('realtime')")
-    }
-
-    @objc private func handleSelectFixedTime() {
-        currentTimeMode = "fixed"
-        updateTimeModeChecks()
-        evalJS("window.__TERRARIUM__?.setTimeMode('fixed')")
-    }
-
-    @objc private func handleSelectPresetHour(_ sender: NSMenuItem) {
-        guard let hour = sender.representedObject as? Double else { return }
-        currentTimeMode = "fixed"
-        updateTimeModeChecks()
-        evalJS("window.__TERRARIUM__?.setTimeMode('fixed', \(hour))")
-    }
-
-    @objc private func handleSelectCycle() {
-        currentTimeMode = "cycle"
-        updateTimeModeChecks()
-        evalJS("window.__TERRARIUM__?.setTimeMode('cycle')")
-    }
-
-    @objc private func toggleCruise() {
-        wallpaperCruise.toggle()
-        cruiseItem.state = wallpaperCruise ? .on : .off
-        evalJS("window.__TERRARIUM__?.setWallpaperCruise(\(wallpaperCruise ? "true" : "false"))")
-    }
-
-    @objc private func toggleSound() {
-        isMuted.toggle()
-        soundItem.state = isMuted ? .off : .on
-        evalJS("window.__TERRARIUM__?.setMuted(\(isMuted ? "true" : "false"))")
-    }
-
-    @objc private func toggleLaunchAtLogin() {
+    private func toggleLaunchAtLogin() {
         let service = SMAppService.mainApp
         do {
-            if service.status == .enabled {
-                try service.unregister()
-                launchAtLoginItem.state = .off
-            } else {
-                try service.register()
-                launchAtLoginItem.state = .on
-            }
+            if service.status == .enabled { try service.unregister() }
+            else { try service.register() }
         } catch {
-            launchAtLoginItem.state = (service.status == .enabled) ? .on : .off
+            NSApp.activate(ignoringOtherApps: true)
+            NSAlert(error: error).runModal()
         }
     }
 
-    @objc private func handleRevealSaveFile() {
-        let dir = WorldDiskStore.directory
-        NSWorkspace.shared.open(dir)
-    }
-
-    @objc private func handleResetWorld() {
+    private func confirmReset() {
         let alert = NSAlert()
-        alert.messageText = "重塑全新微境世界？"
-        alert.informativeText = "这会替换全部部落的进度与编年史。建议先在年鉴中导出全部部落。游客模式下无法重置。"
+        alert.messageText = "重置全部部落？"
+        alert.informativeText = "所有部落的居民、建筑、编年史和延时相册都将被替换。建议先导出全部部落，导出的备份不含相册。"
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "重塑世界")
         alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: "重置全部部落")
         NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn {
-            evalJS("window.__TERRARIUM__?.resetWorld()")
-        }
+        if alert.runModal() == .alertSecondButtonReturn { send(.resetWorld) }
     }
 
     private func pushSafeAreaInsets(for screen: NSScreen) {
@@ -808,11 +528,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         evalJS("document.documentElement.style.setProperty('--safe-top', '\(safeTop)px'); document.documentElement.style.setProperty('--safe-bottom', '\(safeBottom)px');")
     }
 
-    @objc private func handleSelectScreen(_ sender: NSMenuItem) {
+    private func selectScreen(_ index: Int) {
+        guard NSScreen.screens.indices.contains(index) else { return }
         dualDisplayEnabled = false
         teardownSecondaryWindow()
-        selectedScreenIndex = sender.tag
-        rebuildScreenMenu()
+        selectedScreenIndex = index
         let screen = targetScreen()
         window.setFrame(screen.frame, display: true)
         pushSafeAreaInsets(for: screen)
@@ -828,14 +548,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         } else if dualDisplayEnabled {
             setupSecondaryDisplayIfNeeded()
         }
-        rebuildScreenMenu()
         let screen = targetScreen()
         window.setFrame(screen.frame, display: true)
         pushSafeAreaInsets(for: screen)
-    }
-
-    @objc private func handleQuit() {
-        NSApp.terminate(nil)
     }
 
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
@@ -861,18 +576,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
     }
 
-    private func updateBiomeChecks() {
-        for (id, item) in biomeItems {
-            item.state = (id == currentBiome) ? .on : .off
-        }
-    }
-
-    private func updateStyleChecks() {
-        for (id, item) in styleItems {
-            item.state = (id == currentStyle) ? .on : .off
-        }
-    }
-
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, message.webView === webView, let dict = message.body as? [String: Any],
               let action = dict["action"] as? String else { return }
@@ -891,50 +594,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                 }
             }
         } else if action == "exportFile", let payload = dict["payload"] as? String, let name = dict["name"] as? String {
+            NSApp.activate(ignoringOtherApps: true)
             exportFile(payload, name: name)
         } else if action == "exitInteractive" {
             applyInteractiveMode(false)
         } else if action == "stateSync" {
-            if let summary = dict["summary"] as? String {
-                summaryMenuItem.title = "🏘️ \(summary)"
-            }
-            if let biome = dict["biome"] as? String {
-                currentBiome = biome
-                updateBiomeChecks()
-            }
-            if let archStyle = dict["archStyle"] as? String {
-                currentStyle = archStyle
-                updateStyleChecks()
-            }
-            if let timeMode = dict["timeMode"] as? String {
-                currentTimeMode = timeMode
-                updateTimeModeChecks()
-            }
-            if let muted = dict["muted"] as? Bool {
-                isMuted = muted
-                soundItem.state = muted ? .off : .on
-            }
-            if let cruise = dict["wallpaperCruise"] as? Bool {
-                wallpaperCruise = cruise
-                cruiseItem.state = cruise ? .on : .off
-            }
-            if let weatherSync = dict["syncRealWeather"] as? Bool {
-                syncRealWeather = weatherSync
-                weatherMenuItem.state = weatherSync ? .on : .off
-            }
-            if let pom = dict["pomodoroLabel"] as? String {
-                pomodoroMenuItem.title = pom
-            }
-            if let curTribe = dict["activeTribeId"] as? String {
-                activeTribeId = curTribe
-            }
-            if let tribesArr = dict["tribes"] as? [[String: Any]], !tribesArr.isEmpty {
-                rebuildTribeMenu(tribesArr)
+            if let data = try? JSONSerialization.data(withJSONObject: dict),
+               let status = try? JSONDecoder().decode(MenuSnapshot.self, from: data) {
+                controls.update(status)
             }
         }
     }
 }
 
+#if !TERRARIUM_MENU_TEST
 @main
 struct TinyTerrarium {
     @MainActor static func main() {
@@ -944,3 +617,4 @@ struct TinyTerrarium {
         withExtendedLifetime(delegate) { app.run() }
     }
 }
+#endif

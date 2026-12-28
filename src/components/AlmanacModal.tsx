@@ -5,6 +5,8 @@ import { buildingDisplayName, roleLabel } from '../world/civilization';
 import type { WorldState } from '../world/types';
 
 interface AlmanacModalProps {
+  tab: AlmanacTab;
+  setTab: (tab: AlmanacTab) => void;
   world: WorldState;
   isGuestMode: boolean;
   guestTownName: string | null;
@@ -19,9 +21,11 @@ interface AlmanacModalProps {
   onClose: () => void;
 }
 
-type TabKey = 'roster' | 'families' | 'charts' | 'bottle';
+export type AlmanacTab = 'roster' | 'families' | 'charts' | 'bottle';
 
 export function AlmanacModal({
+  tab,
+  setTab,
   world,
   isGuestMode,
   guestTownName,
@@ -35,7 +39,6 @@ export function AlmanacModal({
   onExitGuestMode,
   onClose,
 }: AlmanacModalProps) {
-  const [tab, setTab] = useState<TabKey>('roster');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState('');
   const [draftTitle, setDraftTitle] = useState('');

@@ -69,7 +69,7 @@ swiftc -O \
   -framework Carbon \
   -framework IOKit \
   -framework ServiceManagement \
-  "$ROOT_DIR/macos/WorldDiskStore.swift" "$ROOT_DIR/macos/TinyTerrariumApp.swift" \
+  "$ROOT_DIR/macos/WorldDiskStore.swift" "$ROOT_DIR/macos/TerrariumMenu.swift" "$ROOT_DIR/macos/TinyTerrariumApp.swift" \
   -o "$MACOS_DIR/$APP_NAME"
 
 echo "==> 4. Ad-hoc signing ${APP_NAME}.app..."

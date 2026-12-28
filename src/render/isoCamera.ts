@@ -1,5 +1,5 @@
 import { getUnlockedBounds, tileAt } from '../world/mapGen';
-import type { WorldState } from '../world/types';
+import type { WallpaperFraming, WorldState } from '../world/types';
 
 export const TILE_W = 54;
 export const TILE_H = 27;
@@ -53,6 +53,51 @@ export function computeFitCameraForUnlocked(
     panX: -isoCenterX,
     panY: -isoCenterY + 18,
     zoom,
+  };
+}
+
+export function computeWallpaperCamera(
+  viewW: number,
+  viewH: number,
+  world: Pick<WorldState, 'tiles' | 'gridW' | 'gridH' | 'buildings' | 'wallpaperFraming' | 'customWallpaperCamera'>,
+  framing: WallpaperFraming = world.wallpaperFraming ?? 'overview',
+): { panX: number; panY: number; zoom: number } {
+  if (framing === 'custom' && world.customWallpaperCamera) {
+    const c = world.customWallpaperCamera;
+    if (Number.isFinite(c.panX) && Number.isFinite(c.panY) && Number.isFinite(c.zoom)) {
+      return {
+        panX: Math.max(-720, Math.min(720, c.panX)),
+        panY: Math.max(-460, Math.min(460, c.panY)),
+        zoom: Math.max(0.45, Math.min(2.8, c.zoom)),
+      };
+    }
+  }
+  const overview = computeFitCameraForUnlocked(viewW, viewH, world);
+  if (framing === 'overview') return overview;
+
+  // Immersive full-bleed framing: zoom in ~30% so the village fills the desktop warmly
+  // while nudging gently toward the settlement's active building centroid.
+  let panX = overview.panX;
+  let panY = overview.panY;
+  if (world.buildings && world.buildings.length > 0) {
+    let sx = 0;
+    let sy = 0;
+    for (const b of world.buildings) {
+      const elev = tileAt(world, b.gx, b.gy)?.elevation ?? 1;
+      const iso = gridToIsoLocal(b.gx, b.gy, elev, world.gridW, world.gridH);
+      sx += -iso.ix;
+      sy += -iso.iy + 16;
+    }
+    const avgX = sx / world.buildings.length;
+    const avgY = sy / world.buildings.length;
+    // Blend gently toward settlement heart while keeping the eastern floating sky-isle in frame
+    panX = overview.panX * 0.76 + avgX * 0.24;
+    panY = overview.panY * 0.68 + avgY * 0.32;
+  }
+  return {
+    panX: Math.max(-720, Math.min(720, panX)),
+    panY: Math.max(-460, Math.min(460, panY)),
+    zoom: Math.max(0.85, Math.min(2.15, overview.zoom * 1.24)),
   };
 }
 

@@ -4,6 +4,13 @@ export type ArchStyle = 'mixed' | 'euro' | 'oriental' | 'nordic';
 export type AppMode = 'wallpaper' | 'interactive';
 export type LifePace = 'rapid' | 'steady' | 'long';
 export type WallpaperQuality = 'high' | 'balanced' | 'economy' | 'quiet';
+export type WallpaperFraming = 'overview' | 'immersive' | 'custom';
+export interface SavedCameraBookmark {
+  panX: number;
+  panY: number;
+  zoom: number;
+  label?: string;
+}
 export type TimeMode = 'realtime' | 'fixed' | 'cycle';
 export type WeatherType = 'clear' | 'breeze' | 'rain' | 'storm' | 'blizzard';
 export type EraId = 1 | 2 | 3 | 4 | 5 | 6 | 7;
@@ -606,6 +613,8 @@ export interface WorldState {
   ecologySeconds: number;
   offlineSeconds: number;
   wallpaperQuality: WallpaperQuality;
+  wallpaperFraming: WallpaperFraming;
+  customWallpaperCamera?: SavedCameraBookmark | null;
   lastTradeDay?: number;
   wallpaperCruise: boolean; // optional slow cinematic camera cruise in wallpaper mode
   shake: number;
@@ -658,6 +667,8 @@ export interface SerializedWorldV3 {
   ecologySeconds?: number;
   offlineSeconds?: number;
   wallpaperQuality?: WallpaperQuality;
+  wallpaperFraming?: WallpaperFraming;
+  customWallpaperCamera?: SavedCameraBookmark | null;
   lastTradeDay?: number;
   wallpaperCruise: boolean;
   pomodoroCompleted?: number;

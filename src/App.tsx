@@ -1,7 +1,7 @@
 import { exchangeGoods } from './world/exchange';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Monitor } from 'lucide-react';
-import { AlmanacModal } from './components/AlmanacModal';
+import { AlmanacModal, type AlmanacTab } from './components/AlmanacModal';
 import { Inspector } from './components/Inspector';
 import { Minimap } from './components/Minimap';
 import { NewspaperModal } from './components/NewspaperModal';
@@ -12,7 +12,7 @@ import { Toolbar, type HudSnapshot } from './components/Toolbar';
 import { WorldMapModal } from './components/WorldMapModal';
 import { soundEngine, type SoundscapeLevels } from './engine/sound';
 import {
-  computeFitCameraForUnlocked,
+  computeWallpaperCamera,
   createCamera,
   gridToIsoLocal,
   screenToGrid,
@@ -25,7 +25,8 @@ import { createShowcase } from './world/showcase';
 import { pickSubject } from './render/picking';
 import { SceneRenderer, type HoverCursorState } from './render/sceneRenderer';
 import { ScenicTour } from './render/scenicTour';
-import { backingRatio, cadence, nextDeadline, playbackFps } from './engine/cadence';
+import { menuSnapshot } from './engine/menuSnapshot';
+import { backingRatio, cadence, frameDue, nextDeadline, playbackFps } from './engine/cadence';
 import { createBottleBlob, parseBottleText, renameVillagerAndLinks } from './world/bottle';
 import { triggerDemoCeremony } from './world/ceremonies';
 import { generateCommunityGossip, likeCommunityNews, runNeighborhoodAwards } from './world/communityNews';
@@ -70,11 +71,17 @@ import {
   type PendingDilemma,
   type Pet,
   type SeasonType,
+  type LifePace,
+  type WallpaperQuality,
+  type WallpaperFraming,
   type TimeMode,
   type ToolType,
   type Villager,
   type WorldState,
 } from './world/types';
+
+type MenuPanel = AlmanacTab | 'map' | 'sound';
+type Panel = MenuPanel | 'timelapse' | 'newspaper' | 'postOffice' | 'studio' | 'chronicle';
 
 declare global {
   interface Window {
@@ -82,6 +89,14 @@ declare global {
     __TERRARIUM__?: {
       setRuntimeState: (occluded: boolean, lowPower: boolean, onBattery: boolean) => void;
       setMode: (mode: AppMode) => void;
+      setPaused: (paused: boolean) => void;
+      setLifePace: (pace: LifePace) => void;
+      setWallpaperQuality: (quality: WallpaperQuality) => void;
+      setWallpaperFraming: (framing: WallpaperFraming) => void;
+      setSeason: (season: SeasonType) => void;
+      setAutoSeason: (enabled: boolean) => void;
+      openPanel: (panel: MenuPanel) => void;
+      exportRealm: () => void;
       setBiome: (biome: BiomeType) => void;
       setArchStyle: (style: ArchStyle) => void;
       setTimeMode: (timeMode: TimeMode, fixedHour?: number) => void;
@@ -120,6 +135,19 @@ function getInitialCruiseOverride(): boolean {
   return params.get('cruise') === '1';
 }
 
+const exportFile = async (blob: Blob, name: string) => {
+  if (window.__DISK_STORE__ === 'primary') {
+    window.webkit?.messageHandlers?.terrarium?.postMessage({ action: 'exportFile', payload: await blob.text(), name });
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+};
+
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const realmRef = useRef<RealmState | null>(null);
@@ -138,13 +166,13 @@ export function App() {
   const [soundLevels, setSoundLevels] = useState<SoundscapeLevels>(() => soundEngine.getLevels());
   const [wallpaperCruise, setWallpaperCruise] = useState(getInitialCruiseOverride);
   const [cinemaTour, setCinemaTour] = useState(false);
-  const [showChronicle, setShowChronicle] = useState(false);
-  const [showTimelapse, setShowTimelapse] = useState(false);
-  const [showAlmanac, setShowAlmanac] = useState(false);
-  const [showNewspaper, setShowNewspaper] = useState(false);
-  const [showPostOffice, setShowPostOffice] = useState(false);
-  const [showWorldMap, setShowWorldMap] = useState(false);
-  const [showSoundMixer, setShowSoundMixer] = useState(false);
+  // A native menu command can arrive while any toolbar sheet is already open.
+  // Keep a single destination so a hidden dialog cannot reappear underneath it.
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const almanacTab = panel === 'roster' || panel === 'families' || panel === 'charts' || panel === 'bottle' ? panel : null;
+  const setStudioOpen = useCallback((open: boolean) => {
+    setPanel(active => open ? 'studio' : active === 'studio' ? null : active);
+  }, []);
   const [realmTribes, setRealmTribes] = useState<RealmTribeSummary[]>([]);
   const [transitionBanner, setTransitionBanner] = useState<{ title: string; sub: string } | null>(null);
   const [timelapseFrames, setTimelapseFrames] = useState<TimelapseFrame[]>(() => preview ? [] : loadTimelapseFrames());
@@ -159,11 +187,14 @@ export function App() {
     dayCount: 1,
     era: 1,
     season: 'spring',
+    autoSeason: true,
     biome: 'meadow',
     archStyle: 'mixed',
     timeMode: 'realtime',
     lifePace: 'steady',
     wallpaperQuality: 'balanced',
+    wallpaperFraming: 'overview',
+    hasCustomCamera: false,
     weather: 'clear',
     syncRealWeather: false,
     liveWeatherBadge: null,
@@ -199,8 +230,10 @@ export function App() {
 
   const modeRef = useRef(mode);
   modeRef.current = mode;
+  const refreshSchedule = useRef<(() => void) | null>(null);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
+  const hiddenFocusAt = useRef<number | null>(null);
   const speedRef = useRef(speed);
   speedRef.current = speed;
   const activeToolRef = useRef(activeTool);
@@ -235,21 +268,25 @@ export function App() {
     setRealmTribes(realm.tribes.map(({ worldJson: _omit, ...meta }) => meta));
   }, []);
 
-  const fitCameraToUnlocked = useCallback((instant = false) => {
+  const fitCameraToUnlocked = useCallback((instant = false, framingOverride?: WallpaperFraming) => {
     const canvas = canvasRef.current;
     const w = worldRef.current;
     if (!canvas || !w) return;
-    const fit = computeFitCameraForUnlocked(
+    const fit = computeWallpaperCamera(
       canvas.clientWidth || window.innerWidth,
       canvas.clientHeight || window.innerHeight,
       w,
+      framingOverride ?? w.wallpaperFraming ?? 'overview',
     );
     if (preview) {
-      const sky = w.tribeId === 'tribe_xingqiong';
-      const focus = gridToIsoLocal(sky ? 30 : 22, sky ? 11 : 18, 1, w.gridW, w.gridH);
-      fit.panX = -focus.ix;
-      fit.panY = -focus.iy + 31;
-      fit.zoom = Math.min(2.8, Math.max(1.25, Math.min(canvas.clientWidth / (sky ? 770 : 655), canvas.clientHeight / 410)));
+      const framingParam = new URLSearchParams(window.location.search).get('framing');
+      if (!framingParam) {
+        const sky = w.tribeId === 'tribe_xingqiong';
+        const focus = gridToIsoLocal(sky ? 30 : 22, sky ? 11 : 18, 1, w.gridW, w.gridH);
+        fit.panX = -focus.ix;
+        fit.panY = -focus.iy + 31;
+        fit.zoom = Math.min(2.8, Math.max(1.25, Math.min(canvas.clientWidth / (sky ? 770 : 655), canvas.clientHeight / 410)));
+      }
     }
     const cam = cameraRef.current;
     cam.targetPanX = fit.panX;
@@ -301,11 +338,14 @@ export function App() {
       dayCount: w.dayCount,
       era: w.era,
       season: w.season,
+      autoSeason: w.autoSeason,
       biome: w.biome,
       archStyle: w.archStyle,
       timeMode: w.timeMode,
       lifePace: w.lifePace,
       wallpaperQuality: w.wallpaperQuality,
+      wallpaperFraming: w.wallpaperFraming ?? 'overview',
+      hasCustomCamera: Boolean(w.customWallpaperCamera),
       weather: w.weather,
       syncRealWeather: w.syncRealWeather,
       liveWeatherBadge: w.liveWeatherBadge,
@@ -349,25 +389,30 @@ export function App() {
   }, []);
 
   const syncNativeSummary = useCallback((w: WorldState) => {
-    if (ownWorldBackupRef.current) return;
-    const eraMeta = ERA_METADATA[w.era];
-    const tribesList = realmRef.current?.tribes.map((t) => ({
-      id: t.id,
-      name: t.name,
-      emblem: t.emblem,
-      era: t.id === w.tribeId ? w.era : t.era,
-    }));
-    getNativeBridge().syncNativeStatus({
-      summary: `${w.tribeEmblem} ${w.tribeName} · ${SEASON_LABEL[w.season]} · 时代 ${w.era} ${eraMeta.name} · ${w.villagers.length}人`,
-      biome: w.biome,
-      archStyle: w.archStyle,
-      timeMode: w.timeMode,
-      wallpaperCruise: w.wallpaperCruise,
-      syncRealWeather: w.syncRealWeather,
-      pomodoroLabel: w.pomodoro.active ? `🍅 专注中 ${formatCountdown(w.pomodoro.remainingSec)}` : '🍅 开启 25 分钟陪跑专注',
-      activeTribeId: w.tribeId,
-      tribes: tribesList,
+    const native = getNativeBridge();
+    if (!native.isNativeShell || !realmRef.current || worldRef.current !== w) return;
+    const [, lowPower, onBattery] = window.__TERRARIUM_RUNTIME__ ?? [false, false, false];
+    const status = menuSnapshot(w, realmRef.current, {
+      guest: !!ownWorldBackupRef.current, protectedSave: protectedSave.current || !!preview,
+      paused: pausedRef.current, muted: soundEngine.isMuted(), lowPower, onBattery,
     });
+    // Changing a setting while the desktop is covered must not restart the countdown.
+    if (!status.paused && hiddenFocusAt.current !== null) {
+      const elapsed = Math.max(0, Date.now() - hiddenFocusAt.current) / 1000;
+      status.focusSeconds = Math.max(0, status.focusSeconds - elapsed);
+    }
+    native.syncNativeStatus(status);
+  }, []);
+
+  useEffect(() => {
+    if (worldRef.current) syncNativeSummary(worldRef.current);
+  }, [muted, paused, syncNativeSummary]);
+
+  const handleExportRealm = useCallback(() => {
+    const w = worldRef.current, realm = realmRef.current;
+    if (!w || !realm || ownWorldBackupRef.current || protectedSave.current) return;
+    const blob = new Blob([serializeRealm(realm, w)], { type: 'application/json' });
+    void exportFile(blob, `tiny-terrarium-${new Date().toISOString().slice(0, 10)}.json`);
   }, []);
 
   const refreshLiveWeather = useCallback(async () => {
@@ -385,38 +430,15 @@ export function App() {
     syncHudFromWorld(worldRef.current);
   }, [syncHudFromWorld]);
 
-  const handleSetBiome = useCallback(
-    (biome: BiomeType) => {
-      const w = worldRef.current;
-      if (!w) return;
-      w.biome = biome;
-      w.terrainVersion += 1;
-      safePersist(w);
-      syncHudFromWorld(w);
-      syncNativeSummary(w);
-    },
-    [safePersist, syncHudFromWorld, syncNativeSummary],
-  );
-
-  const handleSetArchStyle = useCallback(
-    (style: ArchStyle) => {
-      const w = worldRef.current;
-      if (!w) return;
-      w.archStyle = style;
-      w.terrainVersion += 1;
-      safePersist(w);
-      syncHudFromWorld(w);
-      syncNativeSummary(w);
-    },
-    [safePersist, syncHudFromWorld, syncNativeSummary],
-  );
-
-  const handleCycleSeason = useCallback(() => {
+  // Both the status menu and toolbar go through this path so the active slot,
+  // checkmarks and next render all agree, even while the simulation is paused.
+  const updatePreferences = useCallback((changes: Partial<Pick<WorldState,
+    'wallpaperQuality' | 'lifePace' | 'biome' | 'archStyle' | 'season' | 'autoSeason'>>) => {
     const w = worldRef.current;
     if (!w) return;
-    w.season = SEASONS[(SEASONS.indexOf(w.season) + 1) % SEASONS.length];
-    w.seasonDay = 1;
-    w.terrainVersion += 1;
+    if (changes.season && changes.season !== w.season) w.seasonDay = 1;
+    if (changes.season || changes.biome || changes.archStyle) w.terrainVersion++;
+    Object.assign(w, changes);
     safePersist(w);
     syncHudFromWorld(w);
     syncNativeSummary(w);
@@ -442,7 +464,6 @@ export function App() {
   const handleSetMuted = useCallback((nextMuted: boolean) => {
     soundEngine.setMuted(nextMuted);
     setMuted(nextMuted);
-    getNativeBridge().syncNativeStatus({ muted: nextMuted });
   }, []);
 
   const handleSetCruise = useCallback(
@@ -459,13 +480,61 @@ export function App() {
     [fitCameraToUnlocked, safePersist, syncNativeSummary],
   );
 
+  const handleSetFraming = useCallback(
+    (framing: WallpaperFraming) => {
+      const w = worldRef.current;
+      if (!w) return;
+      if (framing === 'custom' && !w.customWallpaperCamera) {
+        const cam = cameraRef.current;
+        w.customWallpaperCamera = {
+          panX: Number(cam.targetPanX.toFixed(1)),
+          panY: Number(cam.targetPanY.toFixed(1)),
+          zoom: Number(cam.targetZoom.toFixed(2)),
+        };
+      }
+      w.wallpaperFraming = framing;
+      w.wallpaperCruise = false;
+      setWallpaperCruise(false);
+      setFollowingVillagerId(null);
+      setFollowingPetId(null);
+      fitCameraToUnlocked(false, framing);
+      safePersist(w);
+      syncHudFromWorld(w);
+      syncNativeSummary(w);
+    },
+    [fitCameraToUnlocked, safePersist, syncHudFromWorld, syncNativeSummary],
+  );
+
+  const handleSaveCustomWallpaperCamera = useCallback(() => {
+    const w = worldRef.current;
+    if (!w) return;
+    const cam = cameraRef.current;
+    w.customWallpaperCamera = {
+      panX: Number(cam.targetPanX.toFixed(1)),
+      panY: Number(cam.targetPanY.toFixed(1)),
+      zoom: Number(cam.targetZoom.toFixed(2)),
+    };
+    w.wallpaperFraming = 'custom';
+    w.wallpaperCruise = false;
+    setWallpaperCruise(false);
+    setTransitionBanner({
+      title: '📌 已锁定桌面壁纸机位',
+      sub: `缩放 ${cam.targetZoom.toFixed(2)}x · 切回壁纸后将停留在当前构图`,
+    });
+    window.setTimeout(() => setTransitionBanner(null), 1600);
+    soundEngine.playPlop(620);
+    safePersist(w);
+    syncHudFromWorld(w);
+    syncNativeSummary(w);
+  }, [safePersist, syncHudFromWorld, syncNativeSummary]);
+
   const handleTogglePomodoro = useCallback(() => {
     const w = worldRef.current;
     if (!w) return;
     if (w.pomodoro.active) {
       w.pomodoro.active = false;
       w.pomodoro.remainingSec = w.pomodoro.durationSec;
-      addChronicle(w, '暂停了本轮专注陪伴灯塔。', 'life');
+      addChronicle(w, '提前结束了本轮专注，计时已重置。', 'life');
     } else {
       w.pomodoro.active = true;
       w.pomodoro.remainingSec = w.pomodoro.durationSec;
@@ -493,22 +562,22 @@ export function App() {
       const curWorld = ownWorldBackupRef.current ?? worldRef.current;
       if (!realm || !curWorld) return;
       if (!ownWorldBackupRef.current && curWorld.tribeId === targetTribeId) {
-        setShowWorldMap(false);
+        setPanel(active => active === 'map' ? null : active);
         return;
       }
       const res = switchActiveTribeInRealm(realm, curWorld, targetTribeId);
       if (!res) return;
       ownWorldBackupRef.current = null;
       setGuestTownName(null);
-      setShowAlmanac(false);
       realmRef.current = res.realm;
+      if (window.__DISK_STORE__ === 'secondary') res.world.wallpaperCruise = true;
       worldRef.current = res.world;
       setSelectedVillager(null);
       setSelectedPet(null);
       setSelectedBuilding(null);
       setFollowingVillagerId(null);
       setFollowingPetId(null);
-      setShowWorldMap(false);
+      setPanel(null);
 
       setTransitionBanner({
         title: `${res.world.tribeEmblem} ${res.world.tribeName}`,
@@ -536,6 +605,7 @@ export function App() {
 
   const handleResetWorldNow = useCallback(() => {
     if (ownWorldBackupRef.current || protectedSave.current) return;
+    setPanel(null);
     if (!preview) clearTimelapseFrames();
     setTimelapseFrames([]);
     setFollowingVillagerId(null);
@@ -567,6 +637,7 @@ export function App() {
     hoverRef.current = null;
     setFollowingPetId(null);
     setFollowingVillagerId(null);
+    setPanel(null);
     setCinemaTour(!cinemaRef.current);
   }, [fitCameraToUnlocked]);
 
@@ -585,12 +656,7 @@ export function App() {
     setSelectedBuilding(null);
     setFollowingVillagerId(null);
     setFollowingPetId(null);
-    setShowTimelapse(false);
-    setShowAlmanac(false);
-    setShowNewspaper(false);
-    setShowPostOffice(false);
-    setShowWorldMap(false);
-    setShowSoundMixer(false);
+    setPanel(null);
     setCinemaTour(false);
     setMode('wallpaper');
     fitCameraToUnlocked(false);
@@ -614,6 +680,10 @@ export function App() {
 
     if (getInitialCruiseOverride()) {
       world.wallpaperCruise = true;
+    }
+    const framingParam = new URLSearchParams(window.location.search).get('framing');
+    if (preview && (framingParam === 'overview' || framingParam === 'immersive')) {
+      world.wallpaperFraming = framingParam;
     }
     const hourParam = new URLSearchParams(window.location.search).get('hour');
     if (preview && hourParam !== null) {
@@ -642,13 +712,12 @@ export function App() {
     let ready = false;
     let disposed = false;
     let suspendedAt: number | null = null;
-    let focusAt = 0;
+    hiddenFocusAt.current = null;
     let rafId = 0;
     let sleepTimerId = 0;
     let lastNow = performance.now();
     let deadline = 0;
     let pausedFrame = '';
-    let lastMode = modeRef.current;
     let saveTimer = 0;
 
     const clearSchedule = () => {
@@ -676,6 +745,30 @@ export function App() {
       }
     };
 
+    // Drop the previous profile's sleep timer immediately (up to 1 s in quiet
+    // mode). A covered or sleeping display must still wait for visibility.
+    refreshSchedule.current = () => {
+      if (!ready || disposed || suspendedAt !== null) return;
+      clearSchedule();
+      deadline = 0;
+      scheduleNext(0);
+    };
+
+    const settleHiddenFocus = (w: WorldState, now: number) => {
+      if (hiddenFocusAt.current === null) return;
+      if (!pausedRef.current) advancePomodoro(w, Math.max(0, now - hiddenFocusAt.current) / 1000);
+      hiddenFocusAt.current = now;
+    };
+    const settleHiddenWorld = (w: WorldState, now: number) => {
+      if (suspendedAt === null) return;
+      settleHiddenFocus(w, now);
+      if (!pausedRef.current) {
+        if (now - suspendedAt >= 120_000) simulateOfflineProgress(w, now);
+        if (w.timeMode === 'realtime') w.timeOfDay = getRealtimeHours();
+      }
+      suspendedAt = now;
+      safePersist(w);
+    };
     const updateVisibility = () => {
       if (disposed) return;
       const w = worldRef.current;
@@ -683,7 +776,7 @@ export function App() {
       if (occluded || document.hidden) {
         if (suspendedAt !== null) return;
         suspendedAt = Date.now();
-        focusAt = suspendedAt;
+        hiddenFocusAt.current = suspendedAt;
         setSuspended(true);
         clearSchedule();
         trimActorCache(1 * 1024 * 1024);
@@ -694,15 +787,10 @@ export function App() {
         return;
       }
       if (suspendedAt !== null) {
-        const now = Date.now();
-        if (!pausedRef.current) {
-          advancePomodoro(w, Math.max(0, now - focusAt) / 1000);
-          if (now - suspendedAt >= 120_000) simulateOfflineProgress(w, now);
-          if (w.timeMode === 'realtime') w.timeOfDay = getRealtimeHours();
-          safePersist(w);
-          syncNativeSummary(w);
-        }
+        settleHiddenWorld(w, Date.now());
         suspendedAt = null;
+        hiddenFocusAt.current = null;
+        syncNativeSummary(w);
         setSuspended(false);
         soundEngine.resume();
         saveTimer = 0;
@@ -714,11 +802,16 @@ export function App() {
       }
     };
     const setRuntimeState = (hidden: boolean, saver: boolean, battery: boolean) => {
+      const powerChanged = lowPower !== saver || onBattery !== battery;
+      window.__TERRARIUM_RUNTIME__ = [hidden, saver, battery];
       occluded = hidden;
       lowPower = saver;
       onBattery = battery;
-      deadline = 0;
       updateVisibility();
+      if (powerChanged && worldRef.current) {
+        refreshSchedule.current?.();
+        syncNativeSummary(worldRef.current);
+      }
     };
     window.__TERRARIUM__ = {
       setRuntimeState,
@@ -726,14 +819,36 @@ export function App() {
         if (nextMode === 'wallpaper') enterWallpaper();
         else setMode(nextMode);
       },
-      setBiome: (b) => handleSetBiome(b),
-      setArchStyle: (st) => handleSetArchStyle(st),
+      setPaused: next => {
+        if (next === pausedRef.current) return;
+        if (worldRef.current) settleHiddenWorld(worldRef.current, Date.now());
+        pausedRef.current = next;
+        setPaused(next);
+      },
+      setBiome: biome => updatePreferences({ biome }),
+      setArchStyle: archStyle => updatePreferences({ archStyle }),
+      setLifePace: lifePace => updatePreferences({ lifePace }),
+      setWallpaperQuality: wallpaperQuality => updatePreferences({ wallpaperQuality }),
+      setWallpaperFraming: framing => handleSetFraming(framing),
+      setSeason: season => updatePreferences({ season }),
+      setAutoSeason: autoSeason => updatePreferences({ autoSeason }),
+      exportRealm: handleExportRealm,
+      openPanel: destination => {
+        const w = worldRef.current;
+        if (!w || (destination === 'map' && (ownWorldBackupRef.current || protectedSave.current))) return;
+        if (destination === 'map') safePersist(w);
+        pressedKeysRef.current.clear();
+        setCinemaTour(false);
+        setMode('interactive');
+        setPanel(destination);
+        syncHudFromWorld(w);
+      },
       setTimeMode: (tm, fixedHour) => handleSetTimeMode(tm, fixedHour),
       setMuted: (m) => handleSetMuted(m),
       setWallpaperCruise: (en) => handleSetCruise(en),
       setPowerSave: (sleeping) => setRuntimeState(sleeping, lowPower, onBattery),
       togglePomodoro: () => {
-        focusAt = Date.now();
+        if (worldRef.current) settleHiddenFocus(worldRef.current, Date.now());
         handleTogglePomodoro();
       },
       toggleRealWeather: () => handleToggleRealWeather(),
@@ -746,12 +861,15 @@ export function App() {
         }
       },
       switchTribe: (tribeId: string) => {
+        if (suspendedAt !== null && worldRef.current) {
+          settleHiddenWorld(worldRef.current, Date.now());
+        }
         handleSwitchTribe(tribeId);
-        if (suspendedAt !== null) suspendedAt = focusAt = Date.now();
       },
       resetWorld: () => handleResetWorldNow(),
       snapshotForQuit: () => {
         if (preview || protectedSave.current || ownWorldBackupRef.current || !worldRef.current || !realmRef.current) return null;
+        settleHiddenFocus(worldRef.current, Date.now());
         return serializeRealm(realmRef.current, worldRef.current);
       },
       flushSave: () => {
@@ -775,17 +893,14 @@ export function App() {
       const w = worldRef.current;
       if (!w) return;
       const curMode = modeRef.current;
-      const profile = cadence(curMode, lowPower, onBattery, w.wallpaperCruise, w.villagers.length, w.wallpaperQuality);
+      const profile = cadence(curMode, lowPower, onBattery, w.wallpaperQuality);
       // Close-ups use 3x strips. An 8 MiB LRU evicts the entire cast every frame.
       const budget = curMode === 'interactive' || w.wallpaperCruise ? 24 : 12;
       if (budget !== actorBudget) {
         setActorCacheBudget(budget * 1024 * 1024);
         actorBudget = budget;
       }
-      if (lastMode !== curMode) {
-        lastMode = curMode;
-        deadline = 0;
-      } else if (now + 0.5 < deadline) {
+      if (!frameDue(deadline, now)) {
         scheduleNext(deadline - now);
         return;
       }
@@ -879,10 +994,14 @@ export function App() {
       if (!touring) updateCamera(cam, rawDt);
 
       if (!pausedRef.current) {
+        const wasFocusing = w.pomodoro.active;
+        const previousSeason = w.season, previousEra = w.era, previousCount = w.villagers.length;
         const mult = modeRef.current === 'wallpaper' ? 1 : speedRef.current;
         // Keep simulation and focus timers running at real speed down to 1 fps.
         const steps = Math.ceil(rawDt / 0.08);
         for (let i = 0; i < steps; i++) stepWorld(w, rawDt / steps, mult, width, height);
+        if (wasFocusing !== w.pomodoro.active || previousSeason !== w.season ||
+            previousEra !== w.era || previousCount !== w.villagers.length) syncNativeSummary(w);
       }
 
       const ratio = backingRatio(profile, window.devicePixelRatio || 1, width, height);
@@ -937,6 +1056,7 @@ export function App() {
 
     return () => {
       disposed = true;
+      refreshSchedule.current = null;
       document.removeEventListener('visibilitychange', updateVisibility);
       clearSchedule();
       window.removeEventListener('resize', onResize);
@@ -949,8 +1069,8 @@ export function App() {
     fitCameraToUnlocked,
     handleResetWorldNow,
     enterWallpaper,
-    handleSetArchStyle,
-    handleSetBiome,
+    updatePreferences,
+    handleExportRealm,
     handleSetCruise,
     handleSetMuted,
     handleSetTimeMode,
@@ -961,6 +1081,10 @@ export function App() {
     syncHudFromWorld,
     syncNativeSummary,
   ]);
+
+  useEffect(() => {
+    refreshSchedule.current?.();
+  }, [mode, paused, hud.wallpaperQuality, hud.wallpaperFraming, wallpaperCruise]);
 
   useEffect(() => {
     const keyMap: Record<string, ToolType> = {
@@ -975,7 +1099,9 @@ export function App() {
       '9': 'meteor',
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key !== 'Escape' && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement ||
+          e.target instanceof HTMLSelectElement)) return;
+      if (panel && e.key !== 'Escape' && panel !== 'studio' && panel !== 'chronicle' && panel !== 'sound') return;
       const lower = e.key.toLowerCase();
       if (cinemaRef.current && lower !== 'h') {
         if (e.key === 'Escape' || lower === 'c') toggleTour();
@@ -985,11 +1111,8 @@ export function App() {
         pressedKeysRef.current.add(lower);
       }
       if (e.key === 'Escape') {
-        if (showTimelapse || showAlmanac || showNewspaper || showSoundMixer) {
-          setShowTimelapse(false);
-          setShowAlmanac(false);
-          setShowNewspaper(false);
-          setShowSoundMixer(false);
+        if (panel) {
+          setPanel(null);
           return;
         }
         if (modeRef.current === 'interactive') handleEnterWallpaperMode();
@@ -1022,7 +1145,7 @@ export function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [bridge.isNativeShell, toggleTour, handleEnterWallpaperMode, showAlmanac, showNewspaper, showSoundMixer, showTimelapse]);
+  }, [bridge.isNativeShell, toggleTour, handleEnterWallpaperMode, panel]);
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     if (cinemaRef.current || mode !== 'interactive') return;
@@ -1206,29 +1329,9 @@ export function App() {
     }
   };
 
-  const exportFile = async (blob: Blob, name: string) => {
-    if (window.__DISK_STORE__ === 'primary') {
-      window.webkit?.messageHandlers?.terrarium?.postMessage({ action: 'exportFile', payload: await blob.text(), name });
-      return;
-    }
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-  };
-
   const handleExportBottle = () => {
     const w = worldRef.current;
     if (w) void exportFile(createBottleBlob(w, `时代${w.era}微境群岛`), `tiny-terrarium-day-${w.dayCount}.terrarium`);
-  };
-
-  const handleExportRealm = () => {
-    const w = ownWorldBackupRef.current ?? worldRef.current;
-    if (!w || !realmRef.current || protectedSave.current) return;
-    const blob = new Blob([serializeRealm(realmRef.current, w)], { type: 'application/json' });
-    void exportFile(blob, `tiny-terrarium-${new Date().toISOString().slice(0, 10)}.json`);
   };
 
   const showImportedWorld = (w: WorldState) => {
@@ -1236,7 +1339,7 @@ export function App() {
     setConfirmReset(false);
     setFollowingVillagerId(null);
     setFollowingPetId(null);
-    setShowAlmanac(false);
+    setPanel(null);
     fitCameraToUnlocked(true);
     syncHudFromWorld(w);
     syncNativeSummary(w);
@@ -1315,37 +1418,39 @@ export function App() {
           muted={muted}
           wallpaperCruise={wallpaperCruise}
           cinemaTour={cinemaTour}
-          showChronicle={showChronicle}
-          showSoundMixer={showSoundMixer}
+          studioOpen={panel === 'studio'}
+          setStudioOpen={setStudioOpen}
+          showSoundMixer={panel === 'sound'}
           timelapseCount={timelapseFrames.length}
           isNativeShell={bridge.isNativeShell}
           confirmReset={confirmReset}
           canReset={!guestTownName && !protectedSave.current}
           onSelectTool={setActiveTool}
-          onSelectBiome={handleSetBiome}
+          onSelectBiome={biome => updatePreferences({ biome })}
           onCycleArchStyle={() => {
             const idx = ARCH_STYLES.indexOf(hud.archStyle);
-            handleSetArchStyle(ARCH_STYLES[(idx + 1) % ARCH_STYLES.length]);
+            updatePreferences({ archStyle: ARCH_STYLES[(idx + 1) % ARCH_STYLES.length] });
           }}
-          onCycleSeason={handleCycleSeason}
+          onToggleAutoSeason={() => updatePreferences({ autoSeason: !hud.autoSeason })}
+          onCycleSeason={() => updatePreferences({ season: SEASONS[(SEASONS.indexOf(hud.season) + 1) % SEASONS.length] })}
           onSelectTimeMode={(tm) => handleSetTimeMode(tm)}
           onScrubTimeOfDay={(hour) => handleSetTimeMode('fixed', hour)}
           onToggleRealWeather={handleToggleRealWeather}
           onTogglePomodoro={handleTogglePomodoro}
-          onOpenTimelapse={() => setShowTimelapse(true)}
-          onOpenAlmanac={() => setShowAlmanac(true)}
-          onOpenNewspaper={() => setShowNewspaper(true)}
+          onOpenTimelapse={() => setPanel('timelapse')}
+          onOpenAlmanac={() => setPanel('roster')}
+          onOpenNewspaper={() => setPanel('newspaper')}
           onOpenPostOffice={() => {
             if (worldRef.current) {
               markAllPostcardsRead(worldRef.current);
               safePersist(worldRef.current);
               syncHudFromWorld(worldRef.current);
             }
-            setShowPostOffice(true);
+            setPanel('postOffice');
           }}
           onOpenWorldMap={() => {
             if (worldRef.current) safePersist(worldRef.current);
-            setShowWorldMap(true);
+            setPanel('map');
           }}
           onJumpToActiveEvent={() => {
             const ev = worldRef.current?.activeEvent;
@@ -1355,26 +1460,16 @@ export function App() {
             const cer = worldRef.current?.ceremonies[0];
             if (cer) jumpCameraToGrid(cer.gx, cer.gy, 1.45);
           }}
-          onToggleSoundMixer={() => setShowSoundMixer((v) => !v)}
+          onToggleSoundMixer={() => setPanel(panel === 'sound' ? null : 'sound')}
           onTogglePause={() => setPaused((p) => !p)}
           onCycleSpeed={() => setSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : 1))}
-          onSetPace={pace => {
-            const w = worldRef.current;
-            if (!w) return;
-            w.lifePace = pace;
-            safePersist(w);
-            syncHudFromWorld(w);
-          }}
-          onSetQuality={quality => {
-            const w = worldRef.current;
-            if (!w) return;
-            w.wallpaperQuality = quality;
-            safePersist(w);
-            syncHudFromWorld(w);
-          }}
+          onSetPace={lifePace => updatePreferences({ lifePace })}
+          onSetQuality={wallpaperQuality => updatePreferences({ wallpaperQuality })}
+          onSetFraming={handleSetFraming}
+          onSaveCustomCamera={handleSaveCustomWallpaperCamera}
           onToggleCruise={() => handleSetCruise(!wallpaperCruise)}
           onToggleCinemaTour={toggleTour}
-          onToggleChronicle={() => setShowChronicle((v) => !v)}
+          onToggleChronicle={() => setPanel('chronicle')}
           onPruneRoads={() => {
             const w = worldRef.current;
             if (!w) return;
@@ -1405,13 +1500,13 @@ export function App() {
           onResetCamera={() => {
             setFollowingVillagerId(null);
             setFollowingPetId(null);
-            fitCameraToUnlocked(false);
+            fitCameraToUnlocked(false, 'overview');
           }}
           onResetWorld={handleResetButtonClick}
           onEnterWallpaperMode={handleEnterWallpaperMode}
         />
 
-        {showSoundMixer && (
+        {panel === 'sound' && (
           <SoundMixerModal
             muted={muted}
             levels={soundLevels}
@@ -1425,9 +1520,8 @@ export function App() {
               setSoundLevels(next);
               const isM = soundEngine.isMuted();
               setMuted(isM);
-              getNativeBridge().syncNativeStatus({ muted: isM });
             }}
-            onClose={() => setShowSoundMixer(false)}
+            onClose={() => setPanel(null)}
           />
         )}
 
@@ -1441,7 +1535,7 @@ export function App() {
           onSwitchTribe={handleSwitchTribe}
           onOpenWorldMap={() => {
             if (worldRef.current) safePersist(worldRef.current);
-            setShowWorldMap(true);
+            setPanel('map');
           }}
         />}
 
@@ -1470,7 +1564,7 @@ export function App() {
           }
           pendingDilemma={pendingDilemma}
           chronicle={chronicle}
-          showChronicle={showChronicle}
+          showChronicle={panel === 'chronicle'}
           offlineReport={offlineReport}
           onToggleFollowVillager={(id) => {
             setFollowingPetId(null);
@@ -1532,14 +1626,14 @@ export function App() {
             if (worldRef.current) worldRef.current.selectedBuildingId = null;
             setSelectedBuilding(null);
           }}
-          onCloseChronicle={() => setShowChronicle(false)}
+          onCloseChronicle={() => setPanel(null)}
           onDismissOfflineReport={() => {
             if (worldRef.current) worldRef.current.offlineReport = null;
             setOfflineReport(null);
           }}
         />
 
-        {showNewspaper && worldRef.current && (
+        {panel === 'newspaper' && worldRef.current && (
           <NewspaperModal
             world={worldRef.current}
             onLikeNews={(newsId) => {
@@ -1571,7 +1665,7 @@ export function App() {
               const ev = startCommunityEvent(worldRef.current);
               if (ev) {
                 jumpCameraToGrid(ev.gx, ev.gy, 1.35);
-                setShowNewspaper(false);
+                setPanel(null);
               }
               safePersist(worldRef.current);
               syncHudFromWorld(worldRef.current);
@@ -1581,16 +1675,16 @@ export function App() {
               const cer = triggerDemoCeremony(worldRef.current, 'wedding');
               if (cer) {
                 jumpCameraToGrid(cer.gx, cer.gy, 1.45);
-                setShowNewspaper(false);
+                setPanel(null);
               }
               safePersist(worldRef.current);
               syncHudFromWorld(worldRef.current);
             }}
-            onClose={() => setShowNewspaper(false)}
+            onClose={() => setPanel(null)}
           />
         )}
 
-        {showPostOffice && worldRef.current && (
+        {panel === 'postOffice' && worldRef.current && (
           <PostOfficeModal
             world={worldRef.current}
             onReplyPostcard={(postcardId, gift) => {
@@ -1606,11 +1700,11 @@ export function App() {
               safePersist(worldRef.current);
               syncHudFromWorld(worldRef.current);
             }}
-            onClose={() => setShowPostOffice(false)}
+            onClose={() => setPanel(null)}
           />
         )}
 
-        {showTimelapse && (
+        {panel === 'timelapse' && (
           <TimelapseModal
             frames={timelapseFrames}
             onCaptureNow={() => captureTimelapseSnapshot('手动留影')}
@@ -1618,11 +1712,11 @@ export function App() {
               if (!preview) clearTimelapseFrames();
               setTimelapseFrames([]);
             }}
-            onClose={() => setShowTimelapse(false)}
+            onClose={() => setPanel(null)}
           />
         )}
 
-        {showWorldMap && (
+        {panel === 'map' && (
           <WorldMapModal
             tribes={realmTribes}
             activeTribeId={realmRef.current?.activeTribeId ?? 'tribe_qinglan'}
@@ -1636,12 +1730,14 @@ export function App() {
               return result;
             }}
             onDiscoverTribe={guestTownName || protectedSave.current ? undefined : handleDiscoverTribe}
-            onClose={() => setShowWorldMap(false)}
+            onClose={() => setPanel(null)}
           />
         )}
 
-        {showAlmanac && worldRef.current && (
+        {almanacTab && worldRef.current && (
           <AlmanacModal
+            tab={almanacTab}
+            setTab={setPanel}
             world={worldRef.current}
             isGuestMode={Boolean(guestTownName)}
             guestTownName={guestTownName}
@@ -1671,7 +1767,7 @@ export function App() {
             onExportBottle={handleExportBottle}
             onImportBottle={handleImportBottle}
             onExitGuestMode={handleExitGuestMode}
-            onClose={() => setShowAlmanac(false)}
+            onClose={() => setPanel(null)}
           />
         )}
       </div>}

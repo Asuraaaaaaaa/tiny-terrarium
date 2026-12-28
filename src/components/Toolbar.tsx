@@ -1,6 +1,6 @@
 import { qualities } from '../engine/cadence';
 import { lifePaces } from '../world/lifeClock';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   BookOpen,
   Camera,
@@ -45,6 +45,7 @@ import {
   type TimeMode,
   type LifePace,
   type WallpaperQuality,
+  type WallpaperFraming,
   type ToolType,
   type WeatherType,
 } from '../world/types';
@@ -55,11 +56,14 @@ export interface HudSnapshot {
   dayCount: number;
   era: EraId;
   season: SeasonType;
+  autoSeason: boolean;
   biome: BiomeType;
   archStyle: ArchStyle;
   timeMode: TimeMode;
   lifePace: LifePace;
   wallpaperQuality: WallpaperQuality;
+  wallpaperFraming: WallpaperFraming;
+  hasCustomCamera: boolean;
   weather: WeatherType;
   syncRealWeather: boolean;
   liveWeatherBadge: string | null;
@@ -94,7 +98,8 @@ interface ToolbarProps {
   muted: boolean;
   wallpaperCruise: boolean;
   cinemaTour: boolean;
-  showChronicle: boolean;
+  studioOpen: boolean;
+  setStudioOpen: (open: boolean) => void;
   showSoundMixer: boolean;
   timelapseCount: number;
   isNativeShell: boolean;
@@ -104,6 +109,7 @@ interface ToolbarProps {
   onSelectBiome: (biome: BiomeType) => void;
   onCycleArchStyle: () => void;
   onCycleSeason: () => void;
+  onToggleAutoSeason: () => void;
   onSelectTimeMode: (mode: TimeMode) => void;
   onScrubTimeOfDay: (hour: number) => void;
   onToggleRealWeather: () => void;
@@ -121,6 +127,8 @@ interface ToolbarProps {
   onToggleCruise: () => void;
   onSetPace: (value: LifePace) => void;
   onSetQuality: (value: WallpaperQuality) => void;
+  onSetFraming: (value: WallpaperFraming) => void;
+  onSaveCustomCamera: () => void;
   onToggleCinemaTour: () => void;
   onToggleChronicle: () => void;
   onPruneRoads: () => void;
@@ -223,7 +231,8 @@ export function Toolbar({
   muted,
   wallpaperCruise,
   cinemaTour,
-  showChronicle,
+  studioOpen,
+  setStudioOpen,
   showSoundMixer,
   timelapseCount,
   isNativeShell,
@@ -233,6 +242,7 @@ export function Toolbar({
   onSelectBiome,
   onCycleArchStyle,
   onCycleSeason,
+  onToggleAutoSeason,
   onSelectTimeMode,
   onScrubTimeOfDay,
   onToggleRealWeather,
@@ -250,6 +260,8 @@ export function Toolbar({
   onToggleCruise,
   onSetPace,
   onSetQuality,
+  onSetFraming,
+  onSaveCustomCamera,
   onToggleCinemaTour,
   onToggleChronicle,
   onPruneRoads,
@@ -259,7 +271,6 @@ export function Toolbar({
   onEnterWallpaperMode,
 }: ToolbarProps) {
   const activeMeta = TOOLS.find((t) => t.id === activeTool) ?? TOOLS[0];
-  const [studioOpen, setStudioOpen] = useState(false);
   const studioRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -271,7 +282,7 @@ export function Toolbar({
     };
     window.addEventListener('pointerdown', onDown);
     return () => window.removeEventListener('pointerdown', onDown);
-  }, [studioOpen]);
+  }, [studioOpen, setStudioOpen]);
 
   return (
     <>
@@ -289,8 +300,9 @@ export function Toolbar({
             type="button"
             className="icon-btn season-btn"
             onClick={onCycleSeason}
-            title="点击切换季节（默认自动轮换春夏秋冬）"
+            title={hud.autoSeason ? '点击切换季节，四季自动轮换中' : '季节已固定，点击切换，可在景致里恢复自动轮换'}
           >
+            {!hud.autoSeason && <Lock size={11} />}
             {SEASON_LABEL[hud.season]}
           </button>
           <span
@@ -416,7 +428,7 @@ export function Toolbar({
             type="button"
             className={`icon-btn ${hud.pomodoroActive ? 'active' : ''}`}
             onClick={onTogglePomodoro}
-            title="桌面陪跑番茄钟（25分钟专注期间居民建造加速，结束全镇放烟花庆祝！）"
+            title={hud.pomodoroActive ? '结束本轮专注并清零计时' : '开始 25 分钟专注，居民施工加速，完成后全镇放烟花'}
           >
             <Timer size={13} />
             {hud.pomodoroActive ? hud.pomodoroText : '专注'}
@@ -427,7 +439,7 @@ export function Toolbar({
           <button
             type="button"
             className={`icon-btn ${studioOpen ? 'active' : ''}`}
-            onClick={() => setStudioOpen((v) => !v)}
+            onClick={() => setStudioOpen(!studioOpen)}
             title="展开景致、镜头与微境工坊设定"
           >
             <SlidersHorizontal size={13} />
@@ -529,15 +541,44 @@ export function Toolbar({
               </div>
               <div className="choice-note">{qualities[hud.wallpaperQuality].description}</div>
 
-              <div className="studio-section-title">天气与航拍</div>
+              <div className="studio-section-title">壁纸构图 · 当前部落</div>
+              <div className="studio-row choice-row">
+                <button
+                  type="button"
+                  aria-pressed={!wallpaperCruise && hud.wallpaperFraming === 'overview'}
+                  className={`icon-btn ${!wallpaperCruise && hud.wallpaperFraming === 'overview' ? 'active' : ''}`}
+                  onClick={() => onSetFraming('overview')}
+                  title="完整呈现群岛全景与外海灯塔航线"
+                >
+                  全景群岛
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!wallpaperCruise && hud.wallpaperFraming === 'immersive'}
+                  className={`icon-btn ${!wallpaperCruise && hud.wallpaperFraming === 'immersive' ? 'active' : ''}`}
+                  onClick={() => onSetFraming('immersive')}
+                  title="放大主岛铺满屏幕约 85%，减少四周留白，建筑与居民细节更清晰"
+                >
+                  满屏沉浸
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!wallpaperCruise && hud.wallpaperFraming === 'custom'}
+                  className={`icon-btn ${!wallpaperCruise && hud.wallpaperFraming === 'custom' ? 'active' : ''}`}
+                  onClick={() => onSetFraming('custom')}
+                  title={hud.hasCustomCamera ? '切换到你保存的自定义桌面机位' : '将当前视图存为自定义壁纸机位'}
+                >
+                  自定义
+                </button>
+              </div>
               <div className="studio-row">
                 <button
                   type="button"
-                  className={`icon-btn ${hud.syncRealWeather ? 'active' : ''}`}
-                  onClick={onToggleRealWeather}
+                  className="icon-btn"
+                  onClick={onSaveCustomCamera}
+                  title="把当前拖拽/缩放到的局部美景锁定为桌面壁纸默认构图"
                 >
-                  <CloudSun size={12} />
-                  {hud.syncRealWeather && hud.liveWeatherBadge ? hud.liveWeatherBadge : '现实天气'}
+                  📌 设当前视角为壁纸
                 </button>
                 <button
                   type="button"
@@ -546,6 +587,22 @@ export function Toolbar({
                 >
                   <Video size={12} />
                   壁纸航拍
+                </button>
+              </div>
+
+              <div className="studio-section-title">四季与天气</div>
+              <div className="studio-row">
+                <button type="button" className={`icon-btn ${hud.autoSeason ? 'active' : ''}`}
+                  aria-pressed={hud.autoSeason} onClick={onToggleAutoSeason}>
+                  四季轮换
+                </button>
+                <button
+                  type="button"
+                  className={`icon-btn ${hud.syncRealWeather ? 'active' : ''}`}
+                  onClick={onToggleRealWeather}
+                >
+                  <CloudSun size={12} />
+                  {hud.syncRealWeather && hud.liveWeatherBadge ? hud.liveWeatherBadge : '现实天气'}
                 </button>
               </div>
 
@@ -587,7 +644,7 @@ export function Toolbar({
                 </button>
                 <button
                   type="button"
-                  className={`icon-btn ${showChronicle ? 'active' : ''}`}
+                  className="icon-btn"
                   onClick={() => {
                     onToggleChronicle();
                     setStudioOpen(false);

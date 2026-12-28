@@ -19,9 +19,9 @@ describe('wallpaper playback', () => {
   it('holds the shot between moves and resets on exit', () => {
     const w = createShowcase('qinglan').activeWorld;
     const tour = new ScenicTour(), cam = createCamera();
-    const cruise = cadence('wallpaper', false, false, true);
-    expect(playbackFps(cruise, tour.advance(w, cam, 1, false), false)).toBe(20);
-    expect(playbackFps(cruise, tour.advance(w, cam, 3, false), false)).toBe(5);
+    const cruise = cadence('wallpaper', false, false);
+    expect(playbackFps(cruise, tour.advance(w, cam, 1, false), false)).toBe(30);
+    expect(playbackFps(cruise, tour.advance(w, cam, 3, false), false)).toBe(15);
     const still = { ...cam };
     expect(tour.advance(w, cam, 23, false)).toBe(false);
     expect(cam).toEqual(still);
@@ -33,12 +33,12 @@ describe('wallpaper playback', () => {
   });
 
   it('keeps the high resolution profile while reducing idle draw calls', () => {
-    const city = cadence('wallpaper', false, false, false, 25);
+    const city = cadence('wallpaper', false, false);
     expect(city.pixels).toBe(5_400_000);
-    expect(playbackFps(city, false, false)).toBe(5);
-    expect(playbackFps(city, false, true)).toBe(12);
-    expect(playbackFps(cadence('wallpaper', false, false), false, false)).toBe(6);
-    expect(playbackFps(cadence('wallpaper', false, true), false, false)).toBe(4);
+    expect(playbackFps(city, false, false)).toBe(15);
+    expect(playbackFps(city, false, true)).toBe(20);
+    expect(playbackFps(city, true, true)).toBe(30);
+    expect(playbackFps(cadence('wallpaper', false, true), false, false)).toBe(10);
     expect(playbackFps(cadence('wallpaper', true, true), false, false)).toBe(3);
     expect(playbackFps(cadence('interactive', true, true), false, false)).toBe(60);
   });

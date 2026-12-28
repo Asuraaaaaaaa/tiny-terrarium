@@ -1,0 +1,45 @@
+import { ERA_METADATA, SEASON_LABEL, type WallpaperQuality, type WorldState } from '../world/types';
+import type { RealmState } from '../world/realm';
+import { cadence, qualities } from './cadence';
+
+interface MenuContext {
+  guest: boolean;
+  protectedSave: boolean;
+  paused: boolean;
+  muted: boolean;
+  lowPower: boolean;
+  onBattery: boolean;
+}
+
+// Keep this payload in sync with macos/TerrariumMenu.swift. Never send worldJson
+// or the full resident list just to refresh the menu.
+export function menuSnapshot(w: WorldState, realm: RealmState, ctx: MenuContext) {
+  const { guest, protectedSave, paused, muted, lowPower, onBattery } = ctx;
+  const population = w.villagers.length;
+  return {
+    summary: `${w.tribeName} · ${SEASON_LABEL[w.season]} · 时代 ${w.era} · ${population} 人`,
+    civilization: `时代 ${w.era} ${ERA_METADATA[w.era].name}`,
+    activeTribeId: realm.activeTribeId,
+    tribes: realm.tribes.map(t => ({
+      id: t.id, name: t.name, era: !guest && t.id === w.tribeId ? w.era : t.era,
+    })),
+    biome: w.biome,
+    archStyle: w.archStyle,
+    season: w.season,
+    autoSeason: w.autoSeason,
+    timeMode: w.timeMode,
+    lifePace: w.lifePace,
+    wallpaperQuality: w.wallpaperQuality,
+    wallpaperFraming: w.wallpaperFraming ?? 'overview',
+    hasCustomCamera: Boolean(w.customWallpaperCamera),
+    wallpaperCruise: w.wallpaperCruise,
+    syncRealWeather: w.syncRealWeather,
+    power: lowPower ? '系统低电量' : onBattery ? '电池供电' : '外接电源',
+    qualities: (Object.keys(qualities) as WallpaperQuality[]).map(id => {
+      const { idle, fps } = cadence('wallpaper', lowPower, onBattery, id);
+      return { id, label: qualities[id].label, idle, moving: fps };
+    }),
+    guest, protectedSave, paused, muted,
+    focusSeconds: w.pomodoro.active ? w.pomodoro.remainingSec : 0,
+  };
+}

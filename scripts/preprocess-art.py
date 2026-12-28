@@ -33,6 +33,7 @@ SHEETS: dict[str, dict] = {
     "scenic":  {"x": [0, 444, 887, 1330, 1774], "y": [0, 220, 441, 661, 887], "cut": 114},
     "props":   {"x": [0, 444, 887, 1330, 1774], "y": [0, 229, 444, 661, 887], "cut": 32},
     "nature":  {"x": [0, 311, 627, 940, 1254], "y": [0, 314, 629, 949, 1254], "cut": 58},
+    "sealandmarks": {"x": [0, 256, 512, 768, 1024], "y": [0, 256, 512], "cut": 0},
 }
 
 
@@ -67,12 +68,14 @@ def process_sheet(name: str, cfg: dict, rewrite_webp: bool = False) -> dict:
         img = Image.open(path).convert("RGBA")
         px = bytearray(img.tobytes())
 
-    xs = [round(u * w_img / cfg["x"][4]) for u in cfg["x"]]
-    ys = [round(v * h_img / cfg["y"][4]) for v in cfg["y"]]
+    cols = len(cfg["x"]) - 1
+    rows = len(cfg["y"]) - 1
+    xs = [round(u * w_img / cfg["x"][cols]) for u in cfg["x"]]
+    ys = [round(v * h_img / cfg["y"][rows]) for v in cfg["y"]]
 
     frames = []
-    for r in range(4):
-        for c in range(4):
+    for r in range(rows):
+        for c in range(cols):
             l, u = xs[c + 1], ys[r + 1]
             right, bottom = xs[c], ys[r]
             for j in range(ys[r], ys[r + 1]):

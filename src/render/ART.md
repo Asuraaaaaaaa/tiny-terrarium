@@ -14,6 +14,7 @@
 | scenic | 行序与 regions 一致。每行四个地区地标，具体类型见 `villageArt.ts` 的 landmarks |
 | nature | 0–5 阔叶与花树，6–7 秋树，8–11 松林和积雪，12–15 灌木与矿石 |
 | props | 0–3 作物，4–7 车、晾衣、木篱和石墙，8–11 篝火、路灯、木箱和木堆，12–15 秋景、芦苇、花丛和婚礼拱门 |
+| sealandmarks | 4 × 2 外海手绘水彩图集：0–3 青岚灯塔礁岛、樱雪水亭樱花岛、凛冬雪崖灯塔、赤铜红砖铜穹塔；4–7 双桅木帆船、江南红灯画舫、明轮蒸汽货轮、苔藓海蚀礁石群 |
 
 `scripts/preprocess-art.py` 定义原始图稿分隔坐标。换图后运行 `python3 scripts/preprocess-art.py --sheet residences` 重新生成对应的裁切矩形和四分之一尺寸的点选蒙版，提交 WebP 和 `artManifest.json`。默认仅读取图像，只有需要对新导出的图集处理透明边缘时使用一次 `--matte`。检查四边留白、夜间暗底边缘和镜像。运行时由 `illustrations.ts` 解码蒙版，缺图时回退到程序绘制。
 

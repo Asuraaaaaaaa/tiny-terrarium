@@ -1,3 +1,4 @@
+import type { menuSnapshot } from '../engine/menuSnapshot';
 import { houseFamilies, migrateKin } from './households';
 import { settleTown } from './houses';
 import {
@@ -17,18 +18,7 @@ import type { BiomeType, SerializedWorldV3, SkyCraft, TimeMode, WorldState } fro
 export interface NativeBridge {
   saveWorldToDisk: (json: string, checkpoint?: boolean) => void;
   notifyExitInteractive: () => void;
-  syncNativeStatus: (status: {
-    summary?: string;
-    biome?: string;
-    archStyle?: string;
-    timeMode?: string;
-    muted?: boolean;
-    wallpaperCruise?: boolean;
-    syncRealWeather?: boolean;
-    pomodoroLabel?: string;
-    activeTribeId?: string;
-    tribes?: Array<{ id: string; name: string; emblem: string; era: number }>;
-  }) => void;
+  syncNativeStatus: (status: ReturnType<typeof menuSnapshot>) => void;
   isNativeShell: boolean;
 }
 
@@ -107,6 +97,8 @@ export function serializeWorld(world: WorldState): string {
     ecologySeconds: world.ecologySeconds,
     offlineSeconds: world.offlineSeconds,
     wallpaperQuality: world.wallpaperQuality,
+    wallpaperFraming: world.wallpaperFraming,
+    customWallpaperCamera: world.customWallpaperCamera ?? null,
     wallpaperCruise: world.wallpaperCruise,
     pomodoroCompleted: world.pomodoro.completedCount,
     lastSavedAt: Date.now(),
@@ -341,6 +333,17 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
       offlineSeconds: boundedClock(v3.offlineSeconds, 2880),
       wallpaperQuality: v3.wallpaperQuality === 'high' || v3.wallpaperQuality === 'economy' || v3.wallpaperQuality === 'quiet'
         ? v3.wallpaperQuality : 'balanced',
+      wallpaperFraming:
+        v3.wallpaperFraming === 'immersive' || v3.wallpaperFraming === 'custom'
+          ? v3.wallpaperFraming
+          : 'overview',
+      customWallpaperCamera:
+        v3.customWallpaperCamera &&
+        Number.isFinite(v3.customWallpaperCamera.panX) &&
+        Number.isFinite(v3.customWallpaperCamera.panY) &&
+        Number.isFinite(v3.customWallpaperCamera.zoom)
+          ? v3.customWallpaperCamera
+          : null,
       wallpaperCruise: v3.wallpaperCruise ?? false,
       shake: 0,
       flash: 0,

@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { backingRatio, cadence, nextDeadline } from '../../engine/cadence';
+import { backingRatio, cadence, frameDue, nextDeadline } from '../../engine/cadence';
 import { isChimneySmoking, isHouseLit } from '../../render/lightingLayer';
 import { getSeasonalPalette } from '../../render/palette';
 import { isDynamicBuilding } from '../../render/terrainCache';
 import { generateCommunityGossip } from '../communityNews';
-import { createCamera, gridToScreen } from '../../render/isoCamera';
+import { computeWallpaperCamera, createCamera, gridToScreen } from '../../render/isoCamera';
 import { pickSubject } from '../../render/picking';
 import { buildingDesign } from '../../render/villageArt';
 import { buildRiverBridge, buildingDisplayName, pruneRedundantRoads } from '../civilization';
@@ -115,26 +115,55 @@ describe('Desktop scheduling', () => {
     expect(restored.timeOfDay).toBeCloseTo(12.4, 5);
   });
 
-  it('prioritizes power state, then cruising and crowd size', () => {
+  it('computes distinct overview, immersive, and persisted custom wallpaper camera framings', () => {
+    const { activeWorld: w } = createShowcase('qinglan');
+    const overview = computeWallpaperCamera(1800, 1169, w, 'overview');
+    const immersive = computeWallpaperCamera(1800, 1169, w, 'immersive');
+    expect(immersive.zoom).toBeGreaterThan(overview.zoom * 1.15);
+
+    w.wallpaperFraming = 'custom';
+    w.customWallpaperCamera = { panX: -48.5, panY: 32, zoom: 1.75 };
+    const restored = hydrateWorldFromJson(serializeWorld(w))!;
+    expect(restored.wallpaperFraming).toBe('custom');
+    expect(restored.customWallpaperCamera).toEqual({ panX: -48.5, panY: 32, zoom: 1.75 });
+    const custom = computeWallpaperCamera(1800, 1169, restored);
+    expect(custom).toEqual({ panX: -48.5, panY: 32, zoom: 1.75 });
+  });
+
+  it('reserves higher motion rates for powered displays while honoring power limits', () => {
     expect(cadence('interactive',true,true).fps).toBe(60);
-    expect(cadence('wallpaper',true,true,true).fps).toBe(6);
-    expect(cadence('wallpaper',false,true,true).fps).toBe(10);
-    expect(cadence('wallpaper',false,false,true,37).fps).toBe(20);
-    expect(cadence('wallpaper',false,false,false,37).fps).toBe(12);
-    expect(cadence('wallpaper',false,false,false,5).fps).toBe(15);
+    expect(cadence('wallpaper',true,true,'high').fps).toBe(6);
+    expect(cadence('wallpaper',false,true).fps).toBe(15);
+    expect(cadence('wallpaper',false,true,'high').idle).toBe(15);
+    expect(cadence('wallpaper',false,false).fps).toBe(30);
+    expect(cadence('wallpaper',false,false,'high').fps).toBe(30);
   });
 
   it('does not lose frames to vsync rounding or replay a long stall', () => {
-    for (const fps of [6,10,12,15,20,60]) {
+    for (const fps of [1,3,6,10,12,15,20,30,60]) {
       let deadline = 0, count = 0;
       for (let frame = 0; frame < 600; frame++) {
         const now = frame * 1000 / 60;
-        if (now + .5 < deadline) continue;
+        if (!frameDue(deadline, now)) continue;
         count++;
         deadline = nextDeadline(deadline, now, fps);
       }
       expect(count).toBe(fps * 10);
       expect(nextDeadline(deadline,40000,fps)).toBeGreaterThan(40000);
+    }
+  });
+
+  it('keeps fixed and moving shots evenly spaced on slightly early display ticks', () => {
+    for (const hz of [60, 120]) {
+      for (const fps of [10, 15, 20, 30]) {
+        let deadline = 0;
+        for (let i = 0; i < hz * 2; i++) {
+          const now = i * 1000 / hz - (i % 5 === 2 ? 2 : 0);
+          const due = frameDue(deadline, now);
+          expect(due).toBe(i % (hz / fps) === 0);
+          if (due) deadline = nextDeadline(deadline, now, fps);
+        }
+      }
     }
   });
 

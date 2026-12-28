@@ -935,6 +935,8 @@ export function createNewWorld(
     ecologySeconds: 0,
     offlineSeconds: 0,
     wallpaperQuality: 'balanced',
+    wallpaperFraming: 'overview',
+    customWallpaperCamera: null,
     wallpaperCruise: false,
     shake: 0,
     flash: 0,

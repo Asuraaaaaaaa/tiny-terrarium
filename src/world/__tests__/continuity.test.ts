@@ -211,11 +211,11 @@ describe('wallpaper direction', () => {
 
   it('respects low-power limits even when detail is selected', () => {
     const fps = (p: ReturnType<typeof cadence>) => playbackFps(p, false, false);
-    expect(fps(cadence('wallpaper', false, false, false, 26, 'high'))).toBe(12);
-    expect(fps(cadence('wallpaper', true, false, false, 26, 'high'))).toBe(3);
-    expect(fps(cadence('wallpaper', false, true, false, 26, 'economy'))).toBe(3);
-    expect(fps(cadence('wallpaper', true, true, false, 26, 'quiet'))).toBe(1);
-    expect(fps(cadence('interactive', true, true, false, 26, 'quiet'))).toBe(60);
+    expect(fps(cadence('wallpaper', false, false, 'high'))).toBe(30);
+    expect(fps(cadence('wallpaper', true, false, 'high'))).toBe(3);
+    expect(fps(cadence('wallpaper', false, true, 'economy'))).toBe(3);
+    expect(fps(cadence('wallpaper', true, true, 'quiet'))).toBe(1);
+    expect(fps(cadence('interactive', true, true, 'quiet'))).toBe(60);
   });
 });
 

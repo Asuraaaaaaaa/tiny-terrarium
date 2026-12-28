@@ -20,6 +20,7 @@ import {
   sampleAtmosphere,
 } from './palette';
 import { drawGrove } from './grove';
+import { drawOceanCloudShadows, drawOuterSeaWorld } from './outerSea';
 import { paintSea, trimSeaCache } from './sea';
 import { getSprite, paint } from './illustrations';
 import { getGlowSprite, LightingLayer } from './lightingLayer';
@@ -101,6 +102,7 @@ export class SceneRenderer {
 
     // 1. Atmospheric gradient backdrop + starry night / winter aurora / soft clouds
     this.drawSkyBackdrop(ctx, viewW, viewH, world, atmo);
+    drawOuterSeaWorld(ctx, viewW, viewH, world, cam, pal, atmo, economy);
 
     if (world.shake > 0.08) {
       ctx.translate((Math.random() - 0.5) * world.shake * 2, (Math.random() - 0.5) * world.shake * 2);
@@ -118,6 +120,7 @@ export class SceneRenderer {
       this.terrainCache.width * cam.zoom,
       this.terrainCache.height * cam.zoom,
     );
+    drawOceanCloudShadows(ctx, viewW, viewH, world, atmo, economy);
 
     // 3. Dynamic animated water shimmers, soft waterfront reflections, wakes, wet roads & snow tracks
     const s = cam.zoom;
