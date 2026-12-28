@@ -3,7 +3,7 @@ import type { WorldState } from '../world/types';
 import { getSprite, hitSpriteMask } from './illustrations';
 import { gridToScreen, type CameraState } from './isoCamera';
 import { bridgeElevation } from './terrainBridge';
-import { buildingDesign, houseFacesLeft } from './villageArt';
+import { buildingDesign, houseFacesLeft, roofLift } from './villageArt';
 
 // Only run on a tap. Use the same depth, bridge height and sprite footprint
 // as the painter. Ground tools deliberately keep their tile-based targeting.
@@ -20,7 +20,8 @@ export function pickSubject(world: WorldState, cam: CameraState, width: number, 
     const pet = 'species' in subject;
     const depth = subject.gx + subject.gy + (pet ? .44 : .45);
     if (depth <= best) continue;
-    const { dx, dy } = local(subject.gx, subject.gy);
+    const { dx, dy: groundY } = local(subject.gx, subject.gy);
+    const dy = groundY + (pet ? roofLift(world,subject) : 0);
     const h = pet ? 13 : subject.stage === 'child' ? 19 : 27;
     if (dy < -h || dy > 3 || Math.abs(dx) > (pet ? 10 : 7)) continue;
     best = depth;

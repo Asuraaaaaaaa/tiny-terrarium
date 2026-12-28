@@ -124,6 +124,7 @@ describe('Tiny Terrarium v3.0 — Living Archipelago, Crisis & 7-Era Evolution',
 
   it('cycles seasons, ages villagers to silver-haired elders, erects memorials on passing, and never goes extinct', () => {
     const world = createNewWorld('meadow', 'cycle', 999);
+    world.lifePace = 'rapid';
     world.resources.food = 200;
     const seasonsSeen = new Set<string>([world.season]);
 

@@ -1,3 +1,5 @@
+import { houseFamilies, migrateKin } from './households';
+import { settleTown } from './houses';
 import {
   createNewWorld,
   createPet,
@@ -12,10 +14,8 @@ import {
 } from './mapGen';
 import type { BiomeType, SerializedWorldV3, SkyCraft, TimeMode, WorldState } from './types';
 
-const LOCAL_STORAGE_KEY = 'tiny_terrarium_living_world_v3';
-
 export interface NativeBridge {
-  saveWorldToDisk: (json: string) => void;
+  saveWorldToDisk: (json: string, checkpoint?: boolean) => void;
   notifyExitInteractive: () => void;
   syncNativeStatus: (status: {
     summary?: string;
@@ -35,6 +35,7 @@ export interface NativeBridge {
 declare global {
   interface Window {
     __INITIAL_WORLD_JSON__?: string;
+    __DISK_STORE__?: 'primary' | 'secondary';
     webkit?: {
       messageHandlers?: {
         terrarium?: {
@@ -49,8 +50,8 @@ export function getNativeBridge(): NativeBridge {
   const handler = typeof window !== 'undefined' ? window.webkit?.messageHandlers?.terrarium : undefined;
   return {
     isNativeShell: Boolean(handler),
-    saveWorldToDisk: (json: string) => {
-      handler?.postMessage({ action: 'saveWorld', payload: json });
+    saveWorldToDisk: (json: string, checkpoint?: boolean) => {
+      handler?.postMessage({ action: 'saveWorld', payload: json, checkpoint });
     },
     notifyExitInteractive: () => {
       handler?.postMessage({ action: 'exitInteractive' });
@@ -100,22 +101,17 @@ export function serializeWorld(world: WorldState): string {
     relics: world.relics,
     history: world.history.slice(-45),
     deityHarmony: world.deityHarmony,
+    lastTradeDay: world.lastTradeDay,
+    lifePace: world.lifePace,
+    lifeProgress: world.lifeProgress,
+    ecologySeconds: world.ecologySeconds,
+    offlineSeconds: world.offlineSeconds,
+    wallpaperQuality: world.wallpaperQuality,
     wallpaperCruise: world.wallpaperCruise,
     pomodoroCompleted: world.pomodoro.completedCount,
     lastSavedAt: Date.now(),
   };
   return JSON.stringify(payload);
-}
-
-export function persistWorld(world: WorldState): void {
-  world.lastSavedAt = Date.now();
-  const json = serializeWorld(world);
-  try {
-    localStorage.setItem(LOCAL_STORAGE_KEY, json);
-  } catch {
-    // Ignore browser private mode storage limits
-  }
-  getNativeBridge().saveWorldToDisk(json);
 }
 
 export function rebuildSkyCrafts(world: Pick<WorldState, 'buildings' | 'era'>): SkyCraft[] {
@@ -161,10 +157,18 @@ export function rebuildSkyCrafts(world: Pick<WorldState, 'buildings' | 'era'>): 
   return list;
 }
 
+function boundedClock(value: number | undefined, limit: number) {
+  return typeof value === 'number' && value >= 0 && value < limit ? value : 0;
+}
+
 export function hydrateWorldFromJson(raw: string): WorldState | null {
   try {
     const parsed = JSON.parse(raw) as Omit<Partial<SerializedWorldV3>, 'version'> & { version?: number };
     if (!parsed) return null;
+    if (!parsed.resources || typeof parsed.resources !== 'object' || Array.isArray(parsed.resources) ||
+        !Object.values(parsed.resources).every(Number.isFinite) ||
+        !Array.isArray(parsed.villagers) || !parsed.villagers.every(v => typeof v.name === 'string') ||
+        (parsed.dayCount !== undefined && !Number.isSafeInteger(parsed.dayCount))) return null;
 
     // Graceful epic migration from v2 (24x24) saves to v3 (42x42 multi-island archipelago)!
     if (parsed.version === 2) {
@@ -176,9 +180,7 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
       migrated.resources.wood = Math.max(28, parsed.resources?.wood ?? 28);
       migrated.resources.stone = Math.max(14, parsed.resources?.stone ?? 14);
       migrated.resources.food = Math.max(32, parsed.resources?.food ?? 32);
-      const oldNames = Array.isArray(parsed.villagers)
-        ? parsed.villagers.map((v) => v.name).filter(Boolean)
-        : [];
+      const oldNames = parsed.villagers.map(v => v.name).filter(Boolean);
       oldNames.slice(0, migrated.villagers.length).forEach((n, idx) => {
         migrated.villagers[idx].name = n;
       });
@@ -196,8 +198,18 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
     if (
       parsed.version !== 3 ||
       !Array.isArray(parsed.tiles) ||
-      !parsed.gridW ||
-      !parsed.gridH ||
+      !Number.isInteger(parsed.gridW) || !parsed.gridW || parsed.gridW < 1 ||
+      !Number.isInteger(parsed.gridH) || !parsed.gridH || parsed.gridH < 1 ||
+      !Number.isFinite(parsed.seed) ||
+      !Array.isArray(parsed.buildings) ||
+      [parsed.tribeId, parsed.tribeName, parsed.tribeEmblem, parsed.tribeColor, parsed.tribeMotto]
+        .some(s => s !== undefined && typeof s !== 'string') ||
+      (parsed.era !== undefined && (!Number.isInteger(parsed.era) || parsed.era < 1 || parsed.era > 7)) ||
+      !parsed.tiles.every((t, i) => t && t.gx === i % parsed.gridW! && t.gy === Math.floor(i / parsed.gridW!)) ||
+      !parsed.villagers.every(v => typeof v.id === 'string' && v.id && Number.isFinite(v.gx) && Number.isFinite(v.gy)
+        && [v.parents, v.children, v.diary, v.friends].every(list => Array.isArray(list) && list.every(s => typeof s === 'string'))) ||
+      !parsed.buildings.every(b => typeof b.id === 'string' && b.id && Number.isFinite(b.gx) && Number.isFinite(b.gy)
+        && Array.isArray(b.builtBy) && b.builtBy.every(s => typeof s === 'string')) ||
       parsed.tiles.length !== parsed.gridW * parsed.gridH
     ) {
       return null;
@@ -264,7 +276,7 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
         neighborhood: v.neighborhood ?? resolveNeighborhood(gridView, v.gx, v.gy),
         petIds: v.petIds ?? [],
         path: [],
-        task: v.task === 'flee' ? 'idle' : v.task,
+        task: v.task === 'flee' || v.task === 'angling' ? 'idle' : v.task,
       })),
       pets:
         v3.pets && v3.pets.length > 0
@@ -322,6 +334,13 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
       postcardTimer: 42,
       dilemmaTimer: 36,
       terrainVersion: 1,
+      lastTradeDay: v3.lastTradeDay,
+      lifePace: v3.lifePace === 'rapid' || v3.lifePace === 'long' ? v3.lifePace : 'steady',
+      lifeProgress: boundedClock(v3.lifeProgress, 1),
+      ecologySeconds: boundedClock(v3.ecologySeconds, 240),
+      offlineSeconds: boundedClock(v3.offlineSeconds, 2880),
+      wallpaperQuality: v3.wallpaperQuality === 'high' || v3.wallpaperQuality === 'economy' || v3.wallpaperQuality === 'quiet'
+        ? v3.wallpaperQuality : 'balanced',
       wallpaperCruise: v3.wallpaperCruise ?? false,
       shake: 0,
       flash: 0,
@@ -332,35 +351,11 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
       offlineReport: null,
     };
     world.skyCrafts = rebuildSkyCrafts(world);
+    migrateKin(world);
+    houseFamilies(world);
+    settleTown(world);
     return world;
   } catch {
     return null;
   }
-}
-
-export function loadPersistedWorld(): WorldState | null {
-  if (
-    typeof window !== 'undefined' &&
-    typeof window.__INITIAL_WORLD_JSON__ === 'string' &&
-    window.__INITIAL_WORLD_JSON__.length > 10
-  ) {
-    const fromNative = hydrateWorldFromJson(window.__INITIAL_WORLD_JSON__);
-    if (fromNative) return fromNative;
-  }
-  try {
-    const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-    if (!raw) return null;
-    return hydrateWorldFromJson(raw);
-  } catch {
-    return null;
-  }
-}
-
-export function clearPersistedWorld(): void {
-  try {
-    localStorage.removeItem(LOCAL_STORAGE_KEY);
-  } catch {
-    // Ignore
-  }
-  getNativeBridge().saveWorldToDisk('');
 }

@@ -1,3 +1,8 @@
+import { lifeTicks } from './lifeClock';
+import { houseFamilies } from './households';
+import { capacity, deposit } from './resources';
+import { fishingSide, startEvening } from './rituals';
+import { finishConstruction } from './houses';
 import { soundEngine } from '../engine/sound';
 import {
   buildingDisplayName,
@@ -21,6 +26,7 @@ import { discoverRelic, sendPostcardFromWorld } from './postoffice';
 import {
   addChronicle,
   advanceDayAndSeason,
+  processLifeCycleDay,
   appendDiary,
   clearExpiredFestivals,
   healVillager,
@@ -78,7 +84,7 @@ function findNearestResourceTile(
 ): Tile | null {
   let best: Tile | null = null;
   let bestDist = Infinity;
-  for (const t of world.tiles) {
+  for (const t of resourceTiles(world)) {
     if (!t.unlocked || !t.resource || t.buildingId) continue;
     if (t.protectedPark && t.resource.type === 'tree') continue;
     if (!types.includes(t.resource.type)) continue;
@@ -169,7 +175,10 @@ function stepVillagerMovement(world: WorldState, v: Villager, dt: number): boole
           if (tileAt(world, stepped.gx - 1, stepped.gy)?.roadLevel) adjRoads++;
           if (tileAt(world, stepped.gx, stepped.gy + 1)?.roadLevel) adjRoads++;
           if (tileAt(world, stepped.gx, stepped.gy - 1)?.roadLevel) adjRoads++;
-          if (adjRoads <= 1) {
+          // Avoid creating parallel streets wherever a nearby lane already serves this plot.
+          const parallel = [-1, 1].some(dx => [-1, 1].some(dy =>
+            tileAt(world, stepped.gx + dx, stepped.gy + dy)?.roadLevel));
+          if (adjRoads <= 1 && !parallel) {
             stepped.roadLevel = 1;
             world.terrainVersion += 1;
           } else {
@@ -265,10 +274,10 @@ function updateMerchantShip(world: WorldState, dt: number): void {
     ship.timer -= dt;
     if (!ship.traded && ship.timer < 12) {
       ship.traded = true;
-      world.resources.crystal = Math.min(160, world.resources.crystal + 4);
-      world.resources.herbs = Math.min(160, world.resources.herbs + 6);
-      world.resources.stone = Math.min(260, world.resources.stone + 10);
-      world.resources.food = Math.min(260, world.resources.food + 10);
+      deposit(world.resources, 'crystal', 4);
+      deposit(world.resources, 'herbs', 6);
+      deposit(world.resources, 'stone', 10);
+      deposit(world.resources, 'food', 10);
       soundEngine.playBuildDone();
       addChronicle(
         world,
@@ -310,11 +319,21 @@ function updateSkyCrafts(world: WorldState, dt: number): void {
   }
 }
 
+const resourceIndex = new WeakMap<WorldState, { version: number; tiles: WorldState['tiles'] }>();
+function resourceTiles(world: WorldState) {
+  let entry = resourceIndex.get(world);
+  if (!entry || entry.version !== world.terrainVersion) {
+    entry = { version: world.terrainVersion, tiles: world.tiles.filter(t => t.unlocked && t.resource) };
+    resourceIndex.set(world, entry);
+  }
+  return entry.tiles;
+}
+
 function updateVillagers(world: WorldState, dt: number): void {
   const night = isNightHour(world.timeOfDay);
   const activeLandSites = world.buildings.filter((b) => b.progress < 1 && b.kind !== 'sky_wonder');
   const completedFarms = world.buildings.filter((b) => b.kind === 'farm' && b.progress >= 1);
-  const burningTile = world.tiles.find((t) => t.unlocked && t.resource && t.resource.burning > 0);
+  const burningTile = resourceTiles(world).find(t => t.resource && t.resource.burning > 0);
   const sickVillager = world.villagers.find((m) => m.illness !== 'none');
   const activeBeast = world.beasts.find((b) => b.state !== 'flee');
   const clinic = world.buildings.find((b) => b.kind === 'clinic' && b.progress >= 1);
@@ -359,11 +378,11 @@ function updateVillagers(world: WorldState, dt: number): void {
     // 1. Delivering carried resources
     if (v.task === 'deliver' && v.carrying) {
       const k: ResourceKey = v.carrying.type;
-      world.resources[k] = Math.min(260, world.resources[k] + v.carrying.amount);
-      v.resourcesGathered += v.carrying.amount;
+      const stored = deposit(world.resources, k, v.carrying.amount);
+      v.resourcesGathered += stored;
       v.skillXp += 4;
       const icon = k === 'wood' ? '🪵' : k === 'stone' ? '🪨' : k === 'herbs' ? '🌿' : '🌾';
-      v.bubble = { text: `${icon} +${v.carrying.amount}`, ttl: 2.0 };
+      v.bubble = { text: `${icon} ${stored ? `+${stored}` : '满仓'}`, ttl: 2.0 };
       v.carrying = null;
       v.task = 'idle';
       v.taskTimer = 1.0 + Math.random() * 1.4;
@@ -490,7 +509,7 @@ function updateVillagers(world: WorldState, dt: number): void {
 
       if (site.progress >= 1) {
         const wasUpgrade = site.targetLevel > site.level;
-        site.level = site.targetLevel;
+        finishConstruction(world, site);
         v.buildingsHelped += 1;
         v.skillXp += 16;
         v.mood = Math.min(100, v.mood + 14);
@@ -595,6 +614,30 @@ function updateVillagers(world: WorldState, dt: number): void {
       }
       v.task = 'idle';
       v.taskTimer = 1.2;
+      continue;
+    }
+
+    if (v.task === 'angling') {
+      const side = fishingSide(world, v);
+      if (!side || world.weather === 'storm' || world.weather === 'blizzard' || burningTile || activeBeast) {
+        v.task = 'idle';
+        v.taskTimer = 0;
+        continue;
+      }
+      v.facing = side[0] - side[1] > 0 ? 1 : -1;
+      if (Math.random() < dt * .8) {
+        spawnParticle(world, {
+          kind: 'ripple', x: v.gx + side[0], y: v.gy + side[1], z: .04,
+          vx: 0, vy: 0, vz: 0, maxLife: 1.3, size: 2, color: '#ecf8ffb0',
+        });
+      }
+      if (v.taskTimer <= 0) {
+        v.mood = Math.min(100, v.mood + 7);
+        v.task = 'idle';
+        v.taskTimer = 2;
+        v.bubble = { text: '明天还来', ttl: 2.5 };
+        appendDiary(v, `第 ${world.dayCount} 天，${world.season === 'autumn' ? '一片红叶落在浮漂旁，像条小金鱼。' : '收竿的时候，河对岸的灯一盏盏亮了。'}`);
+      }
       continue;
     }
 
@@ -799,6 +842,8 @@ function updateVillagers(world: WorldState, dt: number): void {
       }
     }
 
+    if (!burningTile && !activeBeast && startEvening(world, v)) continue;
+
     // E. Elders mentor around library/fountain instead of heavy manual labor
     if (v.stage === 'elder') {
       const spot =
@@ -840,7 +885,7 @@ function updateVillagers(world: WorldState, dt: number): void {
     }
 
     // H. Role-driven economy gathering
-    if (v.role === 'farmer' && completedFarms.length > 0 && world.season !== 'winter' && Math.random() < 0.72) {
+    if (world.resources.food < capacity.food && v.role === 'farmer' && completedFarms.length > 0 && world.season !== 'winter' && Math.random() < 0.72) {
       const farm = completedFarms[Math.floor(Math.random() * completedFarms.length)];
       const adj = findAdjacentWalkable(world, farm.gx, farm.gy);
       v.task = 'farm';
@@ -862,7 +907,7 @@ function updateVillagers(world: WorldState, dt: number): void {
       }
     }
 
-    if ((v.role === 'miner' || (world.resources.stone < 30 && world.era >= 2)) && Math.random() < 0.65) {
+    if (world.resources.stone < capacity.stone && (v.role === 'miner' || (world.resources.stone < 30 && world.era >= 2)) && Math.random() < 0.65) {
       const rock = findNearestResourceTile(world, v.gx, v.gy, ['rock']);
       if (rock) {
         const adj = findAdjacentWalkable(world, rock.gx, rock.gy);
@@ -874,7 +919,7 @@ function updateVillagers(world: WorldState, dt: number): void {
       }
     }
 
-    if (v.role === 'lumberjack' || world.resources.wood < 34) {
+    if ((v.role === 'lumberjack' && world.resources.wood < capacity.wood) || world.resources.wood < 34) {
       const tree = findNearestResourceTile(world, v.gx, v.gy, ['tree', 'berry']);
       if (tree && Math.random() < 0.68) {
         const adj = findAdjacentWalkable(world, tree.gx, tree.gy);
@@ -1004,7 +1049,22 @@ function updateVillagers(world: WorldState, dt: number): void {
   }
 }
 
-function updateWildlife(world: WorldState, dt: number): void {
+// Follow the channel in the local row. A full map scan used to pull all boats,
+// ducks and koi toward the leftmost tile and run once per animal per substep.
+export function nearbyWater(world: WorldState, gx: number, gy: number) {
+  const center = Math.round(gx);
+  const local = tileAt(world, center, gy);
+  if (local?.unlocked && local.terrain === 'water') return local;
+  const direction = gx >= center ? 1 : -1;
+  for (const x of [center + direction, center - direction]) {
+    const tile = tileAt(world, x, gy);
+    if (tile?.unlocked && tile.terrain === 'water') return tile;
+  }
+  return null;
+}
+
+const wildlifeCheck = new WeakMap<WorldState, number>();
+function backfillWildlife(world: WorldState) {
   // Backfill cozy micro-fauna (ducks, forest deer, river koi, chickens, squirrels, heron) for legacy saves too
   let duckCount = 0;
   let deerCount = 0;
@@ -1027,7 +1087,7 @@ function updateWildlife(world: WorldState, dt: number): void {
         id: `duck_${duckCount}_${Math.floor(world.elapsed)}`,
         kind: 'duck',
         gx: waterTile.gx,
-        gy: waterTile.gy + (duckCount === 0 ? 0 : 2.5),
+        gy: waterTile.gy,
         z: 0,
         vx: 0,
         vy: duckCount % 2 === 0 ? 0.34 : -0.32,
@@ -1129,6 +1189,15 @@ function updateWildlife(world: WorldState, dt: number): void {
     }
   }
 
+}
+
+function updateWildlife(world: WorldState, dt: number) {
+  // Wildlife is never removed. Retry missing habitats on a short timer instead
+  // of searching every simulation step while a coast remains locked.
+  if ((wildlifeCheck.get(world) ?? -1) <= world.elapsed) {
+    backfillWildlife(world);
+    wildlifeCheck.set(world, world.elapsed + 2);
+  }
   for (const w of world.wildlife) {
     w.phase += dt * 2.5;
     if (w.kind === 'bird') {
@@ -1198,9 +1267,7 @@ function updateWildlife(world: WorldState, dt: number): void {
       const speedScale = w.kind === 'koi' ? 0.7 : 1;
       const nextY = w.gy + w.vy * speedScale * dt;
       const nextX = w.gx + Math.sin(w.phase * 0.45) * 0.16 * dt;
-      const waterAtNext = world.tiles.find(
-        (t) => t.unlocked && t.terrain === 'water' && Math.abs(t.gx - nextX) < 1.5 && t.gy === Math.round(nextY),
-      );
+      const waterAtNext = nearbyWater(world, nextX, nextY);
       if (waterAtNext && nextY > 11 && nextY < 30) {
         w.gy = nextY;
         w.gx += (waterAtNext.gx - w.gx) * Math.min(1, dt * 1.6);
@@ -1263,9 +1330,7 @@ function updateWildlife(world: WorldState, dt: number): void {
       }
     } else if (w.kind === 'boat') {
       const nextY = w.gy + w.vy * dt;
-      const waterAtNext = world.tiles.find(
-        (t) => t.unlocked && t.terrain === 'water' && Math.abs(t.gx - w.gx) < 1.5 && t.gy === Math.round(nextY),
-      );
+      const waterAtNext = nearbyWater(world, w.gx, nextY);
       if (waterAtNext && nextY > 11 && nextY < 29) {
         w.gy = nextY;
         w.gx += (waterAtNext.gx - w.gx) * Math.min(1, dt * 2);
@@ -1322,17 +1387,19 @@ function updateEnvironment(world: WorldState, dt: number, viewW: number, viewH: 
   world.auroraIntensity += (targetAurora - world.auroraIntensity) * Math.min(1, dt * 0.45);
 
   const isColdSnow = world.biome === 'alpine' || world.season === 'winter';
-  soundEngine.updateRainAmbience(world.weather === 'rain' || world.weather === 'blizzard' ? (isColdSnow ? 0.25 : 0.72) : 0);
-  soundEngine.tickDynamicSoundscape({
-    nowMs: Date.now(),
-    isNight: isNightHour(world.timeOfDay),
-    isRaining: world.weather === 'rain' || world.weather === 'storm',
-    hasCampfire: world.buildings.some((b) => b.kind === 'campfire'),
-    hasClocktower: world.buildings.some((b) => b.kind === 'clocktower' && b.progress >= 1),
-    hasSteamWorks: world.buildings.some((b) => b.kind === 'steam_works' && b.progress >= 1),
-    tribeId: world.tribeId,
-    timeOfDay: world.timeOfDay,
-  });
+  if (!soundEngine.isMuted()) {
+    soundEngine.updateRainAmbience(world.weather === 'rain' || world.weather === 'blizzard' ? (isColdSnow ? 0.25 : 0.72) : 0);
+    soundEngine.tickDynamicSoundscape({
+      nowMs: Date.now(),
+      isNight: isNightHour(world.timeOfDay),
+      isRaining: world.weather === 'rain' || world.weather === 'storm',
+      hasCampfire: world.buildings.some((b) => b.kind === 'campfire'),
+      hasClocktower: world.buildings.some((b) => b.kind === 'clocktower' && b.progress >= 1),
+      hasSteamWorks: world.buildings.some((b) => b.kind === 'steam_works' && b.progress >= 1),
+      tribeId: world.tribeId,
+      timeOfDay: world.timeOfDay,
+    });
+  }
 
   // Update shooting stars across the night sky
   for (let i = world.shootingStars.length - 1; i >= 0; i--) {
@@ -1396,7 +1463,7 @@ function updateEnvironment(world: WorldState, dt: number, viewW: number, viewH: 
   }
 
   // Tree fire & natural regrowth
-  for (const t of world.tiles) {
+  for (const t of resourceTiles(world)) {
     if (!t.unlocked || !t.resource) continue;
     if (t.resource.burning > 0) {
       t.resource.burning -= dt * (world.weather === 'rain' ? 5 : 1);
@@ -1517,7 +1584,7 @@ function updateEnvironment(world: WorldState, dt: number, viewW: number, viewH: 
         });
       }
       // Drops 2 bonus star crystals on landing!
-      world.resources.crystal = Math.min(160, world.resources.crystal + 2);
+      deposit(world.resources, 'crystal', 2);
       world.meteors.splice(i, 1);
     }
   }
@@ -1623,6 +1690,7 @@ export function applyWorldTool(world: WorldState, tool: ToolType, gx: number, gy
     for (const b of world.buildings) {
       if (b.progress < 1 && Math.hypot(b.gx - gx, b.gy - gy) < 4) {
         b.progress = Math.min(1, b.progress + 0.22);
+        if (b.progress >= 1) finishConstruction(world, b);
       }
     }
     soundEngine.playPlop(480);
@@ -1680,6 +1748,7 @@ export function applyWorldTool(world: WorldState, tool: ToolType, gx: number, gy
     }
     if (!tile.buildingId) {
       tile.roadLevel = tile.roadLevel === 2 ? 0 : 2;
+      tile.handPaved = tile.roadLevel === 2;
       tile.protectedPark = false;
       world.terrainVersion += 1;
       soundEngine.playPlop(490);
@@ -1690,6 +1759,7 @@ export function applyWorldTool(world: WorldState, tool: ToolType, gx: number, gy
   if (tool === 'garden_park') {
     if (tile.terrain === 'water' || tile.buildingId) return;
     tile.protectedPark = true;
+    tile.handPaved = false;
     tile.roadLevel = 0;
     if (!tile.resource) {
       tile.resource = {
@@ -1734,6 +1804,7 @@ export function applyWorldTool(world: WorldState, tool: ToolType, gx: number, gy
     const used = new Set(world.villagers.map((v) => v.name));
     const v = createVillager(world, gx, gy, 'builder', used);
     world.villagers.push(v);
+    houseFamilies(world);
     soundEngine.playBuildDone();
     addChronicle(world, `新旅人「${v.name}」应召而来，加入了群岛建设！`, 'wonder');
     return;
@@ -1779,10 +1850,10 @@ export function triggerQuickMiracle(
       );
     }
   } else if (event === 'bless') {
-    world.resources.wood = Math.min(260, world.resources.wood + 14);
-    world.resources.stone = Math.min(260, world.resources.stone + 12);
-    world.resources.food = Math.min(260, world.resources.food + 16);
-    world.resources.herbs = Math.min(160, world.resources.herbs + 6);
+    deposit(world.resources, 'wood', 14);
+    deposit(world.resources, 'stone', 12);
+    deposit(world.resources, 'food', 16);
+    deposit(world.resources, 'herbs', 6);
     planNextCivilizationStep(world);
     addChronicle(world, '丰收赐福降临，仓库充盈，居民们加快了建设脚步！', 'wonder');
     soundEngine.playBuildDone();
@@ -1812,19 +1883,12 @@ export function stepWorld(
   world.shake = Math.max(0, world.shake - dt * 15);
   world.flash = Math.max(0, world.flash - dt * 2.4);
 
-  if (world.timeMode === 'realtime') {
-    world.timeOfDay = getRealtimeHours();
-    // Keep sky synced with real local clock, while ecology/seasons/life-cycle advance every ~4 min (= 1 terrarium day)
-    const prevEcoDay = Math.floor((world.elapsed - dt) / 240);
-    const curEcoDay = Math.floor(world.elapsed / 240);
-    if (curEcoDay > prevEcoDay) {
-      advanceDayAndSeason(world);
-    }
-  } else if (world.timeMode === 'fixed') {
-    // Lock lighting/sky at the user's chosen time of day, while village life & seasons continue naturally!
-    const prevEcoDay = Math.floor((world.elapsed - dt) / 240);
-    const curEcoDay = Math.floor(world.elapsed / 240);
-    if (curEcoDay > prevEcoDay) {
+  if (lifeTicks(world, Math.min(0.08, rawDt))) processLifeCycleDay(world);
+  if (world.timeMode !== 'cycle') {
+    if (world.timeMode === 'realtime') world.timeOfDay = getRealtimeHours();
+    world.ecologySeconds += dt;
+    if (world.ecologySeconds >= 240 - 1e-8) {
+      world.ecologySeconds = Math.max(0, world.ecologySeconds - 240);
       advanceDayAndSeason(world);
     }
   } else {

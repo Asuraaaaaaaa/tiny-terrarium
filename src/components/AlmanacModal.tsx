@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Award, Crosshair, Download, Edit3, Heart, Share2, Upload, Users, X } from 'lucide-react';
-import { roleLabel } from '../world/civilization';
+import { homes, residents } from '../world/households';
+import { buildingDisplayName, roleLabel } from '../world/civilization';
 import type { WorldState } from '../world/types';
 
 interface AlmanacModalProps {
@@ -10,7 +11,10 @@ interface AlmanacModalProps {
   onFocusVillager: (id: string) => void;
   onRenameVillager: (id: string, newName: string, honorTitle?: string) => void;
   onExportBottle: () => void;
-  onImportBottle: (fileText: string, asGuest: boolean) => void;
+  onImportBottle: (fileText: string, kind: 'guest' | 'replace' | 'realm', source: WorldState) => boolean;
+  onExportRealm: () => void;
+  readOnly: boolean;
+  onFavorite: (id: string) => void;
   onExitGuestMode: () => void;
   onClose: () => void;
 }
@@ -24,6 +28,9 @@ export function AlmanacModal({
   onFocusVillager,
   onRenameVillager,
   onExportBottle,
+  onExportRealm,
+  readOnly,
+  onFavorite,
   onImportBottle,
   onExitGuestMode,
   onClose,
@@ -35,21 +42,34 @@ export function AlmanacModal({
   const [importAsGuest, setImportAsGuest] = useState(true);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Group villagers by familyName
-  const families = new Map<string, typeof world.villagers>();
-  for (const v of world.villagers) {
-    const arr = families.get(v.familyName) ?? [];
-    arr.push(v);
-    families.set(v.familyName, arr);
-  }
+  const [pending, setPending] = useState<{ text: string; kind: 'replace' | 'realm'; name: string } | null>(null);
+  const [fileError, setFileError] = useState('');
+  const backupInput = useRef<HTMLInputElement | null>(null);
+  const families = homes(world).map(home => ({ home, members: residents(world, home) })).filter(f => f.members.length);
+  const unassigned = world.villagers.filter(v => !v.homeId);
   const memorials = world.buildings.filter((b) => b.kind === 'memorial');
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const applyFile = (text: string, kind: 'guest' | 'replace' | 'realm') => {
+    if (!onImportBottle(text, kind, world)) {
+      setPending(null);
+      setFileError('无法导入。请检查文件是否完整，并确认选择了对应的备份类型。');
+    }
+  };
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>, backup = false) => {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
-    const text = await file.text();
-    onImportBottle(text, importAsGuest);
-    e.target.value = '';
+    input.value = '';
+    setPending(null);
+    setFileError('');
+    try {
+      const text = await file.text();
+      if (!input.isConnected) return;
+      if (!backup && (importAsGuest || isGuestMode || readOnly)) applyFile(text, 'guest');
+      else setPending({ text, kind: backup ? 'realm' : 'replace', name: file.name });
+    } catch {
+      setFileError('文件无法读取，请重新选择。');
+    }
   };
 
   // Build SVG polyline path for history trends
@@ -85,7 +105,7 @@ export function AlmanacModal({
             居民花名册 ({world.villagers.length})
           </button>
           <button type="button" className={`icon-btn ${tab === 'families' ? 'active' : ''}`} onClick={() => setTab('families')}>
-            家族血脉 ({families.size} 姓)
+            住户与家谱 ({families.length} 户)
           </button>
           <button type="button" className={`icon-btn ${tab === 'charts' ? 'active' : ''}`} onClick={() => setTab('charts')}>
             兴衰曲线
@@ -97,7 +117,7 @@ export function AlmanacModal({
 
         {tab === 'roster' && (
           <div className="almanac-body">
-            {world.villagers.map((v) => {
+            {[...world.villagers].sort((a,b) => Number(!!b.favorite) - Number(!!a.favorite)).map((v) => {
               const isEdit = editingId === v.id;
               return (
                 <div key={v.id} className="roster-row">
@@ -132,12 +152,17 @@ export function AlmanacModal({
                       </div>
                     ) : (
                       <>
+                        <button type="button" className="favorite-btn" aria-pressed={!!v.favorite}
+                          title={v.favorite ? '取消关注' : '关注居民，航拍时优先寻找'}
+                          onClick={() => onFavorite(v.id)}>
+                          <Heart size={13} fill={v.favorite ? 'currentColor' : 'none'} />
+                        </button>
                         <strong>{v.name}</strong>
                         {v.honorTitle && <span className="trait-tag master">「{v.honorTitle}」</span>}
                         <span className="trait-tag">{roleLabel(v.role)}</span>
                         {v.skillXp >= 100 && <Award size={12} color="#ffe082" />}
                         <span className="meta-line">
-                          {v.ageDays}天 · 建{v.buildingsHelped} · 健{Math.round(v.health)}
+                          {v.ageDays}岁 · 建{v.buildingsHelped} · 健{Math.round(v.health)}
                         </span>
                       </>
                     )}
@@ -178,9 +203,9 @@ export function AlmanacModal({
 
         {tab === 'families' && (
           <div className="almanac-body">
-            {Array.from(families.entries()).map(([fam, members]) => (
-              <div key={fam} className="family-card">
-                <div className="family-card-title">「{fam}」氏家族 · {members.length} 人</div>
+            {families.map(({ home, members }) => (
+              <div key={home.id} className="family-card">
+                <div className="family-card-title">{buildingDisplayName(home)} · {home.gx}, {home.gy}　{members.length}/{home.level + 2} 人</div>
                 <div className="family-members">
                   {members.map((m) => (
                     <div key={m.id} className="meta-line">
@@ -191,12 +216,17 @@ export function AlmanacModal({
                           <Heart size={10} style={{ display: 'inline', color: '#ff8da1' }} /> 伴侣 {m.partnerName}
                         </span>
                       )}
+                      {m.parents.length > 0 && <span> · 父母 {m.parents.join('、')}</span>}
+                      {m.mentorName && <span> · 师从 {m.mentorName}</span>}
                       {m.children.length > 0 && <span> · 子女：{m.children.join('、')}</span>}
                     </div>
                   ))}
                 </div>
               </div>
             ))}
+            {unassigned.length > 0 && (
+              <div className="meta-line">暂居营地 · {unassigned.map(v => v.name).join('、')}</div>
+            )}
             {memorials.length > 0 && (
               <div className="family-card">
                 <div className="family-card-title">🕯️ 山坡星辰纪念园（已故 {world.deceasedCount} 位先辈）</div>
@@ -241,7 +271,7 @@ export function AlmanacModal({
         {tab === 'bottle' && (
           <div className="almanac-body">
             <div className="thought-quote" style={{ marginTop: 0 }}>
-              把你的微境群岛封装成一只 <code>.terrarium</code> 漂流瓶文件：既可以换电脑无缝迁移，也能发给朋友，让他们以「游客模式」来你的 5 岛蒸汽城做客！
+              漂流瓶只分享当前小镇。换电脑时请导出全部部落，备份包含各部落居民、建筑和年鉴，不含相册。
             </div>
 
             {isGuestMode && (
@@ -265,7 +295,8 @@ export function AlmanacModal({
                 <label className="meta-line" style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
                   <input
                     type="checkbox"
-                    checked={importAsGuest}
+                    checked={importAsGuest || isGuestMode || readOnly}
+                    disabled={isGuestMode || readOnly}
                     onChange={(e) => setImportAsGuest(e.target.checked)}
                   />
                   以「游客模式」参观（不覆盖我自己原本的小镇存档）
@@ -286,6 +317,23 @@ export function AlmanacModal({
                   打开朋友的 .terrarium 漂流瓶
                 </button>
               </div>
+              {!isGuestMode && <div className="studio-row">
+                {!readOnly && <button type="button" className="icon-btn" onClick={onExportRealm}>
+                  <Download size={13}/> 导出全部部落
+                </button>}
+                <input ref={backupInput} type="file" accept=".json" hidden onChange={e => void handleFileChange(e, true)} />
+                <button type="button" className="icon-btn" onClick={() => backupInput.current?.click()}>
+                  <Upload size={13}/> 恢复完整备份
+                </button>
+              </div>}
+              {fileError && <div role="alert" className="meta-line">{fileError}</div>}
+              {pending && <div className="family-card" role="alert">
+                <p>用「{pending.name}」替换{pending.kind === 'realm' ? '全部部落' : world.tribeName}？请先导出备份。</p>
+                <div className="studio-row">
+                  <button type="button" className="icon-btn" onClick={() => setPending(null)}>取消</button>
+                  <button type="button" className="icon-btn danger" onClick={() => applyFile(pending.text, pending.kind)}>确认替换</button>
+                </div>
+              </div>}
             </div>
           </div>
         )}

@@ -18,7 +18,11 @@ export function drawGrove(ctx: CanvasRenderingContext2D, w: WorldState, tile: Ti
     if (snow || (w.tribeId === 'tribe_lindong' && seed % 3 === 0)) index = 10 + seed % 2;
     else if (w.tribeId === 'tribe_lindong') index = 8 + seed % 2;
     else if (w.tribeId === 'tribe_chitong') index = seed % 4 === 0 ? 8 : 6 + seed % 2;
-    else if (w.tribeId === 'tribe_yingxue') index = seed % 5 === 0 ? 3 : seed % 3 ? 5 : 4;
+    else if (w.tribeId === 'tribe_yingxue') {
+      const orchard = Math.sin(tile.gx * .49 + tile.gy * .37) + Math.cos(tile.gy * .69);
+      index = orchard < -.62 ? 3 : w.season === 'autumn' && orchard > .9 ? 6 :
+        w.season === 'summer' && (seed & 1) ? 0 : seed % 3 ? 5 : 4;
+    }
     else if (w.tribeId === 'tribe_xingqiong') index = seed % 5 === 0 ? 5 : seed % 3 === 0 ? 4 : 10 + (seed % 2);
     else if (w.season === 'autumn' && !conifer) index = (seed % 5 === 0 ? 0 : 6 + seed % 2);
     else if (park || w.biome === 'sakura' && seed % 3) index = seed % 3 ? 5 : 4;
@@ -31,7 +35,9 @@ export function drawGrove(ctx: CanvasRenderingContext2D, w: WorldState, tile: Ti
   const sprite = flowers ? getSprite('props', w.season === 'autumn' ? 12 : 14) : getSprite('nature', index);
   if (!sprite) return false;
   const size = (.78 + ((seed >> 8) & 31) / 77) * Math.max(.28, r.growth) * s;
-  const height = (heights[index] ?? (stone ? 12 : 10)) * size;
+  const ridge = Math.sin(tile.gx * .91 + tile.gy * .37) + Math.cos(tile.gy * .79);
+  const rockHeight = tile.roadLevel ? 6 : (ridge > .86 ? 17 : ridge < -.32 ? 6 : 10) + (seed % 5);
+  const height = (heights[index] ?? (stone ? rockHeight : 10)) * size;
   const width = height * sprite.w / sprite.h;
   // Jitter within the footprint, retaining the original tile for selection/pathing.
   x += (((seed >> 16) & 15) - 7) * s;

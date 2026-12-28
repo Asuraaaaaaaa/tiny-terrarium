@@ -1,3 +1,4 @@
+import { roofLift } from './villageArt';
 import { tileAt } from '../world/mapGen';
 import type { Tile, ToolType, WorldCeremony, WorldState } from '../world/types';
 import { drawFestivalBalloon } from './actorVessels';
@@ -75,6 +76,7 @@ export class SceneRenderer {
     showBubbles: boolean,
     dpr = Math.min(window.devicePixelRatio || 1, 2),
     hover?: HoverCursorState | null,
+    economy = false,
   ): void {
     const viewW = canvas.clientWidth;
     const viewH = canvas.clientHeight;
@@ -105,7 +107,7 @@ export class SceneRenderer {
     }
 
     // 2. Blit cached static 2.5D archipelago terrain (ultra-fast single drawImage!)
-    this.terrainCache.setPixelBudget(showBubbles ? 6_400_000 : 4_800_000, true);
+    this.terrainCache.setPixelBudget(showBubbles ? 6_400_000 : economy ? 3_100_000 : 4_800_000, true);
     const cachedTerrain = this.terrainCache.getCanvas(world);
     const drawX = viewW * 0.5 + (cam.panX - this.terrainCache.originX) * cam.zoom;
     const drawY = viewH * 0.52 + (cam.panY - this.terrainCache.originY) * cam.zoom;
@@ -119,6 +121,7 @@ export class SceneRenderer {
 
     // 3. Dynamic animated water shimmers, soft waterfront reflections, wakes, wet roads & snow tracks
     const s = cam.zoom;
+    const overview = !showBubbles && s < 1.18;
     this.drawWaterReflections(ctx, world, cam, viewW, viewH, atmo);
     this.drawWaterWakes(ctx, world, cam, viewW, viewH);
     this.drawWetRoadSheen(ctx, world, cam, viewW, viewH, pal.snowCovered, atmo.nightFactor);
@@ -133,6 +136,7 @@ export class SceneRenderer {
     const hasDriftingFoliage = world.season === 'spring' || world.season === 'autumn';
     const petalPts: Array<[number, number]> = [];
     for (const t of this.terrainCache.waterShimmerTiles) {
+      if ((economy || overview) && (t.gx + t.gy) % 3 === 1) continue;
       const pos = gridToScreen(t.gx, t.gy, 0, cam, viewW, viewH, world.gridW, world.gridH);
       if (pos.x < -40 || pos.x > viewW + 40 || pos.y < -40 || pos.y > viewH + 40) continue;
       const wave = Math.sin(world.elapsed * 2.3 + t.gx * 0.9 + t.gy * 0.7) * 4 * s;
@@ -223,6 +227,9 @@ export class SceneRenderer {
       const t = tileAt(world, b.gx, b.gy);
       if (!t?.unlocked) continue;
       const isSelected = world.selectedBuildingId === b.id;
+      // Cull before measuring occlusion or scheduling a foreground repaint.
+      const pos = gridToScreen(b.gx, b.gy, t.elevation, cam, viewW, viewH, world.gridW, world.gridH);
+      if (!inView(pos.x, pos.y)) continue;
       if (!isSelected && this.terrainCache.bakedBuilding(b.id)) {
         // Static building is already baked into TerrainCache.composite!
         // Only repaint it in the depth pass if a dynamic actor is immediately behind it.
@@ -232,8 +239,6 @@ export class SceneRenderer {
           continue;
         }
       }
-      const pos = gridToScreen(b.gx, b.gy, t.elevation, cam, viewW, viewH, world.gridW, world.gridH);
-      if (!inView(pos.x, pos.y)) continue;
       items.push({
         depth: b.gx + b.gy + 0.35,
         draw: () =>
@@ -307,7 +312,7 @@ export class SceneRenderer {
       if (!inView(pos.x, pos.y)) continue;
       items.push({
         depth: pet.gx + pet.gy + 0.44,
-        draw: () => drawPet(ctx, pet, pos.x, pos.y, s, world.selectedPetId === pet.id),
+        draw: () => drawPet(ctx, pet, pos.x, pos.y - roofLift(world,pet) * s, s, world.selectedPetId === pet.id),
       });
     }
 
@@ -343,6 +348,7 @@ export class SceneRenderer {
               ? 'alpine'
               : 'valley';
     for (const w of world.wildlife) {
+      if (w.kind === 'firefly' && atmo.nightFactor < .22) continue;
       const t = tileAt(world, w.gx, w.gy);
       if (w.kind !== 'bird' && (!t || !t.unlocked)) continue;
       if ((w.kind === 'boat' || w.kind === 'duck') && t?.bridge) continue;
@@ -374,15 +380,15 @@ export class SceneRenderer {
     this.drawEraFlourishes(ctx, world, cam, viewW, viewH, atmo.nightFactor);
 
     // 4.6 Chimney smoke, morning valley mist & rain surface ripples
-    this.lighting.drawRainSurfaceRipples(ctx, world, cam, viewW, viewH);
+    if (!economy) this.lighting.drawRainSurfaceRipples(ctx, world, cam, viewW, viewH);
     this.lighting.drawChimneySmoke(ctx, world, cam, viewW, viewH, pal.snowCovered, atmo.nightFactor);
-    this.lighting.drawMorningMist(ctx, viewW, viewH, world, atmo);
+    if (!economy) this.lighting.drawMorningMist(ctx, viewW, viewH, world, atmo);
 
     // 5 & 6. Offscreen twilight/night lighting pass (localized warm cutouts + halos), dappled sun, god rays & seasonal decor
     this.lighting.renderLightingPass(ctx, world, cam, viewW, viewH, atmo);
     this.drawNightAuroraRibbon(ctx, viewW, viewH, world, atmo);
-    this.lighting.drawDappledSunlight(ctx, world, cam, viewW, viewH, atmo, pal.snowCovered);
-    this.drawVolumetricGodRays(ctx, viewW, viewH, world);
+    if (!economy) this.lighting.drawDappledSunlight(ctx, world, cam, viewW, viewH, atmo, pal.snowCovered);
+    if (!economy) this.drawVolumetricGodRays(ctx, viewW, viewH, world);
     this.drawPomodoroBeacon(ctx, world, cam, viewW, viewH);
     this.drawSeasonalDecor(ctx, world, cam, viewW, viewH, pal.snowCovered, atmo.nightFactor);
 
@@ -1362,7 +1368,7 @@ export class SceneRenderer {
       const t = tileAt(world, pet.gx, pet.gy);
       const pos = gridToScreen(pet.gx, pet.gy, t?.bridge ? bridgeElevation(world, t, pet.gx, pet.gy) : t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
       const bx = pos.x;
-      const by = pos.y - 14 * cam.zoom - 9;
+      const by = pos.y - (14 + roofLift(world,pet)) * cam.zoom - 9;
       const alpha = Math.min(1, pet.bubble.ttl * 1.4);
       const textW = ctx.measureText(pet.bubble.text).width;
       const bw = textW + 12;

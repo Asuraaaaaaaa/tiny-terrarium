@@ -1,5 +1,8 @@
+import { lifeTicks } from './lifeClock';
+import { deposit } from './resources';
+import { finishConstruction } from './houses';
 import { buildingDisplayName, evaluateEraProgress, planNextCivilizationStep } from './civilization';
-import { addChronicle, advanceDayAndSeason, runStorytellerBeat } from './storyteller';
+import { addChronicle, advanceDayAndSeason, processLifeCycleDay, runStorytellerBeat } from './storyteller';
 import { SEASON_LABEL, type OfflineReport, type WorldState } from './types';
 
 export function simulateOfflineProgress(world: WorldState, nowMs = Date.now()): OfflineReport | null {
@@ -7,17 +10,23 @@ export function simulateOfflineProgress(world: WorldState, nowMs = Date.now()): 
   const elapsedMinutes = Math.floor(diffMs / 60000);
   if (elapsedMinutes < 2) return null;
 
-  const cappedMinutes = Math.min(elapsedMinutes, 48 * 60);
-  const ticks = Math.max(1, Math.min(36, Math.floor(cappedMinutes / 8)));
+  // Keep partial shifts between visits. One shift lasts eight minutes, six
+  // shifts make a village day. Bound unattended changes to six village days.
+  const seconds = diffMs / 1000;
+  const total = world.offlineSeconds + Math.min(36 * 480, seconds);
+  const firstShift = Math.floor(world.offlineSeconds / 480);
+  const ticks = Math.floor(total / 480) - firstShift;
+  world.offlineSeconds = total % (6 * 480);
+  const startDay = world.dayCount;
+  const before = { ...world.resources };
 
   const startEra = world.era;
   const startPop = world.villagers.length;
   const startDead = world.deceasedCount;
   const startZones = world.unlockedZones.length;
 
-  let woodGained = 0;
-  let stoneGained = 0;
-  let foodGained = 0;
+  const birthdays = lifeTicks(world, Math.min(seconds, 48 * 3600));
+  for (let i = 0; i < birthdays; i++) processLifeCycleDay(world);
   const completedNames: string[] = [];
 
   for (let i = 0; i < ticks; i++) {
@@ -30,19 +39,16 @@ export function simulateOfflineProgress(world: WorldState, nowMs = Date.now()): 
     const fGain = Math.round(farmers * (world.season === 'winter' ? 0.6 : 1.9));
     const sGain = hasQuarry ? Math.round((miners + 1) * 1.6) : world.era >= 2 ? 1 : 0;
 
-    world.resources.wood = Math.min(240, world.resources.wood + wGain);
-    world.resources.food = Math.min(240, world.resources.food + fGain);
-    world.resources.stone = Math.min(240, world.resources.stone + sGain);
-    world.resources.herbs = Math.min(120, world.resources.herbs + 1);
-    woodGained += wGain;
-    foodGained += fGain;
-    stoneGained += sGain;
+    deposit(world.resources, 'wood', wGain);
+    deposit(world.resources, 'food', fGain);
+    deposit(world.resources, 'stone', sGain);
+    deposit(world.resources, 'herbs', 1);
 
     for (const b of world.buildings) {
       if (b.progress < 1) {
         b.progress = Math.min(1, b.progress + 0.5);
         if (b.progress >= 1) {
-          b.level = b.targetLevel;
+          finishConstruction(world, b);
           if (b.builtBy.length === 0 && world.villagers.length > 0) {
             b.builtBy.push(world.villagers[0].name);
           }
@@ -54,15 +60,21 @@ export function simulateOfflineProgress(world: WorldState, nowMs = Date.now()): 
     planNextCivilizationStep(world);
     evaluateEraProgress(world);
 
-    if (i % 6 === 3) {
+    if ((firstShift + i + 1) % 6 === 0) {
       advanceDayAndSeason(world);
       runStorytellerBeat(world);
     }
   }
 
-  const daysPassed = Math.max(0, Math.floor(ticks / 6));
+  const daysPassed = world.dayCount - startDay;
   const summaryLines: string[] = [];
-  summaryLines.push(`当前季节「${SEASON_LABEL[world.season]}」· 采集木材 +${woodGained}、石料 +${stoneGained}、粮食 +${foodGained}`);
+  const labels = { wood: '木材', stone: '石料', food: '粮食', herbs: '草药', crystal: '水晶' };
+  const ledger = (Object.keys(labels) as (keyof typeof labels)[]).flatMap(key => {
+    const delta = world.resources[key] - before[key];
+    return delta ? [labels[key] + (delta > 0 ? ' +' : ' ') + delta] : [];
+  });
+  summaryLines.push(`${SEASON_LABEL[world.season]} · 过去 ${daysPassed} 个村庄日 · ${ledger.length ? '库存净变动 ' + ledger.join('、') : '库存未变'}`);
+  if (seconds > 36 * 480) summaryLines.push('本次离线生产与季节最多结算 6 个村庄日，日常与长伴模式的年龄最多推进 48 小时。');
   if (completedNames.length > 0) {
     summaryLines.push(`落成 / 升级：${Array.from(new Set(completedNames)).slice(0, 4).join('、')}`);
   }

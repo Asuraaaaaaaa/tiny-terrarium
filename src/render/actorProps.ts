@@ -61,6 +61,7 @@ export function propFor(v: Villager, wedding: Wedding, walking: boolean) {
   if (wedding === 'groom') return 'none';
   if (v.task === 'mourn') return 'lilies';
   if (v.carrying) return 'cargo';
+  if (v.task === 'angling' && !walking) return 'fishing';
   if (v.task === 'hobby' && !walking) return v.hobby;
   if (v.task === 'extinguish') return 'bucket';
   if (v.task === 'heal') return 'flask';

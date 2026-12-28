@@ -58,6 +58,7 @@ const TASK_LABEL: Record<VillagerTask, string> = {
   warm: '围坐灯火夜话',
   skate: '在冰面快乐滑冰 ⛸️',
   pet_care: '蹲下投喂路边萌宠 🐾',
+  angling: '在暮色里垂钓',
   hobby: '沉浸在兴趣爱好中 ✨',
   event_hangout: '在社区夜生活凑热闹 🎉',
   attend_ceremony: '参加部落生老病死仪式 💐',
@@ -273,7 +274,7 @@ export function Inspector({
           </div>
 
           <div className="meta-line">
-            {NEIGHBORHOOD_META[selectedVillager.neighborhood].name} · {STAGE_LABEL[selectedVillager.stage]} · {selectedVillager.ageDays}/{selectedVillager.maxAgeDays} 天
+            {NEIGHBORHOOD_META[selectedVillager.neighborhood].name} · {STAGE_LABEL[selectedVillager.stage]} · {selectedVillager.ageDays}/{selectedVillager.maxAgeDays} 岁
           </div>
           <div className="meta-line">
             爱好：
@@ -385,9 +386,12 @@ export function Inspector({
           </div>
           {selectedBuilding.kind === 'house' && selectedBuilding.level < 6 && (
             <div className="meta-line" style={{ marginTop: 4 }}>
-              升级路线：茅草 → 原木 → 红砖 → 洋房 → 花房公馆 → 铜顶蒸汽阁楼
+              {selectedBuilding.level < 4 ? '四级时，根据住户和周边街区确定宅院样式。' : '扩建时保留原有宅院样式，增加庭院细节。'}
             </div>
           )}
+          {selectedBuilding.homeHistory?.slice(0, 3).map((line, i) => (
+            <div className="meta-line" key={i}>{line}</div>
+          ))}
           {selectedBuilding.kind === 'clinic' && (
             <div className="meta-line" style={{ marginTop: 4 }}>
               累计治愈病患：<strong>{selectedBuilding.curedCount ?? 0}</strong> 人次

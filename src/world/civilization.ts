@@ -1,3 +1,6 @@
+import { expectantCouple, homes, houseFamilies } from './households';
+import { houseNames } from './houses';
+import { siteAffinity } from './streets';
 import { createVillager, nextId, tileAt } from './mapGen';
 import { findOrganicRoadPath } from './pathfinding';
 import { rebuildSkyCrafts } from './persistence';
@@ -62,7 +65,10 @@ export function wonderStageName(level: number): string {
 
 export function buildingDisplayName(b: Building): string {
   if (b.kind === 'windmill' && b.millDrive === 'water') return '河谷水磨坊';
-  if (b.kind === 'house') return `Lv.${b.level} ${houseLevelName(b.level)}`;
+  if (b.kind === 'house') {
+    const name = b.facade === undefined ? undefined : houseNames[b.facade];
+    return `Lv.${b.level} ${name ?? houseLevelName(b.level)}`;
+  }
   if (b.kind === 'sky_wonder') return wonderStageName(b.level);
   return BUILDING_NAMES[b.kind];
 }
@@ -196,6 +202,7 @@ export function evaluateEraProgress(world: WorldState): void {
 
 function findBuildSite(
   world: WorldState,
+  kind: BuildingKind,
   opts: {
     zone?: IslandZone;
     preferNearWater?: boolean;
@@ -227,7 +234,7 @@ function findBuildSite(
 
   for (const t of world.tiles) {
     if (!t.unlocked || t.terrain === 'water' || t.terrain === 'sky_void' || t.buildingId) continue;
-    if (t.protectedPark) continue;
+    if (t.protectedPark || t.handPaved) continue;
     if (opts.zone && t.zone !== opts.zone) continue;
     if (!opts.zone && t.zone === 'sky_isle') continue;
 
@@ -248,7 +255,8 @@ function findBuildSite(
 
     let score = -Math.hypot(t.gx - centerX, t.gy - centerY) * (opts.nearCenter ? 2.0 : 0.9);
     if (t.resource) score -= opts.preferForest && t.resource.type === 'tree' ? 0 : 3.2;
-    if (t.roadLevel > 0) score -= 2;
+    if (t.roadLevel > 0) score -= 7;
+    score += siteAffinity(world, t, kind);
     if (t.terrain === 'grass') score += 3;
     if (opts.preferForest && t.terrain === 'forest_floor') score += 6;
     if (opts.preferStone && t.terrain === 'stone') score += 8;
@@ -297,73 +305,7 @@ function connectWithRoad(world: WorldState, gx: number, gy: number): void {
   if (changed) world.terrainVersion += 1;
 }
 
-/**
- * Reclaims redundant 2x2 stone road blocks and far-flung wilderness dead-ends
- * into natural meadow/garden pockets while preserving every building & bridge link.
- */
-export function pruneRedundantRoads(world: WorldState): number {
-  let reclaimed = 0;
-  const nearBuilding = (gx: number, gy: number, r: number) =>
-    world.buildings.some((b) => Math.hypot(b.gx - gx, b.gy - gy) <= r);
-  const nearBridge = (gx: number, gy: number) => {
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        if (tileAt(world, gx + dx, gy + dy)?.bridge) return true;
-      }
-    }
-    return false;
-  };
-
-  // Pass 1: Break dense 2x2 stone plazas away from the central hub into organic lanes + pocket gardens
-  for (let gy = 1; gy < world.gridH - 1; gy++) {
-    for (let gx = 1; gx < world.gridW - 1; gx++) {
-      const a = tileAt(world, gx, gy);
-      const b = tileAt(world, gx + 1, gy);
-      const c = tileAt(world, gx, gy + 1);
-      const d = tileAt(world, gx + 1, gy + 1);
-      if (!a || !b || !c || !d) continue;
-      if (a.roadLevel > 0 && b.roadLevel > 0 && c.roadLevel > 0 && d.roadLevel > 0) {
-        // Pick a safe corner tile inside the 2x2 block that doesn't touch a bridge or building directly
-        const candidate = [d, c, b, a].find(
-          (t) => !t.bridge && !t.buildingId && !nearBridge(t.gx, t.gy) && !nearBuilding(t.gx, t.gy, 1.45),
-        );
-        if (candidate) {
-          candidate.roadLevel = 0;
-          candidate.footTraffic = 0;
-          if ((candidate.gx * 13 + candidate.gy * 7 + world.seed) % 4 === 0 && !candidate.resource) {
-            candidate.protectedPark = true;
-          }
-          reclaimed += 1;
-        }
-      }
-    }
-  }
-
-  // Pass 2: Soften outer wilderness stone spurs (>5.5 tiles from any building & bridge) back to grass/dirt
-  for (const t of world.tiles) {
-    if (!t.unlocked || t.bridge || t.buildingId || t.roadLevel === 0) continue;
-    if (nearBridge(t.gx, t.gy) || nearBuilding(t.gx, t.gy, 5.2)) continue;
-    let cardinalRoads = 0;
-    if (tileAt(world, t.gx + 1, t.gy)?.roadLevel) cardinalRoads++;
-    if (tileAt(world, t.gx - 1, t.gy)?.roadLevel) cardinalRoads++;
-    if (tileAt(world, t.gx, t.gy + 1)?.roadLevel) cardinalRoads++;
-    if (tileAt(world, t.gx, t.gy - 1)?.roadLevel) cardinalRoads++;
-    if (cardinalRoads <= 1) {
-      t.roadLevel = 0;
-      t.footTraffic = 0;
-      reclaimed += 1;
-    } else if (t.roadLevel === 2) {
-      // Keep scenic backcountry trails as warm dirt footpaths instead of heavy stone slabs
-      t.roadLevel = 1;
-      reclaimed += 1;
-    }
-  }
-
-  if (reclaimed > 0) {
-    world.terrainVersion += 1;
-  }
-  return reclaimed;
-}
+export { pruneRedundantRoads } from './streets';
 
 export function placeProject(world: WorldState, kind: BuildingKind, gx: number, gy: number): Building {
   const t = tileAt(world, gx, gy);
@@ -412,19 +354,21 @@ function pickAdaptiveRole(world: WorldState): VillagerRole {
 }
 
 export function maybeInviteSettler(world: WorldState): boolean {
-  const houses = world.buildings.filter((b) => b.kind === 'house' && b.progress >= 1);
-  const cap = Math.min(26, houses.reduce((s, h) => s + h.level + 2, 3));
-  if (world.villagers.length >= cap || world.resources.food < 18) return false;
+  if (world.villagers.length >= 26 || world.resources.food < 18) return false;
+  const houses = homes(world);
+  const cap = Math.min(26, houses.reduce((s, h) => s + h.level + 2, 0));
+  if (world.villagers.length >= cap) return false;
+  // Let local families grow before filling the last bed with a new arrival.
+  if (world.villagers.length === cap - 1 && world.resources.food >= 20 && expectantCouple(world)) return false;
 
   world.resources.food -= 10;
   const used = new Set(world.villagers.map((v) => v.name));
   const role = pickAdaptiveRole(world);
   const hub = world.buildings.find((b) => b.kind === 'campfire') ?? houses[0];
   const v = createVillager(world, hub ? hub.gx : 17, hub ? hub.gy + 1 : 20, role, used);
-  const openHome = houses.find((h) => world.villagers.filter((m) => m.homeId === h.id).length < h.level + 2);
-  if (openHome) v.homeId = openHome.id;
   v.bubble = { text: '慕名而来!', ttl: 3.6 };
   world.villagers.push(v);
+  houseFamilies(world);
   addChronicle(world, `远方旅人「${v.name}」定居小镇，担任${roleLabel(role)}。`, 'growth');
   return true;
 }
@@ -450,7 +394,7 @@ export function planNextCivilizationStep(world: WorldState): void {
   // Crisis 1: Illness active or winter approaching -> prioritize Clinic!
   const hasSick = world.villagers.some((v) => v.illness !== 'none');
   if ((hasSick || world.season === 'autumn' || world.era >= 2) && !world.buildings.some((b) => b.kind === 'clinic') && wood >= 12) {
-    const spot = findBuildSite(world, { nearCenter: true, minBuildingDist: 2.1 });
+    const spot = findBuildSite(world, 'clinic', { nearCenter: true, minBuildingDist: 2.1 });
     if (spot) {
       world.resources.wood -= 12;
       placeProject(world, 'clinic', spot.gx, spot.gy);
@@ -461,7 +405,7 @@ export function planNextCivilizationStep(world: WorldState): void {
 
   // Crisis 2: Beasts spotted or frontier threat -> prioritize Watchtower & defensive Fence!
   if ((world.beasts.length > 0 || world.era >= 2) && world.buildings.filter((b) => b.kind === 'watchtower').length < (world.era >= 4 ? 2 : 1) && wood >= 12) {
-    const spot = findBuildSite(world, { preferForest: true, minBuildingDist: 2.4 });
+    const spot = findBuildSite(world, 'watchtower', { preferForest: true, minBuildingDist: 2.4 });
     if (spot) {
       world.resources.wood -= 12;
       placeProject(world, 'watchtower', spot.gx, spot.gy);
@@ -471,7 +415,7 @@ export function planNextCivilizationStep(world: WorldState): void {
   }
 
   if (world.beasts.length > 0 && world.buildings.filter((b) => b.kind === 'fence').length < 3 && wood >= 6) {
-    const spot = findBuildSite(world, { minBuildingDist: 1.8 });
+    const spot = findBuildSite(world, 'fence', { minBuildingDist: 1.8 });
     if (spot) {
       world.resources.wood -= 6;
       placeProject(world, 'fence', spot.gx, spot.gy);
@@ -483,7 +427,7 @@ export function planNextCivilizationStep(world: WorldState): void {
   const desiredFarms = world.season === 'autumn' || food < 24 ? 4 : world.era >= 3 ? 3 : 2;
   if (world.buildings.filter((b) => b.kind === 'farm').length < desiredFarms && wood >= 8) {
     const useEast = world.unlockedZones.includes('east_farmland');
-    const spot = findBuildSite(world, { zone: useEast ? 'east_farmland' : 'heartland', minBuildingDist: 2.0 });
+    const spot = findBuildSite(world, 'farm', { zone: useEast ? 'east_farmland' : 'heartland', minBuildingDist: 2.0 });
     if (spot) {
       world.resources.wood -= 8;
       placeProject(world, 'farm', spot.gx, spot.gy);
@@ -495,7 +439,7 @@ export function planNextCivilizationStep(world: WorldState): void {
   // === ORGANIC INFRASTRUCTURE & ISLAND EXPANSION ===
 
   if (!world.buildings.some((b) => b.kind === 'storehouse') && wood >= 10) {
-    const spot = findBuildSite(world, { nearCenter: true, minBuildingDist: 2.2 });
+    const spot = findBuildSite(world, 'storehouse', { nearCenter: true, minBuildingDist: 2.2 });
     if (spot) {
       world.resources.wood -= 10;
       placeProject(world, 'storehouse', spot.gx, spot.gy);
@@ -508,8 +452,8 @@ export function planNextCivilizationStep(world: WorldState): void {
   if (world.era >= 5) {
     if (!world.buildings.some((b) => b.kind === 'steam_works') && wood >= 20 && stone >= 24) {
       const spot =
-        findBuildSite(world, { zone: 'north_highland', minBuildingDist: 2.4 }) ??
-        findBuildSite(world, { zone: 'east_farmland', minBuildingDist: 2.4 });
+        findBuildSite(world, 'steam_works', { zone: 'north_highland', minBuildingDist: 2.4 }) ??
+        findBuildSite(world, 'steam_works', { zone: 'east_farmland', minBuildingDist: 2.4 });
       if (spot) {
         world.resources.wood -= 20;
         world.resources.stone -= 24;
@@ -521,8 +465,8 @@ export function planNextCivilizationStep(world: WorldState): void {
 
     if (!world.buildings.some((b) => b.kind === 'balloon_port') && wood >= 22 && stone >= 18) {
       const spot =
-        findBuildSite(world, { zone: 'south_harbor', minBuildingDist: 2.5 }) ??
-        findBuildSite(world, { zone: 'east_farmland', minBuildingDist: 2.5 });
+        findBuildSite(world, 'balloon_port', { zone: 'south_harbor', minBuildingDist: 2.5 }) ??
+        findBuildSite(world, 'balloon_port', { zone: 'east_farmland', minBuildingDist: 2.5 });
       if (spot) {
         world.resources.wood -= 22;
         world.resources.stone -= 18;
@@ -548,7 +492,7 @@ export function planNextCivilizationStep(world: WorldState): void {
   if (world.era >= 6) {
     const wonder = world.buildings.find((b) => b.kind === 'sky_wonder');
     if (!wonder && world.unlockedZones.includes('sky_isle') && stone >= 26) {
-      const spot = findBuildSite(world, { zone: 'sky_isle', minBuildingDist: 1.5 });
+      const spot = findBuildSite(world, 'sky_wonder', { zone: 'sky_isle', minBuildingDist: 1.5 });
       if (spot) {
         world.resources.stone -= 26;
         placeProject(world, 'sky_wonder', spot.gx, spot.gy);
@@ -593,7 +537,7 @@ export function planNextCivilizationStep(world: WorldState): void {
   if (houses.length < maxHouses && wood >= 12 && !waitingUpgrade) {
     const zones: IslandZone[] = world.unlockedZones.filter((z) => z !== 'sky_isle');
     const pickZone = zones[houses.length % zones.length];
-    const spot = findBuildSite(world, { zone: pickZone, nearCenter: true, minBuildingDist: 2.3 });
+    const spot = findBuildSite(world, 'house', { zone: pickZone, nearCenter: true, minBuildingDist: 2.3 });
     if (spot) {
       world.resources.wood -= 12;
       placeProject(world, 'house', spot.gx, spot.gy);
@@ -605,7 +549,7 @@ export function planNextCivilizationStep(world: WorldState): void {
   // Era 2+: Lumber camp, Lv.2 Timber House, East Bridge, Quarry
   if (world.era >= 2) {
     if (!world.buildings.some((b) => b.kind === 'lumber_camp') && wood >= 12) {
-      const spot = findBuildSite(world, { preferForest: true, minBuildingDist: 2.2 });
+      const spot = findBuildSite(world, 'lumber_camp', { preferForest: true, minBuildingDist: 2.2 });
       if (spot) {
         world.resources.wood -= 12;
         placeProject(world, 'lumber_camp', spot.gx, spot.gy);
@@ -630,7 +574,7 @@ export function planNextCivilizationStep(world: WorldState): void {
     }
 
     if (world.unlockedZones.includes('east_farmland') && !world.buildings.some((b) => b.kind === 'quarry') && wood >= 14) {
-      const spot = findBuildSite(world, { zone: 'east_farmland', preferStone: true, minBuildingDist: 2.2 });
+      const spot = findBuildSite(world, 'quarry', { zone: 'east_farmland', preferStone: true, minBuildingDist: 2.2 });
       if (spot) {
         world.resources.wood -= 14;
         placeProject(world, 'quarry', spot.gx, spot.gy);
@@ -658,7 +602,7 @@ export function planNextCivilizationStep(world: WorldState): void {
     }
 
     if (!world.buildings.some((b) => b.kind === 'dock') && wood >= 12) {
-      const spot = findBuildSite(world, { preferNearWater: true, minBuildingDist: 2.0 });
+      const spot = findBuildSite(world, 'dock', { preferNearWater: true, minBuildingDist: 2.0 });
       if (spot) {
         world.resources.wood -= 12;
         placeProject(world, 'dock', spot.gx, spot.gy);
@@ -669,9 +613,9 @@ export function planNextCivilizationStep(world: WorldState): void {
 
     if (!world.buildings.some((b) => b.kind === 'windmill') && wood >= 14 && stone >= 10) {
       const bank = world.tribeId === 'tribe_qinglan'
-        ? findBuildSite(world, { zone: 'east_farmland', preferNearWater: true, minBuildingDist: 2.5 })
+        ? findBuildSite(world, 'windmill', { zone: 'east_farmland', preferNearWater: true, minBuildingDist: 2.5 })
         : null;
-      const spot = bank ?? findBuildSite(world, { zone: 'east_farmland', minBuildingDist: 2.5 });
+      const spot = bank ?? findBuildSite(world, 'windmill', { zone: 'east_farmland', minBuildingDist: 2.5 });
       if (spot) {
         world.resources.wood -= 14;
         world.resources.stone -= 10;
@@ -683,7 +627,7 @@ export function planNextCivilizationStep(world: WorldState): void {
     }
 
     if (!world.buildings.some((b) => b.kind === 'market') && wood >= 14 && stone >= 8) {
-      const spot = findBuildSite(world, { nearCenter: true, minBuildingDist: 2.2 });
+      const spot = findBuildSite(world, 'market', { nearCenter: true, minBuildingDist: 2.2 });
       if (spot) {
         world.resources.wood -= 14;
         world.resources.stone -= 8;
@@ -693,7 +637,7 @@ export function planNextCivilizationStep(world: WorldState): void {
     }
 
     if (!world.buildings.some((b) => b.kind === 'fountain') && stone >= 12) {
-      const spot = findBuildSite(world, { nearCenter: true, minBuildingDist: 2.1 });
+      const spot = findBuildSite(world, 'fountain', { nearCenter: true, minBuildingDist: 2.1 });
       if (spot) {
         world.resources.stone -= 12;
         placeProject(world, 'fountain', spot.gx, spot.gy);
@@ -722,7 +666,7 @@ export function planNextCivilizationStep(world: WorldState): void {
     }
 
     if (world.buildings.filter((b) => b.kind === 'lantern').length < 5 && wood >= 6 && stone >= 4) {
-      const spot = findBuildSite(world, { nearCenter: true, minBuildingDist: 1.8 });
+      const spot = findBuildSite(world, 'lantern', { nearCenter: true, minBuildingDist: 1.8 });
       if (spot) {
         world.resources.wood -= 6;
         world.resources.stone -= 4;
@@ -732,7 +676,7 @@ export function planNextCivilizationStep(world: WorldState): void {
     }
 
     if (!world.buildings.some((b) => b.kind === 'clocktower') && wood >= 16 && stone >= 22) {
-      const spot = findBuildSite(world, { nearCenter: true, minBuildingDist: 2.4 });
+      const spot = findBuildSite(world, 'clocktower', { nearCenter: true, minBuildingDist: 2.4 });
       if (spot) {
         world.resources.wood -= 16;
         world.resources.stone -= 22;
@@ -743,7 +687,7 @@ export function planNextCivilizationStep(world: WorldState): void {
     }
 
     if (!world.buildings.some((b) => b.kind === 'library') && wood >= 16 && stone >= 18) {
-      const spot = findBuildSite(world, {
+      const spot = findBuildSite(world, 'library', {
         zone: world.unlockedZones.includes('south_harbor') ? 'south_harbor' : 'heartland',
         minBuildingDist: 2.4,
       });
@@ -771,7 +715,7 @@ export function planNextCivilizationStep(world: WorldState): void {
 
   // Optional Observatory landmark in Era 5+
   if (world.era >= 5 && !world.buildings.some((b) => b.kind === 'observatory') && wood >= 18 && stone >= 24) {
-    const spot = findBuildSite(world, { zone: 'east_farmland', minBuildingDist: 2.4 });
+    const spot = findBuildSite(world, 'observatory', { zone: 'east_farmland', minBuildingDist: 2.4 });
     if (spot) {
       world.resources.wood -= 18;
       world.resources.stone -= 24;

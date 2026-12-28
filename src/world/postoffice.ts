@@ -1,3 +1,4 @@
+import { deposit } from './resources';
 import { soundEngine } from '../engine/sound';
 import { pushCommunityNews } from './communityNews';
 import { nextId } from './mapGen';
@@ -342,10 +343,10 @@ export function replyToPostcard(
     gift === 'starlight' ? '一束温柔星光✨' : gift === 'pastry' ? '一篮香甜点心🥐' : '一封手写回信✉️';
 
   if (gift === 'starlight') {
-    world.resources.crystal = Math.min(180, world.resources.crystal + 2);
+    deposit(world.resources, 'crystal', 2);
     world.deityHarmony = Math.min(100, world.deityHarmony + 4);
   } else if (gift === 'pastry') {
-    world.resources.food = Math.min(260, world.resources.food + 8);
+    deposit(world.resources, 'food', 8);
   } else {
     world.deityHarmony = Math.min(100, world.deityHarmony + 5);
   }

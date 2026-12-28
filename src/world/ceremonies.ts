@@ -1,3 +1,4 @@
+import { recordHome } from './households';
 import { soundEngine } from '../engine/sound';
 import { pushCommunityNews } from './communityNews';
 import { nextId, resolveNeighborhood, tileAt } from './mapGen';
@@ -19,6 +20,13 @@ function findCeremonySpot(world: WorldState, nearGx: number, nearGy: number, tri
 }
 
 export function startWeddingCeremony(world: WorldState, a: Villager, b: Villager): WorldCeremony {
+  const home = world.buildings.find(h => h.kind === 'house' && h.id === a.homeId)
+    ?? world.buildings.find(h => h.kind === 'house' && h.id === b.homeId);
+  if (home) {
+    home.weddingDay = world.dayCount;
+    recordHome(home, world.dayCount, a.name + ' 与 ' + b.name + ' 成婚');
+    world.terrainVersion++;
+  }
   const spot = findCeremonySpot(world, (a.gx + b.gx) * 0.5, (a.gy + b.gy) * 0.5, a.tribeId);
   const ceremony: WorldCeremony = {
     id: nextId('cer'),

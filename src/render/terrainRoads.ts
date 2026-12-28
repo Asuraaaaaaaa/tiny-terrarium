@@ -1,3 +1,4 @@
+import { streetPlan } from '../world/streets';
 import { tileAt } from '../world/mapGen';
 import { isWalkable } from '../world/pathfinding';
 import type { Tile, WorldState } from '../world/types';
@@ -13,8 +14,8 @@ function node(world: WorldState, t: Tile): Point {
   const { x, y } = project(world, t, t.bridge ? 1 : t.elevation);
   if (t.bridge || t.buildingId) return { x, y };
   return {
-    x: x + Math.sin(y * 0.095 + world.seed) * 3.2,
-    y: y + Math.cos(x * 0.11 + world.seed) * 1.65,
+    x: x + Math.sin(y * 0.063 + world.seed) * 5.4,
+    y: y + Math.cos(x * 0.066 + world.seed) * 2.8,
   };
 }
 
@@ -29,7 +30,7 @@ function paving(
   tribeId: string,
 ): void {
   const length = Math.hypot(bend.x - start.x, bend.y - start.y) + Math.hypot(end.x - bend.x, end.y - bend.y);
-    const isFoundry = tribeId === 'tribe_chitong';
+  const isFoundry = tribeId === 'tribe_chitong';
   const isAstral = tribeId === 'tribe_xingqiong';
   const isCanal = tribeId === 'tribe_yingxue';
 
@@ -50,8 +51,8 @@ function paving(
       continue;
     }
     if (stone) {
-      const stoneA = snowCovered ? '#eef5fb' : isAstral ? '#f4f8ff' : isCanal ? '#bec7d0' : '#e1cca7';
-      const stoneB = snowCovered ? '#c9d7e3' : isAstral ? '#cfdcf2' : isCanal ? '#9aa5b0' : '#cdb797';
+      const stoneA = snowCovered ? '#d2e1eb' : isAstral ? '#f4f8ff' : isCanal ? '#bec7d0' : '#e1cca7';
+      const stoneB = snowCovered ? '#a0b4c4' : isAstral ? '#cfdcf2' : isCanal ? '#9aa5b0' : '#cdb797';
       const mortar = snowCovered ? '#8ea0b258' : isAstral ? '#b89f6868' : isCanal ? '#4f5d6b66' : '#68533e70';
       for (let row = -1; row <= 1; row++) {
         const along = row === 0 ? 0 : 2.2 * rand() - 1.6;
@@ -96,6 +97,26 @@ function garden(ctx: Brush, rand: Random, pal: BiomeArtPalette, x: number, y: nu
 export function paintRoads(ctx: Brush, world: WorldState, tiles: Tile[], pal: BiomeArtPalette): void {
   const routes: { start: Point; bend: Point; end: Point; stone: boolean }[] = [];
   const dirt = new Path2D(), stone = new Path2D();
+  // Old saves can contain complete grids. Keep their simulation data intact,
+  // with thin grass-grown paths outside the inhabited street network.
+  const land = tiles.filter(t => t.terrain !== 'water');
+  const verges = land.filter(t => t.roadLevel).length > land.length * 0.18
+    ? streetPlan(world) : new Set<Tile>();
+  const lane = (t: Tile | null | undefined) => !!t?.roadLevel && !verges.has(t);
+  for (const t of verges) {
+    const a = node(world, t);
+    const rng = randomStream(world.seed + 571 * t.gx + 41 * t.gy);
+    for (const [dx, dy] of cardinal) {
+      const n = tileAt(world, t.gx + dx, t.gy + dy);
+      if (!n?.roadLevel || !n.unlocked) continue;
+      const b = node(world, n);
+      for (let i = 0; i < 4; i++) {
+        const f = (i + rng()) / 8;
+        dab(ctx, pal.snowCovered ? '#8293a142' : '#d2b17c68', a.x + f*(b.x-a.x), a.y + f*(b.y-a.y) + rng()*2, 2.4, 1.1);
+      }
+    }
+    if (!t.resource && !pal.snowCovered && rng() < .28) garden(ctx, rng, pal, a.x, a.y);
+  }
   for (const t of tiles) {
     if (t.bridge || (!t.roadLevel && !t.protectedPark && !t.buildingId)) continue;
     const { x, y } = project(world, t);
@@ -105,17 +126,17 @@ export function paintRoads(ctx: Brush, world: WorldState, tiles: Tile[], pal: Bi
       wash(ctx, (pal.snowCovered ? '#9eb0be' : pal.soilRight) + '98', x, y, 28, 13);
       dab(ctx, pal.roadDirt + '8c', x, y, 15, 6.2);
     }
-    if (!t.roadLevel) continue;
+    if (!lane(t)) continue;
     const center = node(world, t);
     const neighbors: Point[] = [];
     for (const [dx, dy] of offsets) {
       const n = tileAt(world, t.gx + dx, t.gy + dy);
-      if (!n?.unlocked || !(n.bridge || n.buildingId || n.roadLevel)) continue;
+      if (!n?.unlocked || !(n.bridge || n.buildingId || lane(n))) continue;
       if (dx && dy) {
         const a = tileAt(world, t.gx + dx, t.gy);
         const b = tileAt(world, t.gx, t.gy + dy);
-        if (!isWalkable(a) || !isWalkable(b) || a?.roadLevel || b?.roadLevel || a?.bridge || b?.bridge) continue;
-        if (n.buildingId && !n.roadLevel && cardinal.some(([u, v]) => tileAt(world, n.gx + u, n.gy + v)?.roadLevel)) continue;
+        if (!isWalkable(a) || !isWalkable(b) || lane(a) || lane(b) || a?.bridge || b?.bridge) continue;
+        if (n.buildingId && !n.roadLevel && cardinal.some(([u, v]) => lane(tileAt(world, n.gx + u, n.gy + v)))) continue;
       }
       const p = node(world, n);
       neighbors.push(n.roadLevel || n.bridge ? { x: (p.x + center.x) / 2, y: (p.y + center.y) / 2 } : p);
@@ -158,8 +179,8 @@ export function paintRoads(ctx: Brush, world: WorldState, tiles: Tile[], pal: Bi
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  const outerBorder = pal.snowCovered ? '#8d9fae40' : '#56391233';
-  const innerBorder = pal.snowCovered ? '#d2dee899' : '#986e41a6';
+  const outerBorder = pal.snowCovered ? '#59718188' : '#56391233';
+  const innerBorder = pal.snowCovered ? '#94aebf99' : '#986e41a6';
   for (const extra of [4.2, 2.1, 0]) {
     for (const path of [dirt, stone]) {
       ctx.lineWidth = (path === stone ? 9.4 : 7.6) + extra;

@@ -1,3 +1,4 @@
+import { exchangeGoods } from './world/exchange';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Monitor } from 'lucide-react';
 import { AlmanacModal } from './components/AlmanacModal';
@@ -23,7 +24,8 @@ import { setActorCacheBudget, trimActorCache } from './render/actorPaint';
 import { createShowcase } from './world/showcase';
 import { pickSubject } from './render/picking';
 import { SceneRenderer, type HoverCursorState } from './render/sceneRenderer';
-import { backingRatio, cadence, nextDeadline } from './engine/cadence';
+import { ScenicTour } from './render/scenicTour';
+import { backingRatio, cadence, nextDeadline, playbackFps } from './engine/cadence';
 import { createBottleBlob, parseBottleText, renameVillagerAndLinks } from './world/bottle';
 import { triggerDemoCeremony } from './world/ceremonies';
 import { generateCommunityGossip, likeCommunityNews, runNeighborhoodAwards } from './world/communityNews';
@@ -35,7 +37,8 @@ import { getNativeBridge } from './world/persistence';
 import { petAnimalByUser, spawnStrayPet } from './world/pets';
 import { markAllPostcardsRead, replyToPostcard, sendPostcardFromWorld } from './world/postoffice';
 import {
-  clearPersistedRealm,
+  hydrateRealmFromJson,
+  serializeRealm,
   createFreshRealm,
   discoverNewTribeInRealm,
   loadPersistedRealm,
@@ -91,12 +94,12 @@ declare global {
       switchTribe: (tribeId: string) => void;
       resetWorld: () => void;
       flushSave: () => void;
+      snapshotForQuit: () => string | null;
     };
   }
 }
 
 const preview = new URLSearchParams(window.location.search).get('scene');
-const persistRealm = (realm: RealmState, world: WorldState) => writeRealm(realm, world, !!preview);
 const SEASONS: SeasonType[] = ['spring', 'summer', 'autumn', 'winter'];
 const ARCH_STYLES: ArchStyle[] = ['mixed', 'oriental', 'euro', 'nordic'];
 
@@ -159,6 +162,8 @@ export function App() {
     biome: 'meadow',
     archStyle: 'mixed',
     timeMode: 'realtime',
+    lifePace: 'steady',
+    wallpaperQuality: 'balanced',
     weather: 'clear',
     syncRealWeather: false,
     liveWeatherBadge: null,
@@ -204,8 +209,8 @@ export function App() {
   followRef.current = followingVillagerId;
   const followPetRef = useRef(followingPetId);
   followPetRef.current = followingPetId;
-  const guestRef = useRef(guestTownName);
-  guestRef.current = guestTownName;
+  const protectedSave = useRef(false);
+  const [saveNotice, setSaveNotice] = useState('');
   const cinemaRef = useRef(cinemaTour);
   cinemaRef.current = cinemaTour;
 
@@ -220,12 +225,14 @@ export function App() {
   const hoverRef = useRef<HoverCursorState | null>(null);
   const pressedKeysRef = useRef<Set<string>>(new Set());
 
-  const safePersist = useCallback((w: WorldState) => {
-    if (guestRef.current) return; // Never overwrite user's own world during Guest Visit!
-    if (realmRef.current) {
-      persistRealm(realmRef.current, w);
-      setRealmTribes(realmRef.current.tribes.map(({ worldJson: _omit, ...meta }) => meta));
-    }
+  const paintRevision = useRef(0);
+  const safePersist = useCallback((w: WorldState, checkpoint = false) => {
+    const realm = realmRef.current;
+    // Use synchronous identity, even during React batching and native callbacks.
+    if (!realm || ownWorldBackupRef.current || worldRef.current !== w) return;
+    const ok = writeRealm(realm, w, !!preview || protectedSave.current, checkpoint);
+    if (!protectedSave.current) setSaveNotice(ok ? '' : '保存失败，请在年鉴中导出全部部落备份。');
+    setRealmTribes(realm.tribes.map(({ worldJson: _omit, ...meta }) => meta));
   }, []);
 
   const fitCameraToUnlocked = useCallback((instant = false) => {
@@ -267,7 +274,7 @@ export function App() {
   }, []);
 
   const captureTimelapseSnapshot = useCallback((label: string) => {
-    if (guestRef.current) return;
+    if (ownWorldBackupRef.current || protectedSave.current) return;
     const cvs = canvasRef.current;
     const w = worldRef.current;
     if (!cvs || !w) return;
@@ -286,6 +293,8 @@ export function App() {
   }, []);
 
   const syncHudFromWorld = useCallback((w: WorldState) => {
+    paintRevision.current++;
+    setWallpaperCruise(w.wallpaperCruise);
     setHud({
       clock: formatClock(w.timeOfDay),
       timeOfDay: ((w.timeOfDay % 24) + 24) % 24,
@@ -295,6 +304,8 @@ export function App() {
       biome: w.biome,
       archStyle: w.archStyle,
       timeMode: w.timeMode,
+      lifePace: w.lifePace,
+      wallpaperQuality: w.wallpaperQuality,
       weather: w.weather,
       syncRealWeather: w.syncRealWeather,
       liveWeatherBadge: w.liveWeatherBadge,
@@ -338,6 +349,7 @@ export function App() {
   }, []);
 
   const syncNativeSummary = useCallback((w: WorldState) => {
+    if (ownWorldBackupRef.current) return;
     const eraMeta = ERA_METADATA[w.era];
     const tribesList = realmRef.current?.tribes.map((t) => ({
       id: t.id,
@@ -362,7 +374,7 @@ export function App() {
     const w = worldRef.current;
     if (!w || !w.syncRealWeather) return;
     const res = await fetchLocalLiveWeather();
-    if (!res || !worldRef.current?.syncRealWeather) return;
+    if (!res || worldRef.current !== w || !w.syncRealWeather) return;
     worldRef.current.weather = res.weather;
     worldRef.current.liveWeatherBadge = `${res.city}${res.tempC ? ` ${res.tempC}` : ''}`;
     addChronicle(
@@ -478,19 +490,17 @@ export function App() {
   const handleSwitchTribe = useCallback(
     (targetTribeId: string) => {
       const realm = realmRef.current;
-      const curWorld = worldRef.current;
+      const curWorld = ownWorldBackupRef.current ?? worldRef.current;
       if (!realm || !curWorld) return;
-      if (curWorld.tribeId === targetTribeId) {
+      if (!ownWorldBackupRef.current && curWorld.tribeId === targetTribeId) {
         setShowWorldMap(false);
         return;
       }
-      if (guestRef.current) {
-        setGuestTownName(null);
-        ownWorldBackupRef.current = null;
-      }
       const res = switchActiveTribeInRealm(realm, curWorld, targetTribeId);
       if (!res) return;
-
+      ownWorldBackupRef.current = null;
+      setGuestTownName(null);
+      setShowAlmanac(false);
       realmRef.current = res.realm;
       worldRef.current = res.world;
       setSelectedVillager(null);
@@ -506,31 +516,26 @@ export function App() {
       });
       window.setTimeout(() => setTransitionBanner(null), 650);
 
-      persistRealm(res.realm, res.world);
-      setRealmTribes(res.realm.tribes.map(({ worldJson: _omit, ...meta }) => meta));
+      safePersist(res.world);
       fitCameraToUnlocked(true);
       syncHudFromWorld(res.world);
       syncNativeSummary(res.world);
       soundEngine.playPlop(520);
     },
-    [fitCameraToUnlocked, syncHudFromWorld, syncNativeSummary],
+    [fitCameraToUnlocked, safePersist, syncHudFromWorld, syncNativeSummary],
   );
 
   const handleDiscoverTribe = useCallback(() => {
     const realm = realmRef.current;
     const curWorld = worldRef.current;
-    if (!realm || !curWorld) return;
+    if (!realm || !curWorld || ownWorldBackupRef.current || protectedSave.current) return;
     const slot = discoverNewTribeInRealm(realm, curWorld.timeMode);
     if (!slot) return;
-    persistRealm(realm, curWorld);
-    setRealmTribes(realm.tribes.map(({ worldJson: _omit, ...meta }) => meta));
     handleSwitchTribe(slot.id);
   }, [handleSwitchTribe]);
 
   const handleResetWorldNow = useCallback(() => {
-    setGuestTownName(null);
-    ownWorldBackupRef.current = null;
-    if (!preview) clearPersistedRealm();
+    if (ownWorldBackupRef.current || protectedSave.current) return;
     if (!preview) clearTimelapseFrames();
     setTimelapseFrames([]);
     setFollowingVillagerId(null);
@@ -539,13 +544,12 @@ export function App() {
     const { realm, activeWorld } = preview ? createShowcase(preview) : createFreshRealm(prevTimeMode);
     realmRef.current = realm;
     worldRef.current = activeWorld;
-    persistRealm(realm, activeWorld);
-    setRealmTribes(realm.tribes.map(({ worldJson: _omit, ...meta }) => meta));
+    safePersist(activeWorld, true);
     setConfirmReset(false);
     fitCameraToUnlocked(true);
     syncHudFromWorld(activeWorld);
     syncNativeSummary(activeWorld);
-  }, [fitCameraToUnlocked, syncHudFromWorld, syncNativeSummary]);
+  }, [fitCameraToUnlocked, safePersist, syncHudFromWorld, syncNativeSummary]);
 
   const handleResetButtonClick = useCallback(() => {
     if (!confirmReset) {
@@ -556,7 +560,20 @@ export function App() {
     handleResetWorldNow();
   }, [confirmReset, handleResetWorldNow]);
 
-  const handleEnterWallpaperMode = useCallback(() => {
+  const toggleTour = useCallback(() => {
+    if (cinemaRef.current) fitCameraToUnlocked(false);
+    pressedKeysRef.current.clear();
+    dragStateRef.current.active = false;
+    hoverRef.current = null;
+    setFollowingPetId(null);
+    setFollowingVillagerId(null);
+    setCinemaTour(!cinemaRef.current);
+  }, [fitCameraToUnlocked]);
+
+  const enterWallpaper = useCallback(() => {
+    pressedKeysRef.current.clear();
+    dragStateRef.current.active = false;
+    hoverRef.current = null;
     if (worldRef.current) {
       worldRef.current.selectedVillagerId = null;
       worldRef.current.selectedPetId = null;
@@ -577,36 +594,23 @@ export function App() {
     setCinemaTour(false);
     setMode('wallpaper');
     fitCameraToUnlocked(false);
-    getNativeBridge().notifyExitInteractive();
   }, [fitCameraToUnlocked, safePersist]);
 
+  const handleEnterWallpaperMode = useCallback(() => {
+    enterWallpaper();
+    getNativeBridge().notifyExitInteractive();
+  }, [enterWallpaper]);
+
   useEffect(() => {
-    const loaded = preview ? createShowcase(preview) : loadPersistedRealm();
-    let realm: RealmState;
-    let world: WorldState;
-    if (loaded) {
-      realm = loaded.realm;
-      world = loaded.activeWorld;
-      // Softly reclaim overly dense legacy 2x2 stone road grids into organic lanes & pocket gardens
-      let landTiles = 0;
-      let roadTiles = 0;
-      for (const t of world.tiles) {
-        if (t.unlocked && t.terrain !== 'water' && t.terrain !== 'sky_void') {
-          landTiles++;
-          if (t.roadLevel > 0) roadTiles++;
-        }
-      }
-      if (!preview && landTiles > 80 && roadTiles / landTiles > 0.18) {
-        pruneRedundantRoads(world);
-      }
-      simulateOfflineProgress(world, Date.now());
-      persistRealm(realm, world);
-    } else {
-      const fresh = createFreshRealm('realtime');
-      realm = fresh.realm;
-      world = fresh.activeWorld;
-      persistRealm(realm, world);
+    const existing = realmRef.current && worldRef.current;
+    const loaded = existing ? { realm: realmRef.current!, activeWorld: existing }
+      : preview ? createShowcase(preview) : loadPersistedRealm();
+    if (loaded === 'unreadable') {
+      protectedSave.current = true;
+      setSaveNotice('原存档无法读取，已停止自动保存。请在年鉴中选择完整备份恢复。');
     }
+    const { realm, activeWorld: world } = loaded && loaded !== 'unreadable' ? loaded : createFreshRealm('realtime');
+    if (!existing && loaded && loaded !== 'unreadable') simulateOfflineProgress(world, Date.now());
 
     if (getInitialCruiseOverride()) {
       world.wallpaperCruise = true;
@@ -622,7 +626,7 @@ export function App() {
 
     realmRef.current = realm;
     worldRef.current = world;
-    setRealmTribes(realm.tribes.map(({ worldJson: _omit, ...meta }) => meta));
+    safePersist(world);
     const artReady = loadIllustrations();
     rendererRef.current = new SceneRenderer();
     setWallpaperCruise(world.wallpaperCruise);
@@ -643,6 +647,7 @@ export function App() {
     let sleepTimerId = 0;
     let lastNow = performance.now();
     let deadline = 0;
+    let pausedFrame = '';
     let lastMode = modeRef.current;
     let saveTimer = 0;
 
@@ -683,6 +688,7 @@ export function App() {
         clearSchedule();
         trimActorCache(1 * 1024 * 1024);
         rendererRef.current?.onSuspend();
+        pausedFrame = '';
         soundEngine.suspend();
         safePersist(w);
         return;
@@ -717,27 +723,8 @@ export function App() {
     window.__TERRARIUM__ = {
       setRuntimeState,
       setMode: (nextMode: AppMode) => {
-        setMode(nextMode);
-        if (nextMode === 'wallpaper') {
-          if (worldRef.current) {
-            worldRef.current.selectedVillagerId = null;
-            worldRef.current.selectedPetId = null;
-            worldRef.current.selectedBuildingId = null;
-            safePersist(worldRef.current);
-          }
-          setSelectedVillager(null);
-          setSelectedBuilding(null);
-          setSelectedPet(null);
-          setFollowingVillagerId(null);
-          setFollowingPetId(null);
-          setShowWorldMap(false);
-          setShowPostOffice(false);
-          setShowNewspaper(false);
-          setShowTimelapse(false);
-          setShowAlmanac(false);
-          setShowSoundMixer(false);
-          fitCameraToUnlocked(false);
-        }
+        if (nextMode === 'wallpaper') enterWallpaper();
+        else setMode(nextMode);
       },
       setBiome: (b) => handleSetBiome(b),
       setArchStyle: (st) => handleSetArchStyle(st),
@@ -763,6 +750,10 @@ export function App() {
         if (suspendedAt !== null) suspendedAt = focusAt = Date.now();
       },
       resetWorld: () => handleResetWorldNow(),
+      snapshotForQuit: () => {
+        if (preview || protectedSave.current || ownWorldBackupRef.current || !worldRef.current || !realmRef.current) return null;
+        return serializeRealm(realmRef.current, worldRef.current);
+      },
       flushSave: () => {
         if (worldRef.current) safePersist(worldRef.current);
       },
@@ -773,24 +764,33 @@ export function App() {
     let lastZoneCount = world.unlockedZones.length;
     let lastEra = world.era;
     let lastCapturedDay = world.dayCount;
+    let lastWorld = world;
     let initialSnapTaken = false;
+    const tour = new ScenicTour();
+    let actorBudget = 0;
+
 
     const frame = (now: number) => {
       rafId = 0;
       const w = worldRef.current;
       if (!w) return;
       const curMode = modeRef.current;
-      const profile = cadence(curMode, lowPower, onBattery, w.wallpaperCruise, w.villagers.length);
+      const profile = cadence(curMode, lowPower, onBattery, w.wallpaperCruise, w.villagers.length, w.wallpaperQuality);
+      // Close-ups use 3x strips. An 8 MiB LRU evicts the entire cast every frame.
+      const budget = curMode === 'interactive' || w.wallpaperCruise ? 24 : 12;
+      if (budget !== actorBudget) {
+        setActorCacheBudget(budget * 1024 * 1024);
+        actorBudget = budget;
+      }
       if (lastMode !== curMode) {
         lastMode = curMode;
-        setActorCacheBudget(curMode === 'wallpaper' ? 8 * 1024 * 1024 : 18 * 1024 * 1024);
         deadline = 0;
       } else if (now + 0.5 < deadline) {
         scheduleNext(deadline - now);
         return;
       }
-      deadline = nextDeadline(deadline, now, profile.fps);
-      const rawDt = Math.max(0, Math.min(0.4, (now - lastNow) / 1000));
+
+      const rawDt = Math.max(0, Math.min(Math.max(.4, 1 / profile.idle + .1), (now - lastNow) / 1000));
       lastNow = now;
 
       const cvs = canvasRef.current;
@@ -802,6 +802,12 @@ export function App() {
 
       const width = cvs.clientWidth, height = cvs.clientHeight;
 
+      if (w !== lastWorld) {
+        lastWorld = w;
+        lastZoneCount = w.unlockedZones.length;
+        lastEra = w.era;
+        lastCapturedDay = w.dayCount;
+      }
       if (w.unlockedZones.length !== lastZoneCount) {
         lastZoneCount = w.unlockedZones.length;
         if (modeRef.current === 'wallpaper' && !followRef.current) fitCameraToUnlocked(false);
@@ -818,7 +824,11 @@ export function App() {
         captureTimelapseSnapshot(`${SEASON_LABEL[w.season]}留影`);
       }
 
-      if (followPetRef.current) {
+      const cinema = curMode === 'interactive' && cinemaRef.current;
+      const touring = cinema || (curMode === 'wallpaper' && w.wallpaperCruise);
+      if (!touring) tour.reset();
+      const travelling = touring && !pausedRef.current && tour.advance(w, cameraRef.current, rawDt, cinema);
+      if (!touring && followPetRef.current) {
         const targetP = w.pets.find((p) => p.id === followPetRef.current);
         if (targetP) {
           const elev = tileAt(w, targetP.gx, targetP.gy)?.elevation ?? 1;
@@ -829,7 +839,7 @@ export function App() {
         } else {
           setFollowingPetId(null);
         }
-      } else if (followRef.current) {
+      } else if (!touring && followRef.current) {
         const targetV = w.villagers.find((v) => v.id === followRef.current);
         if (targetV) {
           const elev = tileAt(w, targetV.gx, targetV.gy)?.elevation ?? 1;
@@ -840,35 +850,9 @@ export function App() {
         } else {
           setFollowingVillagerId(null);
         }
-      } else if ((modeRef.current === 'wallpaper' && w.wallpaperCruise) || cinemaRef.current) {
-        // Prioritize scenic landmarks (windmill, market, fountain, dock, clocktower, sky_wonder) during cinema tour
-        const scenic = w.buildings.filter(
-          (b) =>
-            b.progress >= 1 &&
-            (b.kind === 'windmill' ||
-              b.kind === 'market' ||
-              b.kind === 'fountain' ||
-              b.kind === 'dock' ||
-              b.kind === 'clocktower' ||
-              b.kind === 'sky_wonder' ||
-              b.kind === 'library'),
-        );
-        const pool = scenic.length > 0 ? scenic : w.buildings;
-        if (pool.length > 0) {
-          const dwell = cinemaRef.current ? 14 : 18;
-          const focusIdx = Math.floor(w.elapsed / dwell) % pool.length;
-          const targetB = pool[focusIdx];
-          const elev = tileAt(w, targetB.gx, targetB.gy)?.elevation ?? 1;
-          const iso = gridToIsoLocal(targetB.gx, targetB.gy, elev, w.gridW, w.gridH);
-          const driftX = Math.sin(w.elapsed * 0.25) * 18;
-          const driftY = Math.cos(w.elapsed * 0.2) * 10;
-          cameraRef.current.targetPanX = -iso.ix + driftX;
-          cameraRef.current.targetPanY = -iso.iy + 22 + driftY;
-          cameraRef.current.targetZoom = cinemaRef.current ? 1.62 : 1.48;
-        }
       }
 
-      if (modeRef.current === 'interactive' && pressedKeysRef.current.size > 0) {
+      if (!touring && modeRef.current === 'interactive' && pressedKeysRef.current.size > 0) {
         const keys = pressedKeysRef.current;
         let mx = 0;
         let my = 0;
@@ -885,25 +869,38 @@ export function App() {
         }
       }
 
-      updateCamera(cameraRef.current, rawDt);
+      const cam = cameraRef.current;
+      const adjusting = Math.abs(cam.targetZoom - cam.zoom) > 0.001 ||
+        Math.abs(cam.targetPanX - cam.panX) + Math.abs(cam.targetPanY - cam.panY) > 0.2;
+      const busy = w.shake > 0.08 || w.fireworks.length > 0 || w.meteors.length > 0;
+      const pausedStill = pausedRef.current && !adjusting;
+      const fps = pausedStill ? (curMode === 'interactive' ? 12 : 2) : playbackFps(profile, travelling || adjusting, busy);
+      deadline = nextDeadline(deadline, now, fps);
+      if (!touring) updateCamera(cam, rawDt);
 
       if (!pausedRef.current) {
         const mult = modeRef.current === 'wallpaper' ? 1 : speedRef.current;
-        // stepWorld caps dt at 80ms. Preserve simulation speed at 6 and 12 fps.
+        // Keep simulation and focus timers running at real speed down to 1 fps.
         const steps = Math.ceil(rawDt / 0.08);
         for (let i = 0; i < steps; i++) stepWorld(w, rawDt / steps, mult, width, height);
       }
 
       const ratio = backingRatio(profile, window.devicePixelRatio || 1, width, height);
       const showInteractiveUi = modeRef.current === 'interactive' && !cinemaRef.current;
-      renderer.render(cvs, w, cameraRef.current, showInteractiveUi, ratio, showInteractiveUi ? hoverRef.current : null);
+      const hover = showInteractiveUi ? hoverRef.current : null;
+      const stamp = pausedStill ? [paintRevision.current, width, height, ratio, showInteractiveUi, cam.panX, cam.panY,
+        cam.zoom, hover?.gx, hover?.gy, hover?.tool, w.terrainVersion, w.selectedBuildingId, w.selectedVillagerId, w.selectedPetId].join('/') : '';
+      if (!stamp || stamp !== pausedFrame) {
+        renderer.render(cvs, w, cam, showInteractiveUi, ratio, hover, curMode === 'wallpaper' && profile.idle <= 3);
+        pausedFrame = stamp;
+      }
       if (!initialSnapTaken) {
         initialSnapTaken = true;
         if (!preview && loadTimelapseFrames().length === 0) captureTimelapseSnapshot('初见微境');
       }
 
       hudTimer += rawDt;
-      if (hudTimer >= 0.45 && modeRef.current === 'interactive') {
+      if (hudTimer >= 0.45 && modeRef.current === 'interactive' && !pausedRef.current) {
         hudTimer = 0;
         syncHudFromWorld(w);
       }
@@ -923,7 +920,6 @@ export function App() {
       scheduleNext(deadline - performance.now());
     };
 
-    setActorCacheBudget(modeRef.current === 'wallpaper' ? 8 * 1024 * 1024 : 18 * 1024 * 1024);
     document.addEventListener('visibilitychange', updateVisibility);
     void artReady.then(() => {
       ready = true;
@@ -948,9 +944,11 @@ export function App() {
       delete window.__TERRARIUM__;
     };
   }, [
+    handleSwitchTribe,
     captureTimelapseSnapshot,
     fitCameraToUnlocked,
     handleResetWorldNow,
+    enterWallpaper,
     handleSetArchStyle,
     handleSetBiome,
     handleSetCruise,
@@ -979,15 +977,14 @@ export function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const lower = e.key.toLowerCase();
+      if (cinemaRef.current && lower !== 'h') {
+        if (e.key === 'Escape' || lower === 'c') toggleTour();
+        return;
+      }
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(lower)) {
         pressedKeysRef.current.add(lower);
       }
       if (e.key === 'Escape') {
-        if (cinemaRef.current) {
-          setCinemaTour(false);
-          fitCameraToUnlocked(false);
-          return;
-        }
         if (showTimelapse || showAlmanac || showNewspaper || showSoundMixer) {
           setShowTimelapse(false);
           setShowAlmanac(false);
@@ -1006,7 +1003,7 @@ export function App() {
       } else if (keyMap[e.key]) {
         setActiveTool(keyMap[e.key]);
       } else if (lower === 'c') {
-        setCinemaTour((v) => !v);
+        toggleTour();
       } else if (lower === 'h') {
         handleEnterWallpaperMode();
       }
@@ -1025,10 +1022,10 @@ export function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [bridge.isNativeShell, fitCameraToUnlocked, handleEnterWallpaperMode, showAlmanac, showNewspaper, showSoundMixer, showTimelapse]);
+  }, [bridge.isNativeShell, toggleTour, handleEnterWallpaperMode, showAlmanac, showNewspaper, showSoundMixer, showTimelapse]);
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    if (mode !== 'interactive') return;
+    if (cinemaRef.current || mode !== 'interactive') return;
     if (followRef.current) setFollowingVillagerId(null);
     if (followPetRef.current) setFollowingPetId(null);
     const canvas = canvasRef.current;
@@ -1050,7 +1047,7 @@ export function App() {
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (mode !== 'interactive') return;
+    if (cinemaRef.current || mode !== 'interactive') return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const cam = cameraRef.current;
     dragStateRef.current = {
@@ -1064,7 +1061,7 @@ export function App() {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (mode !== 'interactive') return;
+    if (cinemaRef.current || mode !== 'interactive') return;
     if (dragStateRef.current.active) {
       const dx = e.clientX - dragStateRef.current.startX;
       const dy = e.clientY - dragStateRef.current.startY;
@@ -1135,7 +1132,7 @@ export function App() {
   };
 
   const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (mode !== 'interactive' || activeToolRef.current !== 'inspect') return;
+    if (cinemaRef.current || mode !== 'interactive' || activeToolRef.current !== 'inspect') return;
     const canvas = canvasRef.current;
     const w = worldRef.current;
     if (!canvas || !w) return;
@@ -1176,7 +1173,7 @@ export function App() {
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (mode !== 'interactive') return;
+    if (cinemaRef.current || mode !== 'interactive') return;
     const wasDrag = dragStateRef.current.moved;
     dragStateRef.current.active = false;
     dragStateRef.current.moved = false;
@@ -1209,56 +1206,84 @@ export function App() {
     }
   };
 
-  const handleExportBottle = () => {
-    const w = worldRef.current;
-    if (!w) return;
-    const blob = createBottleBlob(w, `时代${w.era}微境群岛`);
+  const exportFile = async (blob: Blob, name: string) => {
+    if (window.__DISK_STORE__ === 'primary') {
+      window.webkit?.messageHandlers?.terrarium?.postMessage({ action: 'exportFile', payload: await blob.text(), name });
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `tiny-terrarium-day-${w.dayCount}.terrarium`;
+    a.download = name;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 4000);
   };
 
-  const handleImportBottle = (text: string, asGuest: boolean) => {
+  const handleExportBottle = () => {
+    const w = worldRef.current;
+    if (w) void exportFile(createBottleBlob(w, `时代${w.era}微境群岛`), `tiny-terrarium-day-${w.dayCount}.terrarium`);
+  };
+
+  const handleExportRealm = () => {
+    const w = ownWorldBackupRef.current ?? worldRef.current;
+    if (!w || !realmRef.current || protectedSave.current) return;
+    const blob = new Blob([serializeRealm(realmRef.current, w)], { type: 'application/json' });
+    void exportFile(blob, `tiny-terrarium-${new Date().toISOString().slice(0, 10)}.json`);
+  };
+
+  const showImportedWorld = (w: WorldState) => {
+    worldRef.current = w;
+    setConfirmReset(false);
+    setFollowingVillagerId(null);
+    setFollowingPetId(null);
+    setShowAlmanac(false);
+    fitCameraToUnlocked(true);
+    syncHudFromWorld(w);
+    syncNativeSummary(w);
+  };
+
+  const handleImportBottle = (text: string, kind: 'guest' | 'replace' | 'realm', source: WorldState) => {
+    if (worldRef.current !== source) return false;
+    if (kind === 'realm') {
+      if (ownWorldBackupRef.current) return false;
+      const restored = hydrateRealmFromJson(text);
+      if (!restored || JSON.parse(text).version !== 4) return false;
+      realmRef.current = restored.realm;
+      protectedSave.current = false;
+      showImportedWorld(restored.activeWorld);
+      safePersist(restored.activeWorld, true);
+      return true;
+    }
     const parsed = parseBottleText(text);
-    if (!parsed) return;
-    if (asGuest) {
-      if (!ownWorldBackupRef.current && worldRef.current) {
-        safePersist(worldRef.current);
-        ownWorldBackupRef.current = worldRef.current;
+    if (!parsed) return false;
+    if (kind === 'guest') {
+      if (!ownWorldBackupRef.current) {
+        safePersist(source);
+        ownWorldBackupRef.current = source;
       }
       setGuestTownName(parsed.townName);
+      showImportedWorld(parsed.world);
     } else {
-      ownWorldBackupRef.current = null;
-      setGuestTownName(null);
-      if (worldRef.current) {
-        parsed.world.tribeId = worldRef.current.tribeId;
-        parsed.world.tribeName = worldRef.current.tribeName;
-        parsed.world.tribeEmblem = worldRef.current.tribeEmblem;
-        parsed.world.tribeColor = worldRef.current.tribeColor;
-        parsed.world.tribeMotto = worldRef.current.tribeMotto;
-      }
-      safePersist(parsed.world);
+      if (ownWorldBackupRef.current || protectedSave.current) return false;
+      const { tribeId, tribeName, tribeEmblem, tribeColor, tribeMotto } = source;
+      Object.assign(parsed.world, { tribeId, tribeName, tribeEmblem, tribeColor, tribeMotto });
+      showImportedWorld(parsed.world);
+      safePersist(parsed.world, true);
     }
-    worldRef.current = parsed.world;
-    fitCameraToUnlocked(false);
-    syncHudFromWorld(parsed.world);
-    setShowAlmanac(false);
+    return true;
   };
 
   const handleExitGuestMode = () => {
-    if (!ownWorldBackupRef.current) return;
-    worldRef.current = ownWorldBackupRef.current;
+    const own = ownWorldBackupRef.current;
+    if (!own) return;
     ownWorldBackupRef.current = null;
     setGuestTownName(null);
-    fitCameraToUnlocked(false);
-    syncHudFromWorld(worldRef.current);
+    showImportedWorld(own);
   };
 
   return (
     <div className="terrarium-root">
+      {saveNotice && <div role="alert" className="guest-banner save-notice">{saveNotice}</div>}
       <canvas
         ref={canvasRef}
         className={`terrarium-canvas ${mode === 'wallpaper' ? 'cursor-wallpaper' : activeTool === 'inspect' ? 'cursor-observe' : 'cursor-action'}`}
@@ -1295,6 +1320,7 @@ export function App() {
           timelapseCount={timelapseFrames.length}
           isNativeShell={bridge.isNativeShell}
           confirmReset={confirmReset}
+          canReset={!guestTownName && !protectedSave.current}
           onSelectTool={setActiveTool}
           onSelectBiome={handleSetBiome}
           onCycleArchStyle={() => {
@@ -1332,8 +1358,22 @@ export function App() {
           onToggleSoundMixer={() => setShowSoundMixer((v) => !v)}
           onTogglePause={() => setPaused((p) => !p)}
           onCycleSpeed={() => setSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : 1))}
+          onSetPace={pace => {
+            const w = worldRef.current;
+            if (!w) return;
+            w.lifePace = pace;
+            safePersist(w);
+            syncHudFromWorld(w);
+          }}
+          onSetQuality={quality => {
+            const w = worldRef.current;
+            if (!w) return;
+            w.wallpaperQuality = quality;
+            safePersist(w);
+            syncHudFromWorld(w);
+          }}
           onToggleCruise={() => handleSetCruise(!wallpaperCruise)}
-          onToggleCinemaTour={() => setCinemaTour((v) => !v)}
+          onToggleCinemaTour={toggleTour}
           onToggleChronicle={() => setShowChronicle((v) => !v)}
           onPruneRoads={() => {
             const w = worldRef.current;
@@ -1395,7 +1435,7 @@ export function App() {
           world={worldRef.current}
           camera={cameraRef.current}
           realmTribes={realmTribes}
-          activeTribeId={worldRef.current?.tribeId ?? 'tribe_qinglan'}
+          activeTribeId={realmRef.current?.activeTribeId ?? 'tribe_qinglan'}
           followingVillagerId={followingVillagerId}
           onJumpToGrid={(gx, gy, z) => jumpCameraToGrid(gx, gy, z)}
           onSwitchTribe={handleSwitchTribe}
@@ -1585,9 +1625,17 @@ export function App() {
         {showWorldMap && (
           <WorldMapModal
             tribes={realmTribes}
-            activeTribeId={worldRef.current?.tribeId ?? 'tribe_qinglan'}
+            activeTribeId={realmRef.current?.activeTribeId ?? 'tribe_qinglan'}
             onSwitchTribe={handleSwitchTribe}
-            onDiscoverTribe={handleDiscoverTribe}
+            onExchange={guestTownName || protectedSave.current ? undefined : id => {
+              const w = worldRef.current, realm = realmRef.current;
+              if (!w || !realm || ownWorldBackupRef.current || protectedSave.current) return '请先返回自己的部落。';
+              const result = exchangeGoods(realm, w, id);
+              safePersist(w);
+              syncHudFromWorld(w);
+              return result;
+            }}
+            onDiscoverTribe={guestTownName || protectedSave.current ? undefined : handleDiscoverTribe}
             onClose={() => setShowWorldMap(false)}
           />
         )}
@@ -1609,6 +1657,17 @@ export function App() {
               safePersist(worldRef.current);
               syncHudFromWorld(worldRef.current);
             }}
+            key={worldRef.current.tribeId}
+            readOnly={protectedSave.current}
+            onFavorite={id => {
+              const w = worldRef.current;
+              const v = w?.villagers.find(m => m.id === id);
+              if (!w || !v) return;
+              v.favorite = !v.favorite;
+              safePersist(w);
+              syncHudFromWorld(w);
+            }}
+            onExportRealm={handleExportRealm}
             onExportBottle={handleExportBottle}
             onImportBottle={handleImportBottle}
             onExitGuestMode={handleExitGuestMode}
@@ -1629,10 +1688,7 @@ export function App() {
           <button
             type="button"
             className="glass-pill icon-btn"
-            onClick={() => {
-              setCinemaTour(false);
-              fitCameraToUnlocked(false);
-            }}
+            onClick={toggleTour}
           >
             🎬 退出纯享巡游 (Esc)
           </button>

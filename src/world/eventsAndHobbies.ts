@@ -1,3 +1,4 @@
+import { deposit } from './resources';
 import { soundEngine } from '../engine/sound';
 import { getActiveNeighborhoods, pushCommunityNews } from './communityNews';
 import { nextId, resolveNeighborhood, tileAt } from './mapGen';
@@ -303,7 +304,7 @@ export function completeHobbySession(world: WorldState, v: Villager): void {
         body: `路过的街坊原本以为是条大锦鲤，结果水面一响拉出只旧靴子，${v.name} 尴尬地表示“下次一定不空军！”`,
       });
     } else {
-      world.resources.food = Math.min(260, world.resources.food + 4);
+      deposit(world.resources, 'food', 4);
       v.bubble = { text: '上大鱼啦🐟!', ttl: 3.0 };
       if (roll > 0.88) {
         discoverRelic(world, { catalogId: 'singing_clam', discoveredBy: v.name, neighborhood: v.neighborhood });
@@ -317,7 +318,7 @@ export function completeHobbySession(world: WorldState, v: Villager): void {
       }
     }
   } else if (v.hobby === 'baking') {
-    world.resources.food = Math.min(260, world.resources.food + 3);
+    deposit(world.resources, 'food', 3);
     v.bubble = { text: '面包出炉🥐', ttl: 3.0 };
   } else if (v.hobby === 'painting') {
     v.bubble = { text: '画完风景啦🎨', ttl: 3.0 };
@@ -332,7 +333,7 @@ export function completeHobbySession(world: WorldState, v: Villager): void {
       discoverRelic(world, { catalogId: 'star_iron_shard', discoveredBy: v.name, neighborhood: v.neighborhood });
     }
   } else if (v.hobby === 'gardening') {
-    world.resources.herbs = Math.min(160, world.resources.herbs + 2);
+    deposit(world.resources, 'herbs', 2);
     v.bubble = { text: '花开正好🌷', ttl: 3.0 };
   }
 

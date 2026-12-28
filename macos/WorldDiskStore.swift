@@ -1,0 +1,142 @@
+import Foundation
+import Darwin
+
+/// Only the primary window owns a writer. Backups are snapshots of the *previous*
+/// save, made on first write, before replacements, and at most every 10 min otherwise.
+final class WorldDiskStore {
+    enum Failure: LocalizedError {
+        case locked, damaged, incompatible, changed
+        var errorDescription: String? {
+            switch self {
+            case .locked: return "另一个微境正在使用这份存档，请先退出旧版本。"
+            case .damaged: return "无法读取完整存档。已保留原文件，请在存档目录中检查备份。"
+            case .incompatible: return "当前版本无法打开这份存档，请使用相应版本。"
+            case .changed: return "存档已被其他程序修改，为防止冲突已停止写入。请导出备份后重新打开。"
+            }
+        }
+    }
+    private let lock: Int32
+    private let file: URL
+    private let backups: [URL]
+    private var lastCheckpoint: Date?
+    private var known: Data?
+    private let fm = FileManager.default
+    private(set) var recovered = false
+    static var directory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("TinyTerrarium", isDirectory: true)
+    }
+
+    init(directory: URL = WorldDiskStore.directory) throws {
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fd = open(directory.appendingPathComponent("world.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+            close(fd)
+            throw Failure.locked
+        }
+        lock = fd
+        file = directory.appendingPathComponent("world_save.json")
+        backups = (1...3).map { directory.appendingPathComponent("world_backup_\($0).json") }
+        try load()
+    }
+    deinit { close(lock) }
+
+    var snapshot: String? { known.map { String(decoding: $0, as: UTF8.self) } }
+
+    private struct Header: Decodable { let version: Int }
+    private struct Realm: Decodable {
+        struct Slot: Decodable { let id, name, worldJson: String; let era: Int }
+        let tribes: [Slot]
+        let activeTribeId: String
+    }
+    private struct World: Decodable {
+        struct Cell: Decodable { let gx, gy: Int }
+        struct Resident: Decodable {
+            let id, name: String
+            let gx, gy: Double
+            let parents, children, friends, diary: [String]
+        }
+        struct Building: Decodable { let id: String; let gx, gy: Double; let builtBy: [String] }
+        let version, gridW, gridH: Int
+        let seed: Double
+        let tribeId: String?
+        let tiles: [Cell]
+        let villagers: [Resident]
+        let buildings: [Building]
+        let resources: [String: Double]
+        var valid: Bool {
+            version == 3 && gridW > 0 && gridH > 0 && tiles.count / gridW == gridH &&
+            tiles.count % gridW == 0 && tiles.enumerated().allSatisfy { i, tile in
+                tile.gx == i % gridW && tile.gy == i / gridW
+            }
+        }
+    }
+
+    private func validate(_ data: Data, legacy: Bool) throws {
+        let decoder = JSONDecoder()
+        let version = try decoder.decode(Header.self, from: data).version
+        if legacy && version == 2 { return }
+        if legacy && version == 3 {
+            guard try decoder.decode(World.self, from: data).valid else { throw Failure.damaged }
+            return
+        }
+        guard version == 4 else { throw Failure.incompatible }
+        let realm = try decoder.decode(Realm.self, from: data)
+        let ids = Set(realm.tribes.map { $0.id })
+        guard ids.contains(realm.activeTribeId), ids.count == realm.tribes.count, ids.count <= 10 else { throw Failure.damaged }
+        for slot in realm.tribes where slot.id != "tribe_tongzhou" {
+            let world = try decoder.decode(World.self, from: Data(slot.worldJson.utf8))
+            guard world.valid, (world.tribeId ?? "tribe_qinglan") == slot.id, !slot.name.isEmpty,
+                  (1...7).contains(slot.era) else { throw Failure.damaged }
+        }
+    }
+
+    private func current() throws -> Data? {
+        if !fm.fileExists(atPath: file.path) { return nil }
+        return try Data(contentsOf: file)
+    }
+
+    private func load() throws {
+        let original = try current()
+        if let data = original {
+            do {
+                try validate(data, legacy: true)
+                known = data
+                return
+            } catch Failure.incompatible { throw Failure.incompatible }
+            catch { /* try the most recent intact copy */ }
+        }
+        var foundBackup = false
+        for url in backups where fm.fileExists(atPath: url.path) {
+            foundBackup = true
+            guard let data = try? Data(contentsOf: url), (try? validate(data, legacy: true)) != nil else { continue }
+            if original != nil {
+                try fm.copyItem(at: file, to: file.deletingLastPathComponent()
+                    .appendingPathComponent("world_damaged_\(UUID().uuidString).json"))
+            }
+            try data.write(to: file, options: .atomic)
+            known = data
+            recovered = true
+            lastCheckpoint = Date()
+            return
+        }
+        if original != nil || foundBackup { throw Failure.damaged }
+    }
+
+    func save(_ json: String, checkpoint: Bool = false, now: Date = Date()) throws {
+        let next = Data(json.utf8)
+        guard try current() == known else { throw Failure.changed }
+        guard next != known else { return }
+        try validate(next, legacy: false)
+        if let previous = known, checkpoint || lastCheckpoint.map({ now.timeIntervalSince($0) >= 600 }) ?? true {
+            for i in (1..<backups.count).reversed() where fm.fileExists(atPath: backups[i-1].path) {
+                try Data(contentsOf: backups[i-1]).write(to: backups[i], options: .atomic)
+            }
+            try previous.write(to: backups[0], options: .atomic)
+            lastCheckpoint = now
+        }
+        try next.write(to: file, options: .atomic)
+        known = next
+    }
+}

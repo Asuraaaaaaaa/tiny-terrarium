@@ -1,3 +1,4 @@
+import { marketOpen } from '../world/rituals';
 import type { Building, Tile, WorldState } from '../world/types';
 import { tileAt } from '../world/mapGen';
 import { drawBuilding } from './buildingRenderer';
@@ -72,6 +73,7 @@ export class TerrainCache {
     }
     if (Math.abs(next - this.pixelBudget) > 150_000) {
       this.pixelBudget = next;
+      this.version = -1;
       this.geography = '';
     }
   }
@@ -103,7 +105,7 @@ export class TerrainCache {
 
   private computeBuildingsSig(world: WorldState, nightFactor: number): string {
     const nightCivic = nightFactor > 0.22 ? 1 : 0;
-    let sig = `${world.buildings.length}:${nightCivic}:`;
+    let sig = `${world.buildings.length}:${nightCivic}:${world.dayCount}:${marketOpen(world)}:`;
     for (const b of world.buildings) {
       if (isDynamicBuilding(b)) continue;
       const lit = b.kind === 'house' ? (isHouseLit(world, b, nightFactor) ? 1 : 0) : nightCivic;
@@ -121,6 +123,7 @@ export class TerrainCache {
       return false;
     }
     this.lastPlantCheck = world.elapsed;
+    this.lightStep = quarterHour;
     if (this.computeBuildingsSig(world, nightFactor) !== this.buildingsSig) return true;
     for (const t of this.staticPlants) {
       if (t.buildingId || !t.resource || t.resource.burning > 0 || t.resource.growth < 1) return true;
@@ -137,7 +140,8 @@ export class TerrainCache {
   public height = 0;
 
   public refreshWaterfrontIndex(world: WorldState): WaterfrontReflection[] {
-    const bKey = `${world.tribeId}/${world.terrainVersion}/${world.buildings.length}/${world.buildings.reduce((s, b) => s + (b.progress >= 1 ? 1 : 0), 0)}`;
+    // getCanvas invalidates this index whenever the terrain or building set changes.
+    const bKey = `${world.tribeId}/${world.terrainVersion}/${world.buildings.length}`;
     if (bKey === this.buildingIndexKey) return this.waterfrontReflections;
     this.buildingIndexKey = bKey;
     const refs: WaterfrontReflection[] = [];

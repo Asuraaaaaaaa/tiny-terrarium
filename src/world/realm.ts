@@ -1,8 +1,8 @@
+import { finishConstruction } from './houses';
 import { evaluateEraProgress, planNextCivilizationStep } from './civilization';
 import { createNewWorld, nextId } from './mapGen';
 import { simulateOfflineProgress } from './offlineSim';
 import {
-  clearPersistedWorld,
   getNativeBridge,
   hydrateWorldFromJson,
   rebuildSkyCrafts,
@@ -173,34 +173,32 @@ const EXTRA_DISCOVERY_POOL: Array<Omit<TribeSeedBlueprint, 'id' | 'mapX' | 'mapY
 export function evolveTribeToRandomEra(world: WorldState, targetEra: EraId): void {
   if (targetEra <= 1) return;
 
-  // Give enough starter buffer for organic planning ticks, then normalize back to healthy stock
-  world.resources = {
-    wood: 160,
-    stone: 160,
-    food: 160,
-    herbs: 60,
-    crystal: targetEra >= 6 ? 28 : 10,
-  };
-
-  const maxCycles = targetEra * 9;
+  // Historical generations skip workers' gathering animations, so supply each
+  // planning turn. A one-time stockpile leaves every distant town stuck at era 2.
+  const maxCycles = 65;
   for (let i = 0; i < maxCycles && world.era < targetEra; i++) {
+    world.resources.wood = 160;
+    world.resources.stone = 160;
+    world.resources.food = 160;
+    world.resources.crystal = 28;
+    world.resources.herbs = 60;
     planNextCivilizationStep(world);
     for (const b of world.buildings) {
       if (b.progress < 1) {
-        b.progress = 1;
-        b.level = b.targetLevel;
+        finishConstruction(world, b);
       }
     }
     evaluateEraProgress(world);
   }
 
-  world.dayCount = Math.max(1, targetEra * 4 + Math.floor(Math.random() * 6));
+  const era = world.era;
+  world.dayCount = Math.max(1, era * 4 + Math.floor(Math.random() * 6));
   world.resources = {
-    wood: 22 + targetEra * 8,
-    stone: 14 + targetEra * 7,
-    food: 28 + targetEra * 6,
-    herbs: 8 + targetEra * 2,
-    crystal: targetEra >= 5 ? 6 + targetEra : 0,
+    wood: 22 + era * 8,
+    stone: 14 + era * 7,
+    food: 28 + era * 6,
+    herbs: 8 + era * 2,
+    crystal: era >= 5 ? 6 + era : 0,
   };
   world.skyCrafts = rebuildSkyCrafts(world);
   world.history = [
@@ -249,7 +247,7 @@ export function summarizeWorldSlot(
   };
 }
 
-function createTribeFromBlueprint(bp: TribeSeedBlueprint, timeMode: TimeMode): RealmTribeSlot {
+function createTribeFromBlueprint(bp: TribeSeedBlueprint, timeMode: TimeMode, neighbors: RealmTribeSlot[]): RealmTribeSlot {
   const seed = Math.floor(Math.random() * 999999);
   const w = createNewWorld(bp.biome, timeMode, seed, {
     tribeId: bp.id,
@@ -259,8 +257,10 @@ function createTribeFromBlueprint(bp: TribeSeedBlueprint, timeMode: TimeMode): R
     tribeMotto: bp.motto,
     archStyle: bp.archStyle,
   });
-  const randEra = (bp.minEra + Math.floor(Math.random() * (bp.maxEra - bp.minEra + 1))) as EraId;
-  evolveTribeToRandomEra(w, randEra);
+  const eras = Array.from({ length: bp.maxEra - bp.minEra + 1 }, (_, i) => (bp.minEra + i) as EraId);
+  const distinct = eras.filter(era => !neighbors.some(t => t.era === era));
+  const pool = distinct.length ? distinct : eras;
+  evolveTribeToRandomEra(w, pool[Math.floor(Math.random() * pool.length)]);
   return summarizeWorldSlot(w, bp.mapX, bp.mapY);
 }
 
@@ -272,7 +272,7 @@ export function createFreshRealm(timeMode: TimeMode = 'realtime', existingPrimar
   let activeWorld: WorldState;
 
   if (existingPrimaryWorld) {
-    const bp0 = DEFAULT_TRIBE_BLUEPRINTS[0];
+    const bp0 = DEFAULT_TRIBE_BLUEPRINTS.find(bp => bp.id === existingPrimaryWorld.tribeId) ?? DEFAULT_TRIBE_BLUEPRINTS[0];
     existingPrimaryWorld.tribeId = existingPrimaryWorld.tribeId || bp0.id;
     existingPrimaryWorld.tribeName = existingPrimaryWorld.tribeName || bp0.name;
     existingPrimaryWorld.tribeEmblem = existingPrimaryWorld.tribeEmblem || bp0.emblem;
@@ -294,9 +294,9 @@ export function createFreshRealm(timeMode: TimeMode = 'realtime', existingPrimar
     tribes.push(summarizeWorldSlot(w0, bp0.mapX, bp0.mapY));
   }
 
-  // Generate 4 completely independent neighboring tribes with randomized starting eras!
-  for (let i = 1; i < DEFAULT_TRIBE_BLUEPRINTS.length; i++) {
-    tribes.push(createTribeFromBlueprint(DEFAULT_TRIBE_BLUEPRINTS[i], timeMode));
+  for (const bp of DEFAULT_TRIBE_BLUEPRINTS) {
+    if (bp.id === activeWorld.tribeId || (bp.mapX === tribes[0].mapX && bp.mapY === tribes[0].mapY)) continue;
+    tribes.push(createTribeFromBlueprint(bp, timeMode, tribes));
   }
 
   const realm: RealmState = {
@@ -319,7 +319,8 @@ export function serializeRealm(realm: RealmState, currentWorld: WorldState): str
   return JSON.stringify(payload);
 }
 
-export function persistRealm(realm: RealmState, currentWorld: WorldState, inMemoryOnly = false): void {
+export function persistRealm(realm: RealmState, currentWorld: WorldState, inMemoryOnly = false, checkpoint = false): boolean {
+  if (realm.activeTribeId !== currentWorld.tribeId || !realm.tribes.some(t => t.id === currentWorld.tribeId)) return false;
   currentWorld.lastSavedAt = Date.now();
   // Sync in-memory slot summary immediately
   const idx = realm.tribes.findIndex((t) => t.id === currentWorld.tribeId);
@@ -328,14 +329,21 @@ export function persistRealm(realm: RealmState, currentWorld: WorldState, inMemo
   }
   realm.activeTribeId = currentWorld.tribeId;
 
-  if (inMemoryOnly) return;
+  if (inMemoryOnly || (typeof window !== 'undefined' && window.__DISK_STORE__ === 'secondary')) return true;
   const json = JSON.stringify(realm);
   try {
-    localStorage.setItem(REALM_STORAGE_KEY, json);
+    // A native realm can exceed WebKit's quota. Leave browser storage for the timelapse.
+    if (typeof window !== 'undefined' && window.__DISK_STORE__ === 'primary') {
+      const bridge = getNativeBridge();
+      if (!bridge.isNativeShell) return false;
+      bridge.saveWorldToDisk(json, checkpoint);
+    } else {
+      localStorage.setItem(REALM_STORAGE_KEY, json);
+    }
+    return true;
   } catch {
-    // Ignore storage quota restrictions
+    return false;
   }
-  getNativeBridge().saveWorldToDisk(json);
 }
 
 export function hydrateRealmFromJson(raw: string): { realm: RealmState; activeWorld: WorldState } | null {
@@ -346,12 +354,21 @@ export function hydrateRealmFromJson(raw: string): { realm: RealmState; activeWo
     // Version 4 multi-tribe realm container (keep fantasy tribes strictly separate from realistic cities!)
     if (parsed.version === 4 && Array.isArray(parsed.tribes) && parsed.tribes.length > 0) {
       const tribes = parsed.tribes.filter((t) => t.id !== 'tribe_tongzhou');
-      if (tribes.length === 0) return null;
-      const activeId = parsed.activeTribeId && parsed.activeTribeId !== 'tribe_tongzhou'
-        ? parsed.activeTribeId
-        : tribes[0].id;
-      const activeSlot = tribes.find((t) => t.id === activeId) ?? tribes[0];
-      const activeWorld = hydrateWorldFromJson(activeSlot.worldJson);
+      if (tribes.length === 0 || !parsed.activeTribeId) return null;
+      const activeId = parsed.activeTribeId === 'tribe_tongzhou' ? tribes[0].id : parsed.activeTribeId;
+      const activeSlot = tribes.find((t) => t.id === activeId);
+      if (!activeSlot) return null;
+      if (new Set(tribes.map(t => t.id)).size !== tribes.length || tribes.length > 9) return null;
+      let activeWorld: WorldState | null = null;
+      for (const t of tribes) {
+        if (typeof t.id !== 'string' || !t.id || typeof t.name !== 'string' || !t.name.trim() ||
+            typeof t.emblem !== 'string' || typeof t.color !== 'string' || typeof t.motto !== 'string' ||
+            !Number.isFinite(t.mapX) || !Number.isFinite(t.mapY) ||
+            !Number.isInteger(t.era) || t.era < 1 || t.era > 7) return null;
+        const world = hydrateWorldFromJson(t.worldJson);
+        if (!world || world.tribeId !== t.id) return null;
+        if (t === activeSlot) activeWorld = world;
+      }
       if (!activeWorld) return null;
       return {
         realm: {
@@ -374,42 +391,20 @@ export function hydrateRealmFromJson(raw: string): { realm: RealmState; activeWo
   }
 }
 
-export function loadPersistedRealm(): { realm: RealmState; activeWorld: WorldState } | null {
-  if (
-    typeof window !== 'undefined' &&
-    typeof window.__INITIAL_WORLD_JSON__ === 'string' &&
-    window.__INITIAL_WORLD_JSON__.length > 10
-  ) {
-    const rawInjected = window.__INITIAL_WORLD_JSON__;
-    // Release multi-MB bootstrap JSON string immediately after parsing to cut resident heap!
-    delete window.__INITIAL_WORLD_JSON__;
-    const fromNative = hydrateRealmFromJson(rawInjected);
-    if (fromNative) return fromNative;
-  }
+// Missing and unreadable saves must lead to different startup paths. Never
+// silently replace a damaged native file with a stale browser cache.
+export function loadPersistedRealm(): ReturnType<typeof hydrateRealmFromJson> | 'unreadable' {
   try {
-    const rawV4 = localStorage.getItem(REALM_STORAGE_KEY);
-    if (rawV4) {
-      const res = hydrateRealmFromJson(rawV4);
-      if (res) return res;
+    const injected = typeof window !== 'undefined' ? window.__INITIAL_WORLD_JSON__ : undefined;
+    if (typeof injected === 'string') {
+      delete window.__INITIAL_WORLD_JSON__;
+      return hydrateRealmFromJson(injected) ?? 'unreadable';
     }
-    const rawLegacy = localStorage.getItem(LEGACY_V3_KEY);
-    if (rawLegacy) {
-      const res = hydrateRealmFromJson(rawLegacy);
-      if (res) return res;
-    }
+    const raw = localStorage.getItem(REALM_STORAGE_KEY) ?? localStorage.getItem(LEGACY_V3_KEY);
+    return raw === null ? null : hydrateRealmFromJson(raw) ?? 'unreadable';
   } catch {
-    // Ignore
+    return 'unreadable';
   }
-  return null;
-}
-
-export function clearPersistedRealm(): void {
-  try {
-    localStorage.removeItem(REALM_STORAGE_KEY);
-  } catch {
-    // Ignore
-  }
-  clearPersistedWorld();
 }
 
 export function switchActiveTribeInRealm(
@@ -417,11 +412,19 @@ export function switchActiveTribeInRealm(
   currentWorld: WorldState,
   targetTribeId: string,
 ): { realm: RealmState; world: WorldState } | null {
+  if (currentWorld.tribeId !== realm.activeTribeId) return null;
   if (currentWorld.tribeId === targetTribeId) {
     return { realm, world: currentWorld };
   }
 
-  // 1. Save outgoing tribe snapshot
+  // Validate the destination before mutating the outgoing slot.
+  const targetSlot = realm.tribes.find((t) => t.id === targetTribeId);
+  if (!targetSlot) return null;
+
+  const nextWorld = hydrateWorldFromJson(targetSlot.worldJson);
+  if (!nextWorld || nextWorld.tribeId !== targetTribeId) return null;
+
+  // Save the outgoing tribe only after the destination is known to be valid.
   const curIdx = realm.tribes.findIndex((t) => t.id === currentWorld.tribeId);
   if (curIdx >= 0) {
     realm.tribes[curIdx] = summarizeWorldSlot(
@@ -430,13 +433,6 @@ export function switchActiveTribeInRealm(
       realm.tribes[curIdx].mapY,
     );
   }
-
-  // 2. Hydrate target tribe & simulate background progress that occurred while you were away!
-  const targetSlot = realm.tribes.find((t) => t.id === targetTribeId);
-  if (!targetSlot) return null;
-
-  const nextWorld = hydrateWorldFromJson(targetSlot.worldJson);
-  if (!nextWorld) return null;
 
   // Ensure tribe metadata stays intact
   nextWorld.tribeId = targetSlot.id;
@@ -483,7 +479,7 @@ export function discoverNewTribeInRealm(
     mapX: mx,
     mapY: my,
   };
-  const slot = createTribeFromBlueprint(bp, timeMode);
+  const slot = createTribeFromBlueprint(bp, timeMode, realm.tribes);
   realm.tribes.push(slot);
   return slot;
 }

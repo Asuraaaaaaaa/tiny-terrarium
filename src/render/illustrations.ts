@@ -17,9 +17,9 @@ interface ManifestSheet {
   frames: ManifestFrame[];
 }
 
-export type Sheet = 'homes' | 'civic' | 'regions' | 'scenic' | 'props' | 'nature' | 'lifestyle' | 'tribe_craft';
+export type Sheet = 'districts' | 'residences' | 'homes' | 'civic' | 'regions' | 'scenic' | 'props' | 'nature' | 'lifestyle' | 'tribe_craft';
 
-const CORE_SHEETS: Sheet[] = ['homes', 'civic', 'regions', 'scenic', 'props', 'nature'];
+const CORE_SHEETS: Sheet[] = ['districts', 'residences', 'homes', 'civic', 'regions', 'scenic', 'props', 'nature'];
 const OPTIONAL_SHEETS: Sheet[] = ['lifestyle', 'tribe_craft'];
 
 export interface Sprite {
@@ -83,7 +83,7 @@ async function loadSheet(sheet: Sheet): Promise<void> {
     source.src = './art/' + sheet + '.webp';
     await source.decode();
 
-    // Direct HTMLImageElement draw avoids allocating 6 large duplicate CPU canvases
+    // Direct HTMLImageElement draw avoids allocating large duplicate CPU canvases
     // and skips ~9M-pixel startup getImageData/putImageData scans!
     const frames: Sprite[] = entry.frames.map((f) => ({
       image: source,

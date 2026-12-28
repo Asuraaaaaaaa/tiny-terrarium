@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { goods, specialties } from '../world/exchange';
 import { Compass, Globe2, Plus, Sparkles, X } from 'lucide-react';
 import type { RealmTribeSummary } from '../world/realm';
 import { ERA_METADATA, type ArchStyle, type BiomeType } from '../world/types';
@@ -6,7 +8,8 @@ interface WorldMapModalProps {
   tribes: RealmTribeSummary[];
   activeTribeId: string;
   onSwitchTribe: (tribeId: string) => void;
-  onDiscoverTribe: () => void;
+  onExchange?: (id: string) => string;
+  onDiscoverTribe?: () => void;
   onClose: () => void;
 }
 
@@ -28,8 +31,15 @@ export function WorldMapModal({
   activeTribeId,
   onSwitchTribe,
   onDiscoverTribe,
+  onExchange,
   onClose,
 }: WorldMapModalProps) {
+  const [partner, setPartner] = useState('');
+  const [notice, setNotice] = useState('');
+  const routes = tribes.filter(t => t.id !== activeTribeId && specialties[t.id]);
+  const destination = routes.find(t => t.id === partner) ?? routes[0];
+  const give = specialties[activeTribeId], take = destination && specialties[destination.id];
+  const origin = tribes.find(t => t.id === activeTribeId) ?? tribes[0];
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="worldmap-modal" onClick={(e) => e.stopPropagation()}>
@@ -40,11 +50,11 @@ export function WorldMapModal({
               微境大世界版图 · 多部落星海切换
             </div>
             <div className="meta-line">
-              当前已发现 {tribes.length} 个完全独立的部落世界 · 壁纸一次专注展示 1 个部落，其余部落在幕后同步自主演进
+              当前已发现 {tribes.length} 个部落 · 切换时结算离线进度
             </div>
           </div>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            {tribes.length < 9 && (
+            {onDiscoverTribe && tribes.length < 9 && (
               <button
                 type="button"
                 className="icon-btn active"
@@ -66,8 +76,9 @@ export function WorldMapModal({
           <svg className="atlas-routes" viewBox="0 0 100 100" preserveAspectRatio="none">
             <circle cx="48" cy="50" r="22" fill="none" stroke="rgba(244, 218, 168, 0.08)" strokeWidth="0.35" strokeDasharray="1 1.5" />
             <circle cx="48" cy="50" r="39" fill="none" stroke="rgba(244, 218, 168, 0.06)" strokeWidth="0.35" strokeDasharray="1.2 2" />
-            {tribes.slice(1).map((tr) => {
-              const hub = tribes[0];
+            {tribes.filter(t => t.id !== activeTribeId).map((tr) => {
+              const hub = origin;
+              const selected = !!onExchange && !!give && tr.id === destination?.id;
               return (
                 <line
                   key={`route_${tr.id}`}
@@ -75,7 +86,7 @@ export function WorldMapModal({
                   y1={hub.mapY}
                   x2={tr.mapX}
                   y2={tr.mapY}
-                  stroke="rgba(244, 218, 168, 0.24)"
+                  stroke={selected ? '#efc479' : 'rgba(244, 218, 168, 0.24)'}
                   strokeWidth="0.45"
                   strokeDasharray="1.4 1.4"
                 />
@@ -110,6 +121,26 @@ export function WorldMapModal({
             );
           })}
         </div>
+
+        {onExchange && give && take && (
+          <section className="trade-route">
+            <div className="studio-row">
+              <strong>部落互市</strong>
+              <select aria-label="贸易伙伴" value={destination.id} onChange={e => {
+                setPartner(e.currentTarget.value);
+                setNotice('');
+              }}>
+                {routes.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+              <span>{give.name} ×{give.quantity}　→　{take.name} ×{take.quantity}</span>
+              <button className="icon-btn primary" type="button"
+                onClick={() => setNotice(onExchange(destination.id))}>
+                用 {give.quantity} {goods[give.key]} 换 {take.quantity} {goods[take.key]}
+              </button>
+            </div>
+            <div className="meta-line" role="status">{notice || '每个村庄日可发起一次互市。双方库存同步结算，来往记录留在编年史里。'}</div>
+          </section>
+        )}
 
         {/* Detailed Tribe Cards Strip */}
         <div className="atlas-card-grid">

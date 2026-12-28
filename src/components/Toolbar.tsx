@@ -1,3 +1,5 @@
+import { qualities } from '../engine/cadence';
+import { lifePaces } from '../world/lifeClock';
 import { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
@@ -41,6 +43,8 @@ import {
   type EraId,
   type SeasonType,
   type TimeMode,
+  type LifePace,
+  type WallpaperQuality,
   type ToolType,
   type WeatherType,
 } from '../world/types';
@@ -54,6 +58,8 @@ export interface HudSnapshot {
   biome: BiomeType;
   archStyle: ArchStyle;
   timeMode: TimeMode;
+  lifePace: LifePace;
+  wallpaperQuality: WallpaperQuality;
   weather: WeatherType;
   syncRealWeather: boolean;
   liveWeatherBadge: string | null;
@@ -93,6 +99,7 @@ interface ToolbarProps {
   timelapseCount: number;
   isNativeShell: boolean;
   confirmReset: boolean;
+  canReset: boolean;
   onSelectTool: (tool: ToolType) => void;
   onSelectBiome: (biome: BiomeType) => void;
   onCycleArchStyle: () => void;
@@ -112,6 +119,8 @@ interface ToolbarProps {
   onTogglePause: () => void;
   onCycleSpeed: () => void;
   onToggleCruise: () => void;
+  onSetPace: (value: LifePace) => void;
+  onSetQuality: (value: WallpaperQuality) => void;
   onToggleCinemaTour: () => void;
   onToggleChronicle: () => void;
   onPruneRoads: () => void;
@@ -219,6 +228,7 @@ export function Toolbar({
   timelapseCount,
   isNativeShell,
   confirmReset,
+  canReset,
   onSelectTool,
   onSelectBiome,
   onCycleArchStyle,
@@ -238,6 +248,8 @@ export function Toolbar({
   onTogglePause,
   onCycleSpeed,
   onToggleCruise,
+  onSetPace,
+  onSetQuality,
   onToggleCinemaTour,
   onToggleChronicle,
   onPruneRoads,
@@ -498,6 +510,25 @@ export function Toolbar({
                 </div>
               </div>
 
+              <div className="studio-section-title">居民成长 · 当前部落</div>
+              <div className="studio-row choice-row">
+                {(Object.keys(lifePaces) as LifePace[]).map(key => (
+                  <button key={key} type="button" aria-pressed={hud.lifePace === key}
+                    className={`icon-btn ${hud.lifePace === key ? 'active' : ''}`}
+                    onClick={() => onSetPace(key)}>{lifePaces[key].label}</button>
+                ))}
+              </div>
+              <div className="choice-note">{lifePaces[hud.lifePace].description}</div>
+              <div className="studio-section-title">壁纸画质 · 当前部落</div>
+              <div className="studio-row choice-row">
+                {(Object.keys(qualities) as WallpaperQuality[]).map(key => (
+                  <button key={key} type="button" aria-pressed={hud.wallpaperQuality === key}
+                    className={`icon-btn ${hud.wallpaperQuality === key ? 'active' : ''}`}
+                    onClick={() => onSetQuality(key)}>{qualities[key].label}</button>
+                ))}
+              </div>
+              <div className="choice-note">{qualities[hud.wallpaperQuality].description}</div>
+
               <div className="studio-section-title">天气与航拍</div>
               <div className="studio-row">
                 <button
@@ -538,7 +569,7 @@ export function Toolbar({
                     onPruneRoads();
                     setStudioOpen(false);
                   }}
-                  title="将多余的 2×2 格子石板路整理为自然街巷与街角小花圃"
+                  title="收回多余环路和空地支路，保留桥梁、建筑入口和手动铺设的新道路"
                 >
                   <Trees size={12} />
                   整理街巷
@@ -579,8 +610,9 @@ export function Toolbar({
                 <button
                   type="button"
                   className={`icon-btn ${confirmReset ? 'danger-btn' : ''}`}
+                  disabled={!canReset}
                   onClick={onResetWorld}
-                  title="重塑全新世界（需二次点击）"
+                  title={canReset ? '重塑全新世界（需二次点击）' : '参观或存档保护期间无法重置'}
                 >
                   <RotateCcw size={12} />
                   {confirmReset ? '确认重塑?' : '重塑世界'}

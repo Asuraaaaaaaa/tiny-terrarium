@@ -245,6 +245,9 @@ export function createVillager(
     name = `${familyName}${GIVEN_NAMES[Math.floor(Math.random() * GIVEN_NAMES.length)]}${Math.floor(Math.random() * 9 + 1)}`;
   }
 
+  const original = name;
+  for (let i = 2; existingNames.has(name); i++) name = original + i;
+
   const stage = opts?.stage ?? 'adult';
   const palette = ROLE_COLORS[role];
   const tile = tileAt(world, gx, gy);
@@ -793,7 +796,7 @@ export function createNewWorld(
       hairStyle: HAIR_STYLES[i % HAIR_STYLES.length],
       outfitStyle: OUTFIT_STYLES[i % OUTFIT_STYLES.length],
     };
-    if (i < 2) v.homeId = starterHut.id;
+    if (i < starterHut.level + 2) v.homeId = starterHut.id;
     return v;
   });
 
@@ -927,6 +930,11 @@ export function createNewWorld(
     postcardTimer: 46,
     dilemmaTimer: 32,
     terrainVersion: 1,
+    lifePace: 'steady',
+    lifeProgress: 0,
+    ecologySeconds: 0,
+    offlineSeconds: 0,
+    wallpaperQuality: 'balanced',
     wallpaperCruise: false,
     shake: 0,
     flash: 0,

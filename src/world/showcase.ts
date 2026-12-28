@@ -1,3 +1,4 @@
+import { settleTown } from './houses';
 import { buildRiverBridge, placeProject, unlockIslandZone } from './civilization';
 import { createNewWorld, createVillager, tileAt } from './mapGen';
 import { DEFAULT_TRIBE_BLUEPRINTS, summarizeWorldSlot, type RealmState } from './realm';
@@ -96,6 +97,7 @@ function makeVillage(blueprint: typeof DEFAULT_TRIBE_BLUEPRINTS[number]): WorldS
     w.villagers.push(v);
   });
   w.skyCrafts = rebuildSkyCrafts(w);
+  settleTown(w);
   w.plannerTimer = 45;
   return w;
 }

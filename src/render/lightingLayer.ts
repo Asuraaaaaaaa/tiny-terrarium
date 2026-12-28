@@ -170,7 +170,7 @@ export class LightingLayer {
       if (pos.x < -60 || pos.x > viewW + 60 || pos.y < -60 || pos.y > viewH + 60) continue;
 
       const isSteam = b.kind === 'steam_works';
-      const puffs = isSteam ? 5 : 3;
+      const puffs = s < 1.18 ? (isSteam ? 3 : 2) : (isSteam ? 5 : 3);
       const baseH = (b.kind === 'house' ? 19 + b.level * 2.4 : isSteam ? 34 : 24) * s;
       const seed = variation(world.seed, b.gx, b.gy);
       const offsetX = ((seed & 4) ? -5 : 5) * s;
@@ -436,12 +436,12 @@ export class LightingLayer {
       }
     }
 
-    // 2. Soft screen-blended warm light blooms
+    // Use additive light sprites. Screen blending triggers a full backdrop read on WebKit.
     if (lights.length > 0) {
       ctx.save();
-      ctx.globalCompositeOperation = 'screen';
+      ctx.globalCompositeOperation = 'lighter';
       for (const l of lights) {
-        ctx.globalAlpha = Math.min(0.85, l.strength);
+        ctx.globalAlpha = Math.min(0.7, l.strength * (night > 0.15 ? 0.78 : 0.46));
         ctx.drawImage(getGlowSprite(l.kind), l.x - l.r, l.y - l.r, l.r * 2, l.r * 2);
       }
       ctx.restore();

@@ -191,7 +191,9 @@ function ground(ctx: Brush, world: WorldState, pal: BiomeArtPalette, tiles: Tile
     const { x, y } = project(world, t, z);
     const stone = t.terrain === 'stone', sand = t.terrain === 'sand';
     const forest = t.terrain === 'forest_floor';
-    const color = stone ? pal.stoneTop : sand ? pal.sand : forest ? pal.forestFloor :
+    const scree = Math.sin(x * .023 + y * .037) + Math.cos(y * .048 - x * .011);
+    const rockColor = scree > .85 ? pal.cliffLeft : scree < -.4 ? pal.grassDark : pal.stoneTop;
+    const color = stone ? rockColor : sand ? pal.sand : forest ? pal.forestFloor :
       rand() < 0.5 ? pal.grassLight : pal.grassDark;
     const radius = sand ? 40 : stone || forest ? 61 : 62 + rand() * 88;
     if (stone || sand || forest || rand() < 0.33) {
@@ -231,6 +233,15 @@ function ground(ctx: Brush, world: WorldState, pal: BiomeArtPalette, tiles: Tile
     const patch = Math.sin(x * 0.047 + y * 0.028) + Math.cos(y * 0.082 - x * 0.013);
     if (stone || sand) {
       if (stone) {
+        // Small outcrops follow the same diagonal veins instead of repeating
+        // an identical scatter of boulders on every tile of the highlands.
+        if (patch > 1.14 && !t.roadLevel && !t.buildingId) {
+          boulder(ctx, rand, pal, x - 6, y + 1, 9 + 7 * rand());
+          boulder(ctx, rand, pal, x + 5, y + 5, 4 + 5 * rand());
+        } else if (patch < -.45) {
+          if (!pal.snowCovered) tuft(ctx, rand, pal, x, y, 7);
+          continue;
+        }
         // Geological rock strata cracks & mossy / ore-vein highlights so stone highlands feel sculpted, not flat
         const crackAngle = -0.35 + (rand() - 0.5) * 0.25;
         dab(ctx, '#2b2d3436', x + (rand() - 0.5) * 14, y + (rand() - 0.5) * 7, 10 + rand() * 8, 1.05, crackAngle);
@@ -247,7 +258,7 @@ function ground(ctx: Brush, world: WorldState, pal: BiomeArtPalette, tiles: Tile
       }
       for (let i = 0; i < 3; i++) {
         const px = x + rand() * 38 - 19, py = y + rand() * 18 - 9;
-        if (rand() < (stone ? 0.69 : 0.26)) boulder(ctx, rand, pal, px, py, 1.2 + rand() * (stone ? 6 : 2));
+        if (rand() < (stone ? 0.22 : 0.26)) boulder(ctx, rand, pal, px, py, 1.2 + rand() * (stone ? 6 : 2));
         else dab(ctx, '#6f50413d', px, py, rand() * 5, rand(), rand() * 0.66 - 0.33);
       }
     }

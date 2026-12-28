@@ -45,6 +45,7 @@ final class Panel: NSPanel {
 let hook = """
 (() => {
   const profile = '\(profile.rawValue)';
+  window.__DISK_STORE__ = 'primary';
   window.__TERRARIUM_RUNTIME__ = [false, profile === 'saver', profile === 'battery'];
   let seed = 42;
   Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
@@ -67,6 +68,15 @@ let hook = """
     window.__INITIAL_WORLD_JSON__ = JSON.stringify(fixture);
   }
 
+  // A five-tribe save may exceed ephemeral WebKit storage. Observe the actual
+  // startup save without changing quota handling or retaining it during sampling.
+  const write = Storage.prototype.setItem;
+  let startupSave, quotaExceeded = false;
+  Storage.prototype.setItem = function (key, value) {
+    if (key === 'tiny_terrarium_realm_v4') startupSave = value;
+    try { return write.call(this, key, value); }
+    catch (e) { if (e.name === 'QuotaExceededError') quotaExceeded = true; throw e; }
+  };
   // SceneRenderer.render obtains this context once per frame. Exclude caches and the minimap.
   const get = HTMLCanvasElement.prototype.getContext;
   const times = [];
@@ -80,7 +90,14 @@ let hook = """
   window.finishAfterWake = () => times.length > 1;
   window.startProbe = () => {
     const canvas = document.querySelector('canvas.terrarium-canvas');
-    const realm = JSON.parse(localStorage.getItem('tiny_terrarium_realm_v4'));
+    Storage.prototype.setItem = write;
+    if (error) throw Error(error);
+    // Native builds deliberately bypass quota-limited localStorage. Read their
+    // in-memory snapshot before timing. Retain the storage hook for older builds.
+    startupSave ??= window.__TERRARIUM__?.snapshotForQuit?.();
+    if (!startupSave) throw Error('Missing startup save');
+    const realm = JSON.parse(startupSave);
+    startupSave = undefined;
     const world = JSON.parse(realm.tribes.find(slot => slot.id === realm.activeTribeId).worldJson);
     if (!times.length || document.hidden || innerWidth !== 1800 || innerHeight !== 1169 || devicePixelRatio !== 2)
       throw Error('Expected an active 1800x1169 Retina canvas');
@@ -88,6 +105,7 @@ let hook = """
     if (profile === 'covered') window.__TERRARIUM__.setRuntimeState(true, false, false);
     scene = { profile, pixels:[canvas.width,canvas.height], viewport:[innerWidth,innerHeight], dpr:devicePixelRatio,
       seed:world.seed, biome:world.biome, time:world.timeOfDay, buildings:world.buildings.length,
+      quality:world.wallpaperQuality ?? 'legacy', season:world.season, cruise:world.wallpaperCruise, weather:world.weather, quotaExceeded,
       villagers:world.villagers.length, era:world.era, pets:world.pets.length, visibility:document.visibilityState };
     times.length = 0;
     start = performance.now();

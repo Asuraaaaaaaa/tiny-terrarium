@@ -1,6 +1,7 @@
 import { soundEngine } from '../engine/sound';
 import { pushCommunityNews } from './communityNews';
 import { createPet, resolveNeighborhood, tileAt } from './mapGen';
+import { findPath, type GridPoint } from './pathfinding';
 import { discoverRelic } from './postoffice';
 import { addChronicle, appendDiary } from './storyteller';
 import { NEIGHBORHOOD_META, type Pet, type PetSpecies, type Villager, type WorldState } from './types';
@@ -46,6 +47,7 @@ export function adoptStrayPet(world: WorldState, pet: Pet, owner: Villager): voi
   pet.status = 'adopted';
   pet.ownerId = owner.id;
   pet.ownerName = owner.name;
+  world.terrainVersion++;
   pet.affection = 88;
   pet.state = 'follow';
   pet.bubble = { text: '有家啦❤', ttl: 3.6 };
@@ -85,6 +87,69 @@ export function petAnimalByUser(world: WorldState, pet: Pet): void {
       adoptStrayPet(world, pet, candidate);
     }
   }
+}
+
+// Paths are transient, just like resident paths. Only the nap and its day
+// travel with the save. Walk to an occupied tile via its legal approaches.
+const trips = new WeakMap<Pet, GridPoint[]>();
+
+export function sunbathe(w: WorldState, p: Pet, dt: number): boolean {
+  if (p.species !== 'cat') return false;
+  const sunny = w.weather === 'clear' && w.season !== 'winter' && w.timeOfDay >= 12 && w.timeOfDay < 16;
+  const owner = p.ownerId && w.villagers.find(v => v.id === p.ownerId);
+  const home = owner && w.buildings.find(b => b.id === owner.homeId && b.kind === 'house' && b.progress >= 1 && !b.burning);
+  if (p.roofId) {
+    if (sunny && home && home.id === p.roofId && p.state === 'nap' && p.stateTimer > 0) return true;
+    p.roofId = undefined;
+    p.state = 'wander';
+    p.stateTimer = 0;
+    p.targetGx = p.gx;
+    p.targetGy = p.gy;
+    return false;
+  }
+  if (!sunny || !home) {
+    trips.delete(p);
+    return false;
+  }
+  let route = trips.get(p);
+  if (!route) {
+    if (p.sunbathedDay === w.dayCount || w.pets.some(q => q.roofId === home.id)) return false;
+    p.sunbathedDay = w.dayCount;
+    route = findPath(w,p.gx,p.gy,home.gx,home.gy,home.id);
+    const end = route[route.length - 1] ?? p;
+    if (Math.round(end.gx) !== home.gx || Math.round(end.gy) !== home.gy || route.length > 22) return false;
+    trips.set(p,route);
+  }
+  const goal = route[0] ?? home;
+  const tile = tileAt(w,goal.gx,goal.gy);
+  if (!tile?.unlocked || (tile.terrain === 'water' && !tile.bridge) ||
+      (tile.buildingId && tile.buildingId !== home.id) || w.pets.some(q => q.roofId === home.id)) {
+    trips.delete(p);
+    return false;
+  }
+  const dx = goal.gx - p.gx, dy = goal.gy - p.gy;
+  const d = Math.hypot(dx,dy);
+  p.targetGx = goal.gx;
+  p.targetGy = goal.gy;
+  p.state = 'wander';
+  if (d > dt * 1.6) {
+    p.gx += dx * 1.6 * dt / d;
+    p.gy += dy * 1.6 * dt / d;
+    if (dx !== dy) p.facing = dx > dy ? 1 : -1;
+  } else {
+    p.gx = goal.gx;
+    p.gy = goal.gy;
+    route.shift();
+    if (goal.gx === home.gx && goal.gy === home.gy) {
+      trips.delete(p);
+      p.roofId = home.id;
+      p.state = 'nap';
+      p.stateTimer = 20;
+      p.bubble = { text: '暖烘烘的…', ttl: 3 };
+    }
+  }
+  p.neighborhood = resolveNeighborhood(w,p.gx,p.gy);
+  return true;
 }
 
 export function updatePets(world: WorldState, dt: number): void {
@@ -168,6 +233,8 @@ export function updatePets(world: WorldState, dt: number): void {
         }
       }
     }
+
+    if (sunbathe(world, p, dt)) continue;
 
     // Adopted pets comfort their owner when close
     if (p.status === 'adopted' && p.ownerId) {

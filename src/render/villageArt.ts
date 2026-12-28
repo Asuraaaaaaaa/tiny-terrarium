@@ -1,5 +1,7 @@
+import { stamp } from './actorPaint';
+import { marketOpen, bridalFlowers } from '../world/rituals';
 import { tileAt } from '../world/mapGen';
-import type { Building, BuildingKind, VillagerRole, WorldState } from '../world/types';
+import type { Building, BuildingKind, Pet, VillagerRole, WorldState } from '../world/types';
 import { type CourtyardDetailKind, drawCourtyardDetail } from './courtyardDetails';
 import { getSprite, groundShadow, paint, variation, type Sheet } from './illustrations';
 import { getGlowSprite, isHouseLit } from './lightingLayer';
@@ -16,16 +18,16 @@ interface HouseholdProfile {
 const householdCache = new WeakMap<WorldState, { tick: number; map: Map<string, HouseholdProfile> }>();
 
 function getHouseholdProfile(w: WorldState, buildingId: string): HouseholdProfile | undefined {
-  const tick = Math.floor(w.elapsed * 0.5);
+  const tick = w.terrainVersion;
   let entry = householdCache.get(w);
   if (!entry || entry.tick !== tick) {
     const map = new Map<string, HouseholdProfile>();
     const catOwners = new Set<string>();
     const petOwners = new Set<string>();
     for (const p of w.pets) {
-      if (p.ownerName) {
-        petOwners.add(p.ownerName);
-        if (p.species === 'cat') catOwners.add(p.ownerName);
+      if (p.ownerId) {
+        petOwners.add(p.ownerId);
+        if (p.species === 'cat') catOwners.add(p.ownerId);
       }
     }
     for (const v of w.villagers) {
@@ -38,9 +40,9 @@ function getHouseholdProfile(w: WorldState, buildingId: string): HouseholdProfil
         happy: false,
       };
       if (!cur.role && v.stage !== 'child') cur.role = v.role;
-      if (v.stage === 'child' || v.children.length > 0) cur.hasChild = true;
-      if (catOwners.has(v.name)) cur.hasCat = true;
-      if (petOwners.has(v.name)) cur.hasPet = true;
+      if (v.stage === 'child') cur.hasChild = true;
+      if (catOwners.has(v.id)) cur.hasCat = true;
+      if (petOwners.has(v.id)) cur.hasPet = true;
       if (v.mood >= 78) cur.happy = true;
       map.set(v.homeId, cur);
     }
@@ -63,11 +65,13 @@ function pickCourtyardProps(w: WorldState, b: Building, seed: number): YardSlot[
   const out: YardSlot[] = [];
 
   if (b.kind === 'farm') {
-    out.push({ kind: 'scarecrow', dx: 0.34, dy: 0 });
+    const details: CourtyardDetailKind[] = ['scarecrow', 'woodpile', 'signpost', 'trellis'];
+    out.push({ kind: details[(seed >>> 5) % 4], dx: (seed & 1) ? .36 : -.36, dy: 0 });
     return out;
   }
   if (b.kind === 'market') {
-    out.push({ kind: 'awning_stall', dx: 0.42, dy: 2 });
+    if (marketOpen(w)) out.push({ kind: 'awning_stall', dx: .42, dy: 2 });
+    else out.push({ sheet: 'props', idx: 4, dx: .44, dy: 2, w: 12 });
     out.push({ kind: 'signpost', dx: -0.44, dy: 2 });
     return out;
   }
@@ -98,7 +102,10 @@ function pickCourtyardProps(w: WorldState, b: Building, seed: number): YardSlot[
   ].some((t) => t?.terrain === 'water');
 
   let primary: CourtyardDetailKind;
-  if (hh?.hasChild) primary = (seed & 1) ? 'swing' : 'laundry';
+  if (b.facade !== undefined) {
+    const trades: CourtyardDetailKind[] = ['veggie_patch','fish_rack','signpost','workbench','bench','well','stone_oven','trellis'];
+    primary = trades[b.facade] ?? 'bench';
+  } else if (hh?.hasChild) primary = (seed & 1) ? 'swing' : 'laundry';
   else if (nearWater) primary = 'fish_rack';
   else if (hh?.role === 'lumberjack' || hh?.role === 'miner') primary = 'woodpile';
   else if (hh?.role === 'builder' || hh?.role === 'engineer') primary = 'workbench';
@@ -113,9 +120,11 @@ function pickCourtyardProps(w: WorldState, b: Building, seed: number): YardSlot[
   }
   out.push({ kind: primary, dx: 0.42, dy: 2 });
 
-  // Secondary life trace (left side): sleeping cat planter if household owns a cat, or tribe-flavored yard accent
-  if (hh?.hasCat) {
-    out.push({ kind: 'sun_cat', dx: -0.38, dy: 2 });
+  // Leave space for a real pet rather than painting a second cat in the yard.
+  if (hh?.hasChild && b.facade !== undefined && b.level >= 5) {
+    out.push({ kind: (seed & 1) ? 'swing' : 'laundry', dx: -.44, dy: 2 });
+  } else if (hh?.hasCat) {
+    out.push({ kind: 'bench', dx: -.4, dy: 2 });
   } else if (w.tribeId === 'tribe_chitong' && b.level >= 2 && (seed % 2) === 0) {
     out.push({ kind: 'brass_valve', dx: -0.4, dy: 2 });
   } else if ((w.tribeId === 'tribe_yingxue' || w.tribeId === 'tribe_xingqiong') && b.level >= 2 && (seed % 2) === 0) {
@@ -176,6 +185,17 @@ export function buildingDesign(w: WorldState, b: Building): Design {
   if (b.kind === 'house') {
     const choice = variation(w.seed ^ b.variant, b.gx, b.gy);
     const width = [35, 40, 44, 47, 52, 54][b.level - 1] + choice % 4;
+    if (b.level >= 4 && b.facade !== undefined && b.facade >= 0 && b.facade < 8) {
+      const id = b.facade;
+      if (region === 'valley') {
+        const size = [1.11, 1, .85, 1.02, .96, 1.06, 1, 1.09][id];
+        return ['residences', id, width * size];
+      }
+      const row = districtRows[region];
+      if (id < 4) return ['districts', row + id, width * 1.05];
+      if (id < 6) return ['residences', 8 + row / 2 + id - 4, width * 1.07];
+      return ['regions', row + id - 4, width * 1.15];
+    }
     if (region !== 'valley') {
       const choices = stages[b.level - 1];
       const index = choices[choice % choices.length];
@@ -187,9 +207,11 @@ export function buildingDesign(w: WorldState, b: Building): Design {
   if (b.kind === 'windmill' && b.millDrive === 'water') return ['homes', 12 + b.variant % 2, 64];
   if (b.kind === 'sky_wonder') return ['civic', 13, 57 + b.level * 5];
   if (b.kind === 'farm') {
-    const i = (b.gx + 2*b.gy + w.seed) % 4;
-    const crop = w.season === 'winter' ? 1 : w.season === 'autumn' ? 3 : 2;
-    return ['props', i === 1 ? crop : i === 2 ? 1 : i === 3 ? 2 : 0, 49 + i * 2];
+    // Stagger neighbouring plots instead of synchronising every second farm.
+    const slot = w.buildings.filter(other => other.kind === 'farm').findIndex(other => other.id === b.id);
+    const rotation = { spring: 0, summer: 1, autumn: 2, winter: 3 }[w.season];
+    const crop = (Math.max(0, slot) + rotation + (w.seed & 3)) % 4;
+    return ['props', crop, 49 + variation(w.seed, b.gx, b.gy) % 6];
   }
   if (b.kind === 'fence' && b.variant % 2) return ['props', 7, 39];
   return landmarks[region][b.kind] ?? civic[b.kind];
@@ -228,9 +250,42 @@ function paddles(ctx: Brush, left: number, top: number, w: number, h: number, ti
   }
 }
 
-function windmill(ctx: Brush, width: number, y: number, elapsed: number) {
+const millPaint = [
+  ['#50362a', '#946045', '#fff2ce', '#976538'],
+  ['#233845', '#427577', '#f6ecd6', '#42676a'],
+  ['#523029', '#aa5340', '#fce6bb', '#ac5036'],
+  ['#34374a', '#5a6682', '#f9e2b4', '#865c36'],
+];
+
+// Rotate the canvas around the hub. Cache the whole set of sails as one transparent
+// stamp so each frame needs a single blit instead of 40+ rotating rectangles.
+function sails(ctx: Brush, style: number) {
+  const [, , cloth, rib] = millPaint[style];
+  const blades = style === 3 ? 6 : 4;
+  const r = [34, 30, 32, 27][style];
+  for (let i = 0; i < blades; i++) {
+    ctx.rotate(2 * Math.PI / blades);
+    ctx.fillStyle = '#553424';
+    ctx.fillRect(-.9, -r, 1.8, r + 1);
+    ctx.fillStyle = cloth;
+    ctx.beginPath();
+    ctx.moveTo(.9, -r+1); ctx.lineTo(7, -r+1);
+    ctx.lineTo(style ? 4 : 7, -9); ctx.lineTo(.9, -9); ctx.fill();
+    ctx.fillStyle = rib;
+    if (style) ctx.fillRect(0, -r+2, 7, 2.5);
+    for (let j = 0; j <= 6; j++) {
+      ctx.fillRect(0, 1-r+(r-10)*j/6, style ? 7 - j*.5 : 7, .6);
+    }
+    if (!style) ctx.fillRect(6.8, 1-r, .65, r-10);
+  }
+  ellipse(ctx, 0, 0, 2.9, 2.9, '#623d2a');
+  ellipse(ctx, -.25, -.3, 2.1, 2.1, '#f0be79');
+}
+
+function windmill(ctx: Brush, width: number, y: number, elapsed: number, scale: number, style: number) {
   ctx.save();
   ctx.translate(-width * .06, y);
+  const [shade, highlight] = millPaint[style];
   const brick = ctx.createLinearGradient(-11, 0, 11, 0);
   brick.addColorStop(0, '#e9ad75'); brick.addColorStop(.5, '#c1734b'); brick.addColorStop(1, '#653b34');
   ctx.fillStyle = brick;
@@ -240,22 +295,18 @@ function windmill(ctx: Brush, width: number, y: number, elapsed: number) {
   ctx.fillStyle = '#fff0bb'; ctx.fillRect(-1.4, 6.4, 2.8, 4.5);
   ctx.fillStyle = '#6f4932'; ctx.fillRect(-15, 14, 30, 2);
   ctx.fillStyle = '#dfb678'; ctx.fillRect(-15, 14, 30, .7);
-  ctx.fillStyle = '#50362a'; ctx.beginPath(); ctx.moveTo(-12, 0);
-  ctx.quadraticCurveTo(0,-19,12,0); ctx.fill();
-  ctx.fillStyle = '#946045'; ctx.beginPath(); ctx.moveTo(-11, -.5);
-  ctx.quadraticCurveTo(-5,-10,1,-9); ctx.lineTo(0,-.5); ctx.fill();
-  ctx.rotate(elapsed * .41);
-  for (let i = 0; i < 4; i++) {
-    ctx.rotate(Math.PI / 2);
-    ctx.fillStyle = '#553424';
-    ctx.fillRect(-1, -34, 2, 35);
-    ctx.fillStyle = '#fff2ce';
-    ctx.fillRect(1, -33, 6.3, 23);
-    ctx.fillStyle = '#976538';
-    for (let j = 0; j < 7; j++) ctx.fillRect(0, -33 + j * 3.8, 7.5, .7);
-    ctx.fillRect(7, -33, .65, 23);
-  }
-  ellipse(ctx, 0, 0, 2.7, 2.7, '#d8a363');
+  ctx.fillStyle = shade;
+  ctx.beginPath(); ctx.moveTo(-12, 0);
+  if (style % 2) { ctx.lineTo(0, -14); ctx.lineTo(12, 0); }
+  else ctx.quadraticCurveTo(0,-19,12,0);
+  ctx.fill();
+  ctx.fillStyle = highlight; ctx.beginPath(); ctx.moveTo(-11, -.5);
+  if (style % 2) ctx.lineTo(0, -13);
+  else ctx.quadraticCurveTo(-5,-10,1,-9);
+  ctx.lineTo(0,-.5); ctx.fill();
+  ctx.rotate(elapsed * (.41 + style*.035));
+  ctx.scale(1 / scale, 1 / scale);
+  stamp(ctx, 0, 0, scale, 1, 'mill|' + style, [36,36,72,72], 1, 0, c => sails(c, style));
   ctx.restore();
 }
 
@@ -278,6 +329,23 @@ const windows = [
   [.42, .54], [.25, .53], [.24, .53], [.32, .31], [.53, .43], [.2, .51],
   [.41, .43], [.37, .43], [.33, .63], [.35, .46],
 ];
+
+const residentialWindows = [
+  [.24,.6],[.26,.48],[.31,.50],[.48,.56],[.60,.55],[.38,.54],[.46,.46],[.24,.57],
+  [.36,.61],[.30,.55],[.23,.70],[.50,.55],[.74,.58],[.28,.66],[.46,.56],[.39,.63],
+];
+
+// Shared by paint, speech and hit-testing so a rooftop pet stays selectable.
+export function roofLift(w: WorldState, p: Pet) {
+  if (!p.roofId || p.state !== 'nap') return 0;
+  const home = w.buildings.find(b => b.id === p.roofId);
+  if (!home) return 0;
+  const [sheet, i, width] = buildingDesign(w,home);
+  const sprite = getSprite(sheet,i);
+  const height = sprite ? width * sprite.h / sprite.w : width;
+  const t = Math.max(0, Math.min(1, (20 - p.stateTimer) * 1.9, p.stateTimer * 1.9));
+  return (height * .76 - Math.min(9,width * .15)) * t * (2 - t);
+}
 
 export function drawVillageBuilding(
   ctx: Brush,
@@ -343,7 +411,10 @@ export function drawVillageBuilding(
     const crop = Math.round(sprite.h * .69);
     ctx.drawImage(sprite.image, sprite.x, sprite.y + crop, sprite.w, sprite.h - crop,
       -width / 2, bottom - height * .31, width, height * .31);
-    windmill(ctx, width, bottom - height * .31 - 15, time);
+    const region = district(w, b);
+    const style = region === 'valley' ? b.variant % 4
+      : region === 'canal' ? 2 : region === 'alpine' ? 1 : region === 'foundry' ? 3 : 1;
+    windmill(ctx, width, bottom - height * .31 - 15, time, scale, style);
   } else if (b.kind === 'sky_wonder' && b.level < 3) {
     const ratio = b.level === 1 ? .18 : .62;
     ctx.drawImage(sprite.image, sprite.x, sprite.y + sprite.h * (1 - ratio), sprite.w, sprite.h * ratio,
@@ -363,13 +434,26 @@ export function drawVillageBuilding(
       if (detail) paint(ctx, detail, width * yp.dx, bottom + yp.dy, yp.w ?? 15);
     }
   }
-  // Subtle weathering moss/vine accents on older cottages (buildings age with the village!)
-  if (b.kind === 'house' && !snowCovered && w.dayCount >= 6 && (seed % 3) === 0) {
-    ctx.save();
-    ctx.fillStyle = '#4e7b44b0';
-    ellipse(ctx, -width * 0.24, bottom - height * 0.14, 3.2, 1.5, '#4e7b44b0');
-    ellipse(ctx, width * 0.2, top + height * 0.36, 2.6, 1.2, '#62914fa6');
-    ctx.restore();
+  if (b.kind === 'house') {
+    const age = Math.max(0, w.dayCount - b.builtDay);
+    if (age >= 6 && !snowCovered && seed % 3 !== 0) {
+      // Slow growth follows the wall, never the age of the whole world.
+      const n = Math.min(13, 2 + Math.floor(age / 3));
+      for (let j = 0; j < n; j++) {
+        const vx = width * (-.32 + .04*Math.sin(j*.81 + seed));
+        const vy = bottom - height * (.12 + .032*j);
+        ellipse(ctx, vx, vy, 1.9, 1.2, j % 2 ? '#416334d6' : '#74933eee');
+        ellipse(ctx, vx + 1.6, vy - .82, 1.2, .85, '#a2b950de');
+      }
+    }
+    if (bridalFlowers(w,b)) {
+      for (let j = -6; j <= 6; j++) {
+        const fx = width * j * .048, fy = bottom - height * (.19 + j*j*.003);
+        ellipse(ctx, fx, fy, 2.3, 1.9, '#416739');
+        ellipse(ctx, fx, fy-.8, 1.75, 1.55, j % 2 ? '#fff2df' : '#e54a60');
+        ellipse(ctx, fx-.4, fy-1, .64, .64, '#ffc26e');
+      }
+    }
   }
   // Irrigated water furrow shimmer beside farmland plots, or soft winter snow dusting
   if (b.kind === 'farm') {
@@ -444,7 +528,7 @@ export function drawVillageBuilding(
     ellipse(ctx, px-.49, py+2, .78, 2.3, light.nightFactor > .25 ? '#ffbc54' : '#ed6740');
   }
   if (isHouseLit(w, b, light.nightFactor)) {
-    const [wx, wy] = sheet === 'homes' ? windows[index] : [.36, .64];
+    const [wx, wy] = sheet === 'homes' ? windows[index] : sheet === 'residences' ? residentialWindows[index] : [.36, .64];
     const px = width * (wx - .5), py = top + height * wy;
     const isAstral = w.tribeId === 'tribe_xingqiong';
     ctx.drawImage(getGlowSprite(isAstral ? 'cool' : 'warm'), px - 10, py - 10, 20, 20);

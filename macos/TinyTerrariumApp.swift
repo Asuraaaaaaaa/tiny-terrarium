@@ -5,31 +5,6 @@ import IOKit.ps
 import ServiceManagement
 import WebKit
 
-// MARK: - Persistent World Disk Store (~/Library/Application Support/TinyTerrarium/world_save.json)
-
-enum WorldDiskStore {
-    static var saveFileURL: URL {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = appSupport.appendingPathComponent("TinyTerrarium", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("world_save.json")
-    }
-
-    static func loadRawJSON() -> String? {
-        guard FileManager.default.fileExists(atPath: saveFileURL.path) else { return nil }
-        return try? String(contentsOf: saveFileURL, encoding: .utf8)
-    }
-
-    static func saveRawJSON(_ json: String) {
-        if json.isEmpty {
-            try? FileManager.default.removeItem(at: saveFileURL)
-            return
-        }
-        guard let data = json.data(using: .utf8) else { return }
-        try? data.write(to: saveFileURL, options: [.atomic])
-    }
-}
-
 // MARK: - Custom URL Scheme Handler (serves bundled dist/ cleanly without file:// CORS limits)
 
 final class TerrariumSchemeHandler: NSObject, WKURLSchemeHandler {
@@ -116,7 +91,10 @@ private func globalHotKeyHandler(
 // MARK: - AppDelegate (Desktop Wallpaper Layer + MenuBar + Global Hotkey + Launch at Login + Power Save)
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
+    private var store: WorldDiskStore!
+    private var lastSaveError: String?
+    private var quitting = false
     private var statusItem: NSStatusItem!
     private var window: TerrariumWindow!
     private var webView: WKWebView!
@@ -156,6 +134,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func applicationDidFinishLaunching(_ notification: Notification) {
         sharedAppDelegate = self
         NSApp.setActivationPolicy(.accessory)
+        do {
+            if let id = Bundle.main.bundleIdentifier, NSRunningApplication.runningApplications(withBundleIdentifier: id)
+                .contains(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) {
+                throw WorldDiskStore.Failure.locked
+            }
+            store = try WorldDiskStore()
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
+        if store.recovered {
+            let alert = NSAlert()
+            alert.messageText = "已从最近的有效备份恢复微境"
+            alert.informativeText = "原有损坏文件已另存到存档目录。可从菜单栏查看。"
+            alert.runModal()
+        }
         setupWindowAndWebView()
         setupStatusBarMenu()
         registerGlobalHotKey()
@@ -167,7 +163,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if let hk = hotKeyRef {
             UnregisterEventHotKey(hk)
         }
-        evalJS("window.__TERRARIUM__?.flushSave()")
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let webView else { return .terminateNow }
+        if quitting { return .terminateLater }
+        quitting = true
+        // Snapshot the owner directly, so termination is ordered after the atomic write.
+        webView.evaluateJavaScript("window.__TERRARIUM__?.snapshotForQuit()") { [weak self] result, error in
+            guard let self, self.quitting else { return }
+            do {
+                if let error { throw error }
+                if let json = result as? String {
+                    try self.store.save(json)
+                    self.lastSaveError = nil
+                }
+                self.finishQuit(self.lastSaveError)
+            } catch { self.finishQuit(error.localizedDescription) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            if self?.quitting == true { self?.finishQuit("页面未能及时返回存档。") }
+        }
+        return .terminateLater
+    }
+
+    private func finishQuit(_ error: String?) {
+        quitting = false
+        if let error {
+            let alert = NSAlert()
+            alert.messageText = "无法保存最新进度"
+            alert.informativeText = error
+            alert.addButton(withTitle: "留下并导出备份")
+            alert.addButton(withTitle: "放弃最新更改并退出")
+            NSApp.reply(toApplicationShouldTerminate: alert.runModal() == .alertSecondButtonReturn)
+        } else {
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
     }
 
     func toggleInteractiveFromHotKey() {
@@ -316,7 +347,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         )
         config.userContentController.addUserScript(insetScript)
 
-        if let savedJson = WorldDiskStore.loadRawJSON(),
+        config.userContentController.addUserScript(WKUserScript(
+            source: "window.__DISK_STORE__ = 'primary';", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        if let savedJson = store.snapshot,
            let encodedData = try? JSONSerialization.data(withJSONObject: [savedJson], options: []),
            let encodedArr = String(data: encodedData, encoding: .utf8) {
             let scriptSource = "window.__INITIAL_WORLD_JSON__ = (\(encodedArr))[0];"
@@ -326,6 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
         let wv = WKWebView(frame: window.contentView!.bounds, configuration: config)
         wv.navigationDelegate = self
+        wv.uiDelegate = self
         wv.autoresizingMask = [.width, .height]
         wv.setValue(false, forKey: "drawsBackground")
 
@@ -565,7 +599,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         config.setURLSchemeHandler(TerrariumSchemeHandler(webRootURL: webRoot), forURLScheme: "terrarium")
         config.websiteDataStore = .nonPersistent()
 
-        if let savedJson = WorldDiskStore.loadRawJSON(),
+        config.userContentController.addUserScript(WKUserScript(
+            source: "window.__DISK_STORE__ = 'secondary';", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        if let savedJson = store.snapshot,
            let encodedData = try? JSONSerialization.data(withJSONObject: [savedJson], options: []),
            let encodedArr = String(data: encodedData, encoding: .utf8) {
             let scriptSource = "window.__INITIAL_WORLD_JSON__ = (\(encodedArr))[0];"
@@ -749,14 +785,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     @objc private func handleRevealSaveFile() {
-        let dir = WorldDiskStore.saveFileURL.deletingLastPathComponent()
+        let dir = WorldDiskStore.directory
         NSWorkspace.shared.open(dir)
     }
 
     @objc private func handleResetWorld() {
         let alert = NSAlert()
         alert.messageText = "重塑全新微境世界？"
-        alert.informativeText = "这将清空当前五个部落的发展进度与编年史，重新开启全新的微境群岛。此操作不可撤销。"
+        alert.informativeText = "这会替换全部部落的进度与编年史。建议先在年鉴中导出全部部落。游客模式下无法重置。"
         alert.alertStyle = .warning
         alert.addButton(withTitle: "重塑世界")
         alert.addButton(withTitle: "取消")
@@ -799,9 +835,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     @objc private func handleQuit() {
-        evalJS("window.__TERRARIUM__?.flushSave()")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-            NSApp.terminate(nil)
+        NSApp.terminate(nil)
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        guard webView === self.webView, frame.isMainFrame else { completionHandler(nil); return }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.begin { result in completionHandler(result == .OK ? panel.urls : nil) }
+    }
+
+    private func exportFile(_ payload: String, name: String) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = name
+        panel.begin { result in
+            guard result == .OK, let url = panel.url else { return }
+            do {
+                guard url.deletingLastPathComponent().resolvingSymlinksInPath().path != WorldDiskStore.directory.resolvingSymlinksInPath().path else {
+                    throw WorldDiskStore.Failure.changed
+                }
+                try Data(payload.utf8).write(to: url, options: .atomic)
+            } catch { NSAlert(error: error).runModal() }
         }
     }
 
@@ -818,11 +874,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let dict = message.body as? [String: Any],
+        guard message.frameInfo.isMainFrame, message.webView === webView, let dict = message.body as? [String: Any],
               let action = dict["action"] as? String else { return }
 
         if action == "saveWorld", let payload = dict["payload"] as? String {
-            WorldDiskStore.saveRawJSON(payload)
+            guard !quitting else { return }
+            do {
+                try store.save(payload, checkpoint: dict["checkpoint"] as? Bool ?? false)
+                lastSaveError = nil
+            } catch {
+                if lastSaveError != error.localizedDescription {
+                    lastSaveError = error.localizedDescription
+                    let alert = NSAlert(error: error)
+                    alert.messageText = "存档写入失败，请在年鉴中导出全部部落"
+                    alert.runModal()
+                }
+            }
+        } else if action == "exportFile", let payload = dict["payload"] as? String, let name = dict["name"] as? String {
+            exportFile(payload, name: name)
         } else if action == "exitInteractive" {
             applyInteractiveMode(false)
         } else if action == "stateSync" {
@@ -866,9 +935,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 }
 
-MainActor.assumeIsolated {
-    let app = NSApplication.shared
-    let delegate = AppDelegate()
-    app.delegate = delegate
-    app.run()
+@main
+struct TinyTerrarium {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
+    }
 }

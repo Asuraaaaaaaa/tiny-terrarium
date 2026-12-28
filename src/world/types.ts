@@ -2,6 +2,8 @@ export type BiomeType = 'meadow' | 'sakura' | 'alpine';
 export type SeasonType = 'spring' | 'summer' | 'autumn' | 'winter';
 export type ArchStyle = 'mixed' | 'euro' | 'oriental' | 'nordic';
 export type AppMode = 'wallpaper' | 'interactive';
+export type LifePace = 'rapid' | 'steady' | 'long';
+export type WallpaperQuality = 'high' | 'balanced' | 'economy' | 'quiet';
 export type TimeMode = 'realtime' | 'fixed' | 'cycle';
 export type WeatherType = 'clear' | 'breeze' | 'rain' | 'storm' | 'blizzard';
 export type EraId = 1 | 2 | 3 | 4 | 5 | 6 | 7;
@@ -94,6 +96,8 @@ export interface Pet {
   gy: number;
   facing: 1 | -1;
   state: PetState;
+  roofId?: string;
+  sunbathedDay?: number;
   stateTimer: number;
   targetGx: number;
   targetGy: number;
@@ -146,6 +150,7 @@ export interface Tile {
   elevation: number; // 0 = water, 1..3 = land, 4 = floating sky isle
   terrain: TerrainKind;
   roadLevel: 0 | 1 | 2; // 0 none, 1 dirt path, 2 cobblestone
+  handPaved?: boolean; // Preserve user-built streets during town planning
   footTraffic: number;
   bridge: boolean;
   bridgeMaterial: 'wood' | 'stone';
@@ -188,6 +193,9 @@ export interface Building {
   progress: number; // 0..1
   variant: number;
   builtDay: number;
+  facade?: number; // persistent residence identity, shared across local architectural styles
+  weddingDay?: number;
+  homeHistory?: string[];
   builtBy: string[];
   burning: number; // >0 = on fire, villagers rush to extinguish
   smokePhase: number;
@@ -288,6 +296,7 @@ export type VillagerTask =
   | 'warm'
   | 'skate'
   | 'pet_care'
+  | 'angling'
   | 'hobby'
   | 'event_hangout'
   | 'attend_ceremony'
@@ -320,6 +329,7 @@ export interface Villager {
   facing: 1 | -1;
   path: Array<{ gx: number; gy: number }>;
   task: VillagerTask;
+  lastOutingDay?: number;
   taskTimer: number;
   targetTile: { gx: number; gy: number } | null;
   targetBuildingId: string | null;
@@ -334,6 +344,11 @@ export interface Villager {
   diary: string[]; // recent personal life log (max 6)
   bubble: { text: string; ttl: number } | null;
   partnerName: string | null;
+  partnerId?: string;
+  parentIds?: string[];
+  mentorId?: string;
+  mentorName?: string;
+  favorite?: boolean;
   parents: string[];
   children: string[];
   friends: string[];
@@ -586,6 +601,12 @@ export interface WorldState {
   postcardTimer: number;
   dilemmaTimer: number;
   terrainVersion: number; // bumped whenever static terrain/roads/season changes so cache redraws
+  lifePace: LifePace;
+  lifeProgress: number;
+  ecologySeconds: number;
+  offlineSeconds: number;
+  wallpaperQuality: WallpaperQuality;
+  lastTradeDay?: number;
   wallpaperCruise: boolean; // optional slow cinematic camera cruise in wallpaper mode
   shake: number;
   flash: number;
@@ -632,6 +653,12 @@ export interface SerializedWorldV3 {
   relics?: DiscoveredRelic[];
   history?: HistoryPoint[];
   deityHarmony: number;
+  lifePace?: LifePace;
+  lifeProgress?: number;
+  ecologySeconds?: number;
+  offlineSeconds?: number;
+  wallpaperQuality?: WallpaperQuality;
+  lastTradeDay?: number;
   wallpaperCruise: boolean;
   pomodoroCompleted?: number;
   lastSavedAt: number;

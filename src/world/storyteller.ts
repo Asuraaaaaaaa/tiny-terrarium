@@ -1,3 +1,6 @@
+import { finishConstruction } from './houses';
+import { closeKin, expectantCouple, houseFamilies, passPetsToFamily, recordHome } from './households';
+import { deposit } from './resources';
 import { soundEngine } from '../engine/sound';
 import { startBirthCeremony, startFuneralCeremony, startWeddingCeremony } from './ceremonies';
 import { createVillager, formatClock, nextId, tileAt } from './mapGen';
@@ -102,14 +105,14 @@ export function advanceDayAndSeason(world: WorldState): void {
     }
   }
 
-  processLifeCycleDay(world);
+  processLifeCycleDay(world, world.lifePace === 'rapid');
 }
 
 function erectMemorialFor(world: WorldState, v: Villager, cause: 'age' | 'illness'): void {
   const epitaph =
     cause === 'age'
-      ? `${v.name}（享年 ${v.ageDays} 天）· 参与修建 ${v.buildingsHelped} 座建筑，化作微境星辰。`
-      : `${v.name}（年仅 ${v.ageDays} 天）· 遗憾病逝，激励小镇更加重视杏林医术。`;
+      ? `${v.name}（享年 ${v.ageDays} 岁）· 参与修建 ${v.buildingsHelped} 座建筑，化作微境星辰。`
+      : `${v.name}（年仅 ${v.ageDays} 岁）· 遗憾病逝，激励小镇更加重视杏林医术。`;
 
   // Hold a tender funeral farewell ceremony first (memorial stone is erected upon ceremony completion,
   // or immediately placed alongside if many ceremonies are running).
@@ -150,7 +153,10 @@ function erectMemorialFor(world: WorldState, v: Villager, cause: 'age' | 'illnes
   // Friends, partner & children walk over to attend the farewell funeral ceremony!
   for (const other of world.villagers) {
     if (other.id === v.id) continue;
-    if (other.partnerName === v.name) other.partnerName = null;
+    if (other.partnerId === v.id) {
+      other.partnerId = undefined;
+      other.partnerName = null;
+    }
     if (other.friends.includes(v.name) || other.parents.includes(v.name) || other.tribeId === v.tribeId) {
       other.mood = Math.max(25, other.mood - 14);
       other.task = 'mourn';
@@ -161,19 +167,26 @@ function erectMemorialFor(world: WorldState, v: Villager, cause: 'age' | 'illnes
   }
 }
 
-export function processLifeCycleDay(world: WorldState): void {
+export function processLifeCycleDay(world: WorldState, age = true): void {
+  let needsHousing = false;
   const departed: Array<{ v: Villager; cause: 'age' | 'illness' }> = [];
 
   for (const v of world.villagers) {
-    v.ageDays += 1;
+    if (age) v.ageDays += 1;
 
     // Child -> Adult coming of age!
     if (v.stage === 'child' && v.ageDays >= 4) {
       v.stage = 'adult';
       const inheritRoles: VillagerRole[] = ['builder', 'farmer', 'healer', 'guard', 'scholar', 'engineer'];
-      v.role = inheritRoles[Math.floor(Math.random() * inheritRoles.length)];
+      const mentor = world.villagers.find(o => o.stage !== 'child' && v.parentIds?.includes(o.id)) ??
+        world.villagers.find(o => o.stage === 'elder' || (o.stage === 'adult' && o.skillXp >= 100));
+      v.mentorId = mentor?.id;
+      v.mentorName = mentor?.name;
+      v.role = mentor?.role ?? inheritRoles[Math.floor(Math.random() * inheritRoles.length)];
+      if (mentor) v.skillXp = Math.min(45, Math.floor(mentor.skillXp * 0.25));
+      needsHousing = true;
       v.bubble = { text: '我长大啦!✨', ttl: 3.5 };
-      appendDiary(v, `第 ${world.dayCount} 天正式成年，立志成为小镇出色的工匠。`);
+      appendDiary(v, `第 ${world.dayCount} 天正式成年，${mentor ? `跟随${mentor.name}学艺` : '加入小镇建设队伍'}。`);
       addChronicle(world, `少年「${v.name}」长大成人，正式加入小镇建设队伍！`, 'growth');
     }
 
@@ -199,35 +212,40 @@ export function processLifeCycleDay(world: WorldState): void {
     world.villagers = world.villagers.filter((v) => !deadIds.has(v.id));
     for (const d of departed) {
       world.deceasedCount += 1;
+      passPetsToFamily(world, d.v);
+      needsHousing = true;
       erectMemorialFor(world, d.v, d.cause);
       if (world.selectedVillagerId === d.v.id) world.selectedVillagerId = null;
     }
   }
 
   // Couples with a home & enough food can welcome a new child!
-  const completedHouses = world.buildings.filter((b) => b.kind === 'house' && b.progress >= 1);
-  const popCap = Math.min(26, completedHouses.reduce((s, h) => s + h.level + 2, 3));
-  if (world.villagers.length < popCap && world.resources.food >= 20) {
-    const parent = world.villagers.find(
-      (v) => v.stage === 'adult' && v.partnerName && v.children.length < 2 && v.illness === 'none',
-    );
-    if (parent && Math.random() < 0.35) {
-      const partner = world.villagers.find((o) => o.name === parent.partnerName);
+  if (needsHousing) houseFamilies(world);
+  if (world.villagers.length < 26 && world.resources.food >= 20) {
+    const couple = expectantCouple(world);
+    if (couple && Math.random() < 0.35) {
+      const { parent, partner, home } = couple;
       const used = new Set(world.villagers.map((m) => m.name));
       const child = createVillager(world, parent.gx, parent.gy, 'pioneer', used, {
         stage: 'child',
         familyName: parent.familyName,
-        parents: partner ? [parent.name, partner.name] : [parent.name],
+        parents: [parent.name, partner.name],
         tribeId: parent.tribeId,
       });
-      child.homeId = parent.homeId;
+      child.homeId = home.id;
+      child.parentIds = [parent.id, partner.id];
+      child.neighborhood = parent.neighborhood;
+      child.hairColor = partner.hairColor;
+      child.skinColor = parent.skinColor;
+      recordHome(home, world.dayCount, child.name + ' 出生');
       parent.children.push(child.name);
-      if (partner) partner.children.push(child.name);
+      partner.children.push(child.name);
       world.villagers.push(child);
+      world.terrainVersion++;
       startBirthCeremony(world, parent, child);
       addChronicle(
         world,
-        `${parent.name}${partner ? `与${partner.name}` : ''}迎来了新生命「${child.name}」，部落举行摇篮庆典！`,
+        `${parent.name}与${partner.name}迎来了新生命「${child.name}」，部落举行摇篮庆典！`,
         'wonder',
       );
       appendDiary(parent, `第 ${world.dayCount} 天，孩子「${child.name}」出生了！`);
@@ -245,6 +263,7 @@ export function processLifeCycleDay(world: WorldState): void {
       names.push(newcomer.name);
       world.villagers.push(newcomer);
     }
+    houseFamilies(world);
     addChronicle(
       world,
       `危难之际，远方旅人 ${names.join('、')} 闻讯渡河而来，为微境重燃文明火种！`,
@@ -408,7 +427,7 @@ export function runStorytellerBeat(world: WorldState): void {
         maxLife: 1.5,
       });
     }
-    world.resources.crystal = Math.min(160, world.resources.crystal + 3);
+    deposit(world.resources, 'crystal', 3);
     for (const v of world.villagers) {
       v.mood = Math.min(100, v.mood + 14);
       v.bubble = { text: '快许愿🌠!', ttl: 3.4 };
@@ -428,7 +447,10 @@ export function runStorytellerBeat(world: WorldState): void {
       worker.mood = Math.min(100, worker.mood + 15);
       worker.bubble = { text: '灵光一闪!💡', ttl: 3.4 };
       const activeSite = world.buildings.find((b) => b.progress < 1);
-      if (activeSite) activeSite.progress = Math.min(1, activeSite.progress + 0.35);
+      if (activeSite) {
+        activeSite.progress = Math.min(1, activeSite.progress + 0.35);
+        if (activeSite.progress >= 1) finishConstruction(world, activeSite);
+      }
       appendDiary(worker, `第 ${world.dayCount} 天突发工艺灵感，技艺大进！`);
       addChronicle(
         world,
@@ -439,8 +461,8 @@ export function runStorytellerBeat(world: WorldState): void {
     }
   } else if (wonderRoll < 0.72) {
     // River drift treasure!
-    world.resources.herbs = Math.min(120, world.resources.herbs + 5);
-    world.resources.crystal = Math.min(120, world.resources.crystal + 3);
+    deposit(world.resources, 'herbs', 5);
+    deposit(world.resources, 'crystal', 3);
     addChronicle(world, '河岸冲上一只神秘漂流木箱，居民们从中发现了珍稀草药与星辉水晶！', 'wonder');
     return;
   } else {
@@ -449,15 +471,17 @@ export function runStorytellerBeat(world: WorldState): void {
     if (single) {
       const match =
         world.villagers.find(
-          (o) => o.id !== single.id && o.stage === 'adult' && !o.partnerName && single.friends.includes(o.name),
+          (o) => !closeKin(single, o) && o.stage === 'adult' && !o.partnerName && single.friends.includes(o.name),
         ) ??
         world.villagers.find(
-          (o) => o.id !== single.id && o.stage === 'adult' && !o.partnerName && o.tribeId === single.tribeId,
+          (o) => !closeKin(single, o) && o.stage === 'adult' && !o.partnerName && o.tribeId === single.tribeId,
         );
       if (match) {
         single.partnerName = match.name;
         match.partnerName = single.name;
-        if (single.homeId) match.homeId = single.homeId;
+        single.partnerId = match.id;
+        match.partnerId = single.id;
+        houseFamilies(world);
         appendDiary(single, `第 ${world.dayCount} 天与 ${match.name} 在花门下举行婚礼，结为伴侣。`);
         appendDiary(match, `第 ${world.dayCount} 天与 ${single.name} 在亲友祝福下步入婚姻殿堂。`);
         startWeddingCeremony(world, single, match);

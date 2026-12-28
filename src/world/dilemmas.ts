@@ -1,3 +1,4 @@
+import { deposit } from './resources';
 import { buildingDisplayName } from './civilization';
 import { addChronicle, appendDiary, spawnWildBeast } from './storyteller';
 import type { ArchStyle, PendingDilemma, WorldState } from './types';
@@ -124,19 +125,19 @@ export function resolveDilemma(world: WorldState, optionId: string, autoChosen =
   switch (optionId) {
     case 'trade': {
       world.resources.food = Math.max(0, world.resources.food - 15);
-      world.resources.stone = Math.min(260, world.resources.stone + 24);
-      world.resources.crystal = Math.min(160, world.resources.crystal + 5);
+      deposit(world.resources, 'stone', 24);
+      deposit(world.resources, 'crystal', 5);
       addChronicle(world, `${prefix}与商船达成蓝图交易，收获石料 +24、星辉水晶 +5！`, 'wonder');
       break;
     }
     case 'keep_food': {
-      world.resources.food = Math.min(260, world.resources.food + 10);
+      deposit(world.resources, 'food', 10);
       for (const v of world.villagers) v.mood = Math.min(100, v.mood + 8);
       addChronicle(world, `${prefix}优先囤粮安民，粮仓更加充实，居民安心不少。`, 'life');
       break;
     }
     case 'fortify': {
-      world.resources.wood = Math.min(260, world.resources.wood + 18);
+      deposit(world.resources, 'wood', 18);
       for (const b of world.beasts) {
         b.state = 'flee';
         b.timer = 5;
@@ -145,7 +146,7 @@ export function resolveDilemma(world: WorldState, optionId: string, autoChosen =
       break;
     }
     case 'herbs': {
-      world.resources.herbs = Math.min(160, world.resources.herbs + 14);
+      deposit(world.resources, 'herbs', 14);
       for (const v of world.villagers) {
         v.health = Math.min(100, v.health + 22);
         if (v.illness !== 'none') {
@@ -210,21 +211,21 @@ export function resolveDilemma(world: WorldState, optionId: string, autoChosen =
       break;
     }
     case 'materials': {
-      world.resources.wood = Math.min(260, world.resources.wood + 22);
-      world.resources.stone = Math.min(260, world.resources.stone + 22);
+      deposit(world.resources, 'wood', 22);
+      deposit(world.resources, 'stone', 22);
       addChronicle(world, `${prefix}收下远方大师留赠的优质木石（木 +22, 石 +22）。`, 'growth');
       break;
     }
     case 'expedition': {
-      world.resources.crystal = Math.min(160, world.resources.crystal + 8);
-      world.resources.stone = Math.min(260, world.resources.stone + 18);
+      deposit(world.resources, 'crystal', 8);
+      deposit(world.resources, 'stone', 18);
       if (Math.random() < 0.65) spawnWildBeast(world, 'wolf');
       addChronicle(world, `${prefix}勘探队满载星辉水晶 +8 凯旋，但也惊动了崖边的野狼！`, 'milestone');
       break;
     }
     case 'safe_study':
     default: {
-      world.resources.crystal = Math.min(160, world.resources.crystal + 3);
+      deposit(world.resources, 'crystal', 3);
       for (const v of world.villagers) v.mood = Math.min(100, v.mood + 10);
       addChronicle(world, `${prefix}学者们潜心钻研古籍，稳妥提炼出星辉水晶 +3。`, 'life');
       break;

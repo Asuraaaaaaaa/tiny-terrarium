@@ -30,12 +30,13 @@ export function parseBottleText(text: string): { townName: string; world: WorldS
   try {
     const parsed = JSON.parse(text) as Partial<TerrariumBottleFile>;
     if (parsed.format === 'tiny-terrarium-bottle' && typeof parsed.worldJson === 'string') {
+      if (parsed.version !== 1 || (parsed.townName !== undefined && typeof parsed.townName !== 'string')) return null;
       const world = hydrateWorldFromJson(parsed.worldJson);
       if (world) {
-        return { townName: parsed.townName || '远方旅人的小镇', world };
+        return { townName: parsed.townName?.trim().slice(0, 48) || '远方旅人的小镇', world };
       }
     }
-    // Also support direct raw world_save.json files!
+    // Raw single-world saves can be visited. Full realms use the restore flow.
     const direct = hydrateWorldFromJson(text);
     if (direct) {
       return { townName: '导入的微境世界', world: direct };
@@ -49,7 +50,7 @@ export function parseBottleText(text: string): { townName: string; world: WorldS
 export function renameVillagerAndLinks(world: WorldState, villagerId: string, newName: string, honorTitle?: string): boolean {
   const trimmed = newName.trim().slice(0, 12);
   const v = world.villagers.find((m) => m.id === villagerId);
-  if (!v || !trimmed) return false;
+  if (!v || !trimmed || world.villagers.some(o => o !== v && o.name === trimmed)) return false;
 
   const oldName = v.name;
   v.name = trimmed;
@@ -59,7 +60,8 @@ export function renameVillagerAndLinks(world: WorldState, villagerId: string, ne
 
   if (oldName !== trimmed) {
     for (const other of world.villagers) {
-      if (other.partnerName === oldName) other.partnerName = trimmed;
+      if (other.mentorId === v.id) other.mentorName = trimmed;
+      if (other.partnerId === v.id || (!other.partnerId && other.partnerName === oldName)) other.partnerName = trimmed;
       other.friends = other.friends.map((n) => (n === oldName ? trimmed : n));
       other.parents = other.parents.map((n) => (n === oldName ? trimmed : n));
       other.children = other.children.map((n) => (n === oldName ? trimmed : n));
@@ -68,7 +70,7 @@ export function renameVillagerAndLinks(world: WorldState, villagerId: string, ne
       b.builtBy = b.builtBy.map((n) => (n === oldName ? trimmed : n));
     }
     for (const p of world.pets) {
-      if (p.ownerName === oldName) p.ownerName = trimmed;
+      if (p.ownerId === v.id || (!p.ownerId && p.ownerName === oldName)) p.ownerName = trimmed;
     }
   }
   return true;

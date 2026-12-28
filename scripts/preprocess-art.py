@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
 Preprocess public/art/*.webp atlases offline:
-1. Apply alpha-matte threshold (matching illustrations.ts) so night backgrounds never show faint boxes.
+1. Optionally (--matte) apply alpha-matte threshold (matching illustrations.ts) so night backgrounds never show faint boxes.
 2. Compute exact tight bounding boxes for all 4x4 frames per sheet.
 3. Generate compact 1/4-scale 1-bit hit-test masks (base64) into src/render/artManifest.json.
 
 Running this offline eliminates ~9M-pixel getImageData/putImageData CPU scans
-and 6 large duplicate HTMLCanvasElement backing stores at app startup.
+and duplicate HTMLCanvasElement backing stores at app startup.
 """
 
 from __future__ import annotations
@@ -25,6 +25,8 @@ OUT_MANIFEST = ROOT / "src" / "render" / "artManifest.json"
 MASK_SCALE = 4
 
 SHEETS: dict[str, dict] = {
+    "districts": {"x": [0, 313, 628, 942, 1254], "y": [0, 310, 612, 934, 1254], "cut": 0},
+    "residences": {"x": [0, 317, 630, 940, 1254], "y": [0, 311, 621, 932, 1254], "cut": 0},
     "homes":   {"x": [0, 322, 638, 950, 1269], "y": [0, 303, 618, 932, 1240], "cut": 20},
     "civic":   {"x": [0, 305, 624, 942, 1245], "y": [0, 309, 630, 942, 1263], "cut": 26},
     "regions": {"x": [0, 444, 887, 1330, 1774], "y": [0, 224, 442, 663, 887], "cut": 184},
@@ -34,7 +36,7 @@ SHEETS: dict[str, dict] = {
 }
 
 
-def process_sheet(name: str, cfg: dict, rewrite_webp: bool = True) -> dict:
+def process_sheet(name: str, cfg: dict, rewrite_webp: bool = False) -> dict:
     path = ART_DIR / f"{name}.webp"
     if not path.exists():
         raise FileNotFoundError(path)
@@ -46,7 +48,7 @@ def process_sheet(name: str, cfg: dict, rewrite_webp: bool = True) -> dict:
     # Apply identical soft alpha cut offline
     px = bytearray(img.tobytes())
     changed = 0
-    for i in range(3, len(px), 4):
+    for i in range(3, len(px), 4) if rewrite_webp and cut else ():
         a = px[i]
         if a < cut:
             na = 0
@@ -128,9 +130,15 @@ def process_sheet(name: str, cfg: dict, rewrite_webp: bool = True) -> dict:
 
 
 def main() -> None:
-    manifest = {}
+    import argparse
+    parser = argparse.ArgumentParser(description="Index finished atlases without re-encoding their WebP pixels.")
+    parser.add_argument("--sheet", choices=SHEETS, help="Update one sheet only")
+    parser.add_argument("--matte", action="store_true", help="Apply edge cut once to a fresh export")
+    args = parser.parse_args()
+    manifest = json.loads(OUT_MANIFEST.read_text()) if args.sheet and OUT_MANIFEST.exists() else {}
     for name, cfg in SHEETS.items():
-        manifest[name] = process_sheet(name, cfg, rewrite_webp=True)
+        if not args.sheet or name == args.sheet:
+            manifest[name] = process_sheet(name, cfg, rewrite_webp=args.matte)
     OUT_MANIFEST.write_text(json.dumps(manifest, separators=(",", ":")), encoding="utf-8")
     print(f"[preprocess-art] Wrote {OUT_MANIFEST} ({os.path.getsize(OUT_MANIFEST)//1024}KB)")
 
