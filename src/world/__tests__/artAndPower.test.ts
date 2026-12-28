@@ -10,7 +10,7 @@ import { buildingDesign } from '../../render/villageArt';
 import { buildRiverBridge, buildingDisplayName, pruneRedundantRoads } from '../civilization';
 import { createNewWorld, tileAt } from '../mapGen';
 import { findOrganicRoadPath, findPath } from '../pathfinding';
-import { hydrateWorldFromJson, serializeWorld } from '../persistence';
+import { exportBlobFile, exportDataUrlFile, hydrateWorldFromJson, serializeWorld } from '../persistence';
 import { persistRealm } from '../realm';
 import { createShowcase } from '../showcase';
 import { advancePomodoro, applyWorldTool, stepWorld } from '../simulation';
@@ -250,5 +250,41 @@ describe('Desktop scheduling', () => {
     const news = generateCommunityGossip(w);
     expect(news).not.toBeNull();
     expect(news!.headline.length).toBeGreaterThan(4);
+  });
+
+  it('routes PNG data URLs and binary/text blobs through the native macOS export bridge', async () => {
+    const postMessage = vi.fn();
+    vi.stubGlobal('window', {
+      __DISK_STORE__: 'primary',
+      webkit: { messageHandlers: { terrarium: { postMessage } } },
+    });
+    try {
+      expect(exportDataUrlFile('data:image/png;base64,iVBORw0KGgo=', 'shot.png')).toBe(true);
+      expect(postMessage).toHaveBeenLastCalledWith({
+        action: 'exportFile',
+        payload: 'iVBORw0KGgo=',
+        encoding: 'base64',
+        name: 'shot.png',
+      });
+
+      const videoBlob = new Blob([new Uint8Array([0x1a, 0x45, 0xdf, 0xa3])], { type: 'video/webm' });
+      expect(await exportBlobFile(videoBlob, 'clip.webm')).toBe(true);
+      expect(postMessage).toHaveBeenLastCalledWith({
+        action: 'exportFile',
+        payload: 'GkXfow==',
+        encoding: 'base64',
+        name: 'clip.webm',
+      });
+
+      const jsonBlob = new Blob(['{"ok":true}'], { type: 'application/json' });
+      expect(await exportBlobFile(jsonBlob, 'save.json')).toBe(true);
+      expect(postMessage).toHaveBeenLastCalledWith({
+        action: 'exportFile',
+        payload: '{"ok":true}',
+        name: 'save.json',
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

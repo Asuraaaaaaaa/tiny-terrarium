@@ -3,6 +3,7 @@ import Carbon
 import Foundation
 import IOKit.ps
 import ServiceManagement
+import UniformTypeIdentifiers
 import WebKit
 
 // MARK: - Custom URL Scheme Handler (serves bundled dist/ cleanly without file:// CORS limits)
@@ -562,17 +563,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         panel.begin { result in completionHandler(result == .OK ? panel.urls : nil) }
     }
 
-    private func exportFile(_ payload: String, name: String) {
+    private func exportFile(_ payload: String, name: String, encoding: String? = nil) {
+        let fileData: Data
+        if encoding == "base64" {
+            guard let decoded = Data(base64Encoded: payload, options: .ignoreUnknownCharacters), !decoded.isEmpty else {
+                let alert = NSAlert()
+                alert.messageText = "无法生成导出文件"
+                alert.informativeText = "图片或视频数据编码异常，请重试。"
+                alert.runModal()
+                return
+            }
+            fileData = decoded
+        } else {
+            fileData = Data(payload.utf8)
+        }
+
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
-        panel.begin { result in
+        panel.canCreateDirectories = true
+        let ext = (name as NSString).pathExtension.lowercased()
+        switch ext {
+        case "png":
+            panel.title = "保存高清壁纸照片"
+            panel.allowedContentTypes = [.png]
+            panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
+        case "jpg", "jpeg":
+            panel.title = "保存微境海报"
+            panel.allowedContentTypes = [.jpeg]
+            panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
+        case "webm":
+            panel.title = "导出延时摄影视频"
+            if let webmType = UTType(filenameExtension: "webm") {
+                panel.allowedContentTypes = [webmType]
+            }
+            panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
+        default:
+            break
+        }
+
+        let handleSave: (NSApplication.ModalResponse) -> Void = { result in
             guard result == .OK, let url = panel.url else { return }
             do {
                 guard url.deletingLastPathComponent().resolvingSymlinksInPath().path != WorldDiskStore.directory.resolvingSymlinksInPath().path else {
                     throw WorldDiskStore.Failure.changed
                 }
-                try Data(payload.utf8).write(to: url, options: .atomic)
+                try fileData.write(to: url, options: .atomic)
             } catch { NSAlert(error: error).runModal() }
+        }
+        if isInteractive, let hostWindow = window {
+            panel.beginSheetModal(for: hostWindow, completionHandler: handleSave)
+        } else {
+            panel.level = .modalPanel
+            panel.begin(completionHandler: handleSave)
         }
     }
 
@@ -595,7 +637,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             }
         } else if action == "exportFile", let payload = dict["payload"] as? String, let name = dict["name"] as? String {
             NSApp.activate(ignoringOtherApps: true)
-            exportFile(payload, name: name)
+            exportFile(payload, name: name, encoding: dict["encoding"] as? String)
         } else if action == "exitInteractive" {
             applyInteractiveMode(false)
         } else if action == "stateSync" {

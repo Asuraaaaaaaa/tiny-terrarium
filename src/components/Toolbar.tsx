@@ -183,7 +183,7 @@ const TOOLS: Array<{
   {
     id: 'rain',
     label: '呼风唤雨',
-    hint: '切换细雨/晴天，小人们会撑起彩色小伞漫步雨中（寒冬飘雪）',
+    hint: '唤来细雨扑灭林火，寒冬或雪域会下雪。再点一次放晴，非冬季白天能看见双虹',
     key: '6',
     icon: CloudRain,
   },

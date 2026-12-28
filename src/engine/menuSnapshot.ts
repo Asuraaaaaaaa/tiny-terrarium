@@ -1,3 +1,4 @@
+import { miracleMenu } from '../world/miracles';
 import { ERA_METADATA, SEASON_LABEL, type WallpaperQuality, type WorldState } from '../world/types';
 import type { RealmState } from '../world/realm';
 import { cadence, qualities } from './cadence';
@@ -18,6 +19,7 @@ export function menuSnapshot(w: WorldState, realm: RealmState, ctx: MenuContext)
   const population = w.villagers.length;
   return {
     summary: `${w.tribeName} · ${SEASON_LABEL[w.season]} · 时代 ${w.era} · ${population} 人`,
+    miracles: miracleMenu(w),
     civilization: `时代 ${w.era} ${ERA_METADATA[w.era].name}`,
     activeTribeId: realm.activeTribeId,
     tribes: realm.tribes.map(t => ({

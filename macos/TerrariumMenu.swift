@@ -7,6 +7,10 @@ struct MenuSnapshot: Decodable {
         let id, name: String
         let era: Int
     }
+    struct Miracle: Decodable {
+        let id, title, symbol, hint: String
+    }
+    let miracles: [Miracle]
     struct Quality: Decodable {
         let id, label: String
         let idle, moving: Int
@@ -118,7 +122,7 @@ final class TerrariumMenu: NSObject, NSMenuDelegate {
             environment(w)
             camera(w, host)
             performance(w)
-            miracles()
+            miracles(w)
             let sound = group(root, "声音设置", w.muted ? "speaker.slash" : "speaker.wave.2")
             item(sound, "环境音与提示音", .web(.setMuted, [!w.muted]), checked: !w.muted)
             item(sound, "打开混音台…", .web(.openPanel, ["sound"]))
@@ -227,11 +231,10 @@ final class TerrariumMenu: NSObject, NSMenuDelegate {
         }
     }
 
-    private func miracles() {
+    private func miracles(_ w: MenuSnapshot) {
         let menu = group(root, "快捷神迹", "sparkles")
-        for (id, label) in [("fireworks", "燃放烟花"), ("heal", "治愈病患并驱散野兽"),
-                            ("rain", "切换细雨与晴天"), ("bless", "丰收赐福"), ("meteor", "降下星辉流星")] {
-            item(menu, label, .web(.triggerEvent, [id]))
+        for option in w.miracles {
+            item(menu, option.title, .web(.triggerEvent, [option.id]), icon: option.symbol).toolTip = option.hint
         }
     }
 

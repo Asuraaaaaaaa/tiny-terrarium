@@ -100,6 +100,21 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
         for item in controls.root.items where !item.isSeparatorItem {
             check(item.image != nil, "Missing symbol for \(item.title)")
         }
+        let options = row(["快捷神迹"]).submenu!.items
+        check(options.count == 5 && options.allSatisfy { $0.isEnabled && $0.image != nil }, "Miracle actions")
+        check(options.allSatisfy { $0.toolTip?.isEmpty == false }, "Miracle tips")
+        let festival = state!.miracles[0].title
+        for option in state!.miracles {
+            let before = saves
+            try await click("快捷神迹", option.title)
+            try await wait(option.title) { self.saves > before }
+            if option.id == "rain" {
+                try await wait("Weather changed") { self.state!.miracles[2].title != option.title }
+                try await click("快捷神迹", "云开初霁")
+                try await wait("Clear skies") { self.state!.miracles[2].title == option.title }
+            }
+        }
+        print("OK ·", options.map(\.title).joined(separator: " / "))
         try await click("声音设置", "环境音与提示音")
         try await wait("Sound on") { self.state?.muted == false }
         check(row(["声音设置", "环境音与提示音"]).state == .on, "Sound checkmark")
@@ -119,6 +134,7 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
                 && s.biome == "alpine" && s.archStyle == "nordic" && s.timeMode == "fixed" && s.wallpaperCruise
         }
         check(row(["性能与节能 · 极省", "极省"]).state == .on, "Quality checkmark")
+        check(row(["快捷神迹", "瑞雪临村"]).image != nil, "Winter action")
         try await js("window.__TERRARIUM__.setMode('interactive')")
         try await wait("Toolbar") {
             try await web.evaluateJavaScript("!!document.querySelector('.top-controls-pill')") as? Bool == true
@@ -147,6 +163,7 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
         check(state?.qualities.map(\.moving) == [6, 6, 6, 6], "Low power motion targets")
         try await click("世界管理", "切换部落", second.name)
         try await wait("Second tribe") { self.state?.activeTribeId == second.id && self.state?.lifePace == "steady" }
+        check(state!.miracles[0].title != festival, "Tribe festival")
         try await click("世界管理", "切换部落", first.name)
         try await wait("Return to first") { self.state?.activeTribeId == first.id && self.state?.lifePace == "long" }
         check(row(["性能与节能", "极省"]).state == .on && state?.season == "winter", "Tribe preferences")

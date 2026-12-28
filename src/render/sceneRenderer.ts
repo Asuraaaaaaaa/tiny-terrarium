@@ -1,3 +1,4 @@
+import { drawMiracle } from './miracleLayer';
 import { roofLift } from './villageArt';
 import { tileAt } from '../world/mapGen';
 import type { Tile, ToolType, WorldCeremony, WorldState } from '../world/types';
@@ -397,6 +398,7 @@ export class SceneRenderer {
 
     // 7. Particles, fireworks & meteors
     this.drawAtmosphereEffects(ctx, world, cam, viewW, viewH);
+    if (world.miracle) drawMiracle(ctx, world, cam, viewW, viewH, atmo.nightFactor, economy);
 
     // 8. Speech bubbles & interactive hover tile/subject preview
     if (showBubbles) {

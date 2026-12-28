@@ -441,6 +441,17 @@ export interface WorldParticle {
   color: string;
 }
 
+export type MiracleKind = 'fireworks' | 'heal' | 'rain' | 'bless' | 'meteor';
+
+export interface MiracleScene {
+  kind: MiracleKind;
+  gx: number;
+  gy: number;
+  sky: 'rain' | 'snow' | 'clear';
+  age: number;
+  duration: number;
+}
+
 export interface FireworkEffect {
   gx: number;
   gy: number;
@@ -591,6 +602,7 @@ export interface WorldState {
   skyCrafts: SkyCraft[];
   wildlife: Wildlife[];
   particles: WorldParticle[];
+  miracle?: MiracleScene; // transient, intentionally excluded from saves
   fireworks: FireworkEffect[];
   meteors: MeteorEffect[];
   shootingStars: ShootingStar[];

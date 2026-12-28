@@ -34,7 +34,7 @@ import { resolveDilemma } from './world/dilemmas';
 import { startCommunityEvent } from './world/eventsAndHobbies';
 import { formatClock, getRealtimeHours, tileAt } from './world/mapGen';
 import { simulateOfflineProgress } from './world/offlineSim';
-import { getNativeBridge } from './world/persistence';
+import { exportBlobFile, exportDataUrlFile, getNativeBridge } from './world/persistence';
 import { petAnimalByUser, spawnStrayPet } from './world/pets';
 import { markAllPostcardsRead, replyToPostcard, sendPostcardFromWorld } from './world/postoffice';
 import {
@@ -49,6 +49,7 @@ import {
   type RealmTribeSummary,
 } from './world/realm';
 import { fetchLocalLiveWeather } from './world/realWeather';
+import { advanceMiracle } from './world/miracles';
 import { advancePomodoro, applyWorldTool, stepWorld, triggerQuickMiracle } from './world/simulation';
 import { buildingDisplayName, pruneRedundantRoads, roleLabel } from './world/civilization';
 import { addChronicle } from './world/storyteller';
@@ -67,6 +68,7 @@ import {
   type BiomeType,
   type Building,
   type ChronicleEntry,
+  type MiracleKind,
   type OfflineReport,
   type PendingDilemma,
   type Pet,
@@ -105,7 +107,7 @@ declare global {
       setPowerSave: (sleeping: boolean) => void;
       togglePomodoro: () => void;
       toggleRealWeather: () => void;
-      triggerEvent: (event: 'fireworks' | 'rain' | 'bless' | 'meteor' | 'heal') => void;
+      triggerEvent: (event: MiracleKind) => void;
       switchTribe: (tribeId: string) => void;
       resetWorld: () => void;
       flushSave: () => void;
@@ -135,18 +137,7 @@ function getInitialCruiseOverride(): boolean {
   return params.get('cruise') === '1';
 }
 
-const exportFile = async (blob: Blob, name: string) => {
-  if (window.__DISK_STORE__ === 'primary') {
-    window.webkit?.messageHandlers?.terrarium?.postMessage({ action: 'exportFile', payload: await blob.text(), name });
-    return;
-  }
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-};
+const exportFile = exportBlobFile;
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -428,7 +419,8 @@ export function App() {
       'wonder',
     );
     syncHudFromWorld(worldRef.current);
-  }, [syncHudFromWorld]);
+    syncNativeSummary(w);
+  }, [syncHudFromWorld, syncNativeSummary]);
 
   // Both the status menu and toolbar go through this path so the active slot,
   // checkmarks and next render all agree, even while the simulation is paused.
@@ -855,6 +847,7 @@ export function App() {
       triggerEvent: (ev) => {
         if (worldRef.current) {
           triggerQuickMiracle(worldRef.current, ev);
+          refreshSchedule.current?.();
           safePersist(worldRef.current);
           syncHudFromWorld(worldRef.current);
           syncNativeSummary(worldRef.current);
@@ -942,7 +935,7 @@ export function App() {
       const cinema = curMode === 'interactive' && cinemaRef.current;
       const touring = cinema || (curMode === 'wallpaper' && w.wallpaperCruise);
       if (!touring) tour.reset();
-      const travelling = touring && !pausedRef.current && tour.advance(w, cameraRef.current, rawDt, cinema);
+      const travelling = touring && !pausedRef.current && !w.miracle && tour.advance(w, cameraRef.current, rawDt, cinema);
       if (!touring && followPetRef.current) {
         const targetP = w.pets.find((p) => p.id === followPetRef.current);
         if (targetP) {
@@ -987,21 +980,23 @@ export function App() {
       const cam = cameraRef.current;
       const adjusting = Math.abs(cam.targetZoom - cam.zoom) > 0.001 ||
         Math.abs(cam.targetPanX - cam.panX) + Math.abs(cam.targetPanY - cam.panY) > 0.2;
-      const busy = w.shake > 0.08 || w.fireworks.length > 0 || w.meteors.length > 0;
-      const pausedStill = pausedRef.current && !adjusting;
+      const busy = !!w.miracle || w.shake > 0.08 || w.fireworks.length > 0 || w.meteors.length > 0;
+      const pausedStill = pausedRef.current && !adjusting && !w.miracle;
       const fps = pausedStill ? (curMode === 'interactive' ? 12 : 2) : playbackFps(profile, travelling || adjusting, busy);
       deadline = nextDeadline(deadline, now, fps);
       if (!touring) updateCamera(cam, rawDt);
 
       if (!pausedRef.current) {
         const wasFocusing = w.pomodoro.active;
-        const previousSeason = w.season, previousEra = w.era, previousCount = w.villagers.length;
+        const previousSeason = w.season, previousWeather = w.weather, previousEra = w.era, previousCount = w.villagers.length;
         const mult = modeRef.current === 'wallpaper' ? 1 : speedRef.current;
         // Keep simulation and focus timers running at real speed down to 1 fps.
         const steps = Math.ceil(rawDt / 0.08);
         for (let i = 0; i < steps; i++) stepWorld(w, rawDt / steps, mult, width, height);
         if (wasFocusing !== w.pomodoro.active || previousSeason !== w.season ||
-            previousEra !== w.era || previousCount !== w.villagers.length) syncNativeSummary(w);
+            previousWeather !== w.weather || previousEra !== w.era || previousCount !== w.villagers.length) syncNativeSummary(w);
+      } else if (w.miracle) {
+        advanceMiracle(w, rawDt);
       }
 
       const ratio = backingRatio(profile, window.devicePixelRatio || 1, width, height);
@@ -1322,6 +1317,7 @@ export function App() {
     if (!hit) return;
 
     applyWorldTool(w, activeToolRef.current, hit.gx, hit.gy, subject?.id);
+    if (w.miracle) refreshSchedule.current?.();
     syncHudFromWorld(w);
     if (activeToolRef.current !== 'inspect') {
       safePersist(w);
@@ -1488,13 +1484,10 @@ export function App() {
             const w = worldRef.current;
             const renderer = rendererRef.current;
             if (!cvs || !w || !renderer) return;
-            // Render one crisp HUD-free, bubble-free frame at full 2x DPR and download PNG!
+            // Render one crisp HUD-free, bubble-free frame at full 2x DPR and save PNG!
             renderer.render(cvs, w, cameraRef.current, false, Math.min(window.devicePixelRatio || 2, 2), null);
             const url = cvs.toDataURL('image/png');
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `tiny-terrarium-${w.tribeId}-day${w.dayCount}.png`;
-            a.click();
+            exportDataUrlFile(url, `tiny-terrarium-${w.tribeId}-day${w.dayCount}.png`);
             soundEngine.playPlop(660);
           }}
           onResetCamera={() => {

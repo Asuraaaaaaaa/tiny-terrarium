@@ -52,6 +52,69 @@ export function getNativeBridge(): NativeBridge {
   };
 }
 
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x2000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, Math.min(i + chunkSize, bytes.length)));
+  }
+  return btoa(binary);
+}
+
+function getPrimaryNativeHandler() {
+  if (typeof window === 'undefined' || window.__DISK_STORE__ !== 'primary') return undefined;
+  return window.webkit?.messageHandlers?.terrarium;
+}
+
+export function exportDataUrlFile(dataUrl: string, name: string): boolean {
+  const handler = getPrimaryNativeHandler();
+  if (handler) {
+    const comma = dataUrl.indexOf(',');
+    if (comma > 0 && dataUrl.slice(0, comma).includes(';base64')) {
+      handler.postMessage({
+        action: 'exportFile',
+        payload: dataUrl.slice(comma + 1),
+        encoding: 'base64',
+        name,
+      });
+      return true;
+    }
+  }
+  if (typeof document === 'undefined') return false;
+  const a = document.createElement('a');
+  a.href = dataUrl;
+  a.download = name;
+  a.click();
+  return true;
+}
+
+export async function exportBlobFile(blob: Blob, name: string): Promise<boolean> {
+  const handler = getPrimaryNativeHandler();
+  if (handler) {
+    const isText = blob.type.startsWith('text/') || blob.type === 'application/json' || name.endsWith('.json') || name.endsWith('.terrarium');
+    if (isText) {
+      handler.postMessage({ action: 'exportFile', payload: await blob.text(), name });
+    } else {
+      handler.postMessage({
+        action: 'exportFile',
+        payload: arrayBufferToBase64(await blob.arrayBuffer()),
+        encoding: 'base64',
+        name,
+      });
+    }
+    return true;
+  }
+  if (typeof document === 'undefined') return false;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return true;
+}
+
 export function serializeWorld(world: WorldState): string {
   const payload: SerializedWorldV3 = {
     version: 3,

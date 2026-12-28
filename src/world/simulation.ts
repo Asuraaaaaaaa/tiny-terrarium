@@ -1,3 +1,4 @@
+import { advanceMiracle, triggerQuickMiracle } from './miracles';
 import { lifeTicks } from './lifeClock';
 import { houseFamilies } from './households';
 import { capacity, deposit } from './resources';
@@ -1825,49 +1826,7 @@ export function applyWorldTool(world: WorldState, tool: ToolType, gx: number, gy
   }
 }
 
-export function triggerQuickMiracle(
-  world: WorldState,
-  event: 'fireworks' | 'rain' | 'bless' | 'meteor' | 'heal',
-): void {
-  if (event === 'fireworks') {
-    for (let i = 0; i < 3; i++) {
-      applyWorldTool(world, 'firework', 14 + i * 4, 17 + (i % 2) * 3);
-    }
-    addChronicle(world, '天际绽放三束璀璨烟花，全城欢呼！', 'wonder');
-  } else if (event === 'rain') {
-    const wasRain = world.weather === 'rain' || world.weather === 'storm';
-    world.weather = wasRain ? 'clear' : 'rain';
-    world.weatherTimer = 45;
-    if (wasRain && world.season !== 'winter' && world.timeOfDay >= 6.5 && world.timeOfDay <= 18.2) {
-      world.rainbowTimer = 36;
-      addChronicle(world, '云开日出，天边架起一道柔和的双彩虹！', 'wonder');
-      if (Math.random() < 0.5) discoverRelic(world, { catalogId: 'rainbow_dewdrop' });
-    } else {
-      addChronicle(
-        world,
-        world.weather === 'rain' ? '天降润泽甘霖（若遇山火也会随之熄灭）。' : '云开日出，微境恢复晴朗。',
-        'wonder',
-      );
-    }
-  } else if (event === 'bless') {
-    deposit(world.resources, 'wood', 14);
-    deposit(world.resources, 'stone', 12);
-    deposit(world.resources, 'food', 16);
-    deposit(world.resources, 'herbs', 6);
-    planNextCivilizationStep(world);
-    addChronicle(world, '丰收赐福降临，仓库充盈，居民们加快了建设脚步！', 'wonder');
-    soundEngine.playBuildDone();
-  } else if (event === 'heal') {
-    for (const v of world.villagers) {
-      if (v.illness !== 'none') healVillager(v, undefined, world.dayCount);
-    }
-    world.beasts = [];
-    addChronicle(world, '圣光抚过群岛，所有病痛痊愈、荒野猛兽尽数退散！', 'wonder');
-    soundEngine.playBuildDone();
-  } else if (event === 'meteor') {
-    applyWorldTool(world, 'meteor', 16 + Math.random() * 6, 17 + Math.random() * 6);
-  }
-}
+export { triggerQuickMiracle };
 
 export function stepWorld(
   world: WorldState,
@@ -1879,6 +1838,7 @@ export function stepWorld(
   const dt = Math.min(0.08, rawDt) * speedMultiplier;
   if (dt <= 0) return;
 
+  if (world.miracle) advanceMiracle(world, rawDt);
   world.elapsed += dt;
   world.shake = Math.max(0, world.shake - dt * 15);
   world.flash = Math.max(0, world.flash - dt * 2.4);

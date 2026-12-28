@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Camera, Download, Film, Pause, Play, Trash2, X } from 'lucide-react';
+import { exportBlobFile, exportDataUrlFile } from '../world/persistence';
 import { exportTimelapseVideo, type TimelapseFrame } from '../world/timelapse';
 import { SEASON_LABEL } from '../world/types';
 
@@ -38,10 +39,7 @@ export function TimelapseModal({
 
   const handleDownloadFrame = () => {
     if (!current) return;
-    const a = document.createElement('a');
-    a.href = current.dataUrl;
-    a.download = `tiny-terrarium-day-${current.day}.jpg`;
-    a.click();
+    exportDataUrlFile(current.dataUrl, `tiny-terrarium-day-${current.day}.jpg`);
   };
 
   const handleExportVideo = async () => {
@@ -50,12 +48,7 @@ export function TimelapseModal({
     try {
       const blob = await exportTimelapseVideo(frames, 3);
       if (blob) {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `tiny-terrarium-timelapse-${Date.now()}.webm`;
-        a.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+        await exportBlobFile(blob, `tiny-terrarium-timelapse-${Date.now()}.webm`);
       }
     } finally {
       setExporting(false);
