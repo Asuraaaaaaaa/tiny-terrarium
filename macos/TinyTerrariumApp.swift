@@ -625,7 +625,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if action == "saveWorld", let payload = dict["payload"] as? String {
             guard !quitting else { return }
             do {
-                try store.save(payload, checkpoint: dict["checkpoint"] as? Bool ?? false)
+                let checkpoint = dict["checkpoint"] as? Bool ?? false
+                try store.save(payload, checkpoint: checkpoint)
+                // A read-only secondary tour must not revisit a removed island.
+                if checkpoint && secondaryWebView != nil { setupSecondaryDisplayIfNeeded() }
                 lastSaveError = nil
             } catch {
                 if lastSaveError != error.localizedDescription {

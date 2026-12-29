@@ -1543,6 +1543,47 @@ body,
   font-weight: 600;
 }
 
+.atlas-remove {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  padding: 4px 6px;
+  border-radius: 8px;
+  border: 1px solid #ed99843d;
+  background: #dc74590c;
+  color: #ecab98;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.atlas-remove:hover, .atlas-remove:focus-visible {
+  color: #ffd8cc;
+  background: #d6634933;
+  border-color: #e4826d99;
+}
+.remove-tribe-dialog {
+  margin: auto;
+  width: min(390px, 90vw);
+  padding: 22px;
+  border: 1px solid #d8b98270;
+  border-radius: 18px;
+  background: linear-gradient(145deg, #212432, #121521);
+  box-shadow: 0 24px 60px #0008;
+  color: #ded6ca;
+  font-size: 13px;
+  line-height: 1.65;
+  pointer-events: auto;
+}
+.remove-tribe-dialog::backdrop { background: #070b14a6; }
+.remove-tribe-dialog h3 { font-size: 16px; color: #fff0d9; margin-bottom: 12px; }
+.remove-tribe-dialog p + p { margin-top: 5px; }
+.remove-tribe-dialog p:last-child, .remove-tribe-dialog [role=alert] { color: #f6ac97; }
+.remove-tribe-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px; }
+.remove-tribe-actions .icon-btn { padding: 7px 16px; border: 1px solid #ffffff40; }
+.remove-tribe-actions .confirm-remove { color: white; background: #a83f32; border-color: #eb9781; }
+.remove-tribe-actions .confirm-remove:hover { background: #be493b; }
+
 /* Soft cloud transition veil when flying between independent tribes */
 .realm-transition-veil {
   position: fixed;

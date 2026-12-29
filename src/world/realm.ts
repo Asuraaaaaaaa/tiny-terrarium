@@ -482,6 +482,39 @@ export function switchActiveTribeInRealm(
   return { realm, world: nextWorld };
 }
 
+// The five founding IDs survive reordering, renaming and village imports.
+// Old discoveries have no creation flag, so do not infer protection from a
+// tribe's position in the array or the current number of slots.
+export function isFoundingTribe(id: string): boolean {
+  return DEFAULT_TRIBE_BLUEPRINTS.some(bp => bp.id === id);
+}
+
+export function removalDestination(tribes: RealmTribeSummary[], currentId: string, id: string) {
+  if (isFoundingTribe(id) || !tribes.some(t => t.id === id)) return;
+  if (id !== currentId) return tribes.find(t => t.id === currentId);
+  return tribes.find(t => t.id === DEFAULT_TRIBE_BLUEPRINTS[0].id)
+    ?? tribes.find(t => isFoundingTribe(t.id))
+    ?? tribes.find(t => t.id !== id);
+}
+
+// Stage a complete replacement. Never retire a live settlement before its
+// successor has loaded, or mutate the original routes if the save fails.
+export function removeTribeFromRealm(realm: RealmState, current: WorldState, id: string) {
+  if (realm.activeTribeId !== current.tribeId) return null;
+  const destination = removalDestination(realm.tribes, current.tribeId, id);
+  if (!destination) return null;
+  const next: RealmState = { ...realm, tribes: [...realm.tribes] };
+  const result = switchActiveTribeInRealm(next, current, destination.id);
+  if (!result) return null;
+  next.tribes = next.tribes.filter(t => t.id !== id);
+  next.routes = next.routes?.filter(r => r.a !== id && r.b !== id);
+  return result;
+}
+
+// Both the atlas and the continuous sea use these persistent coordinates.
+// A newly discovered settlement reuses a hole without moving its neighbours.
+export const DISCOVERY_SITES = [[22, 22], [82, 66], [28, 78], [72, 16]] as const;
+
 export function discoverNewTribeInRealm(
   realm: RealmState,
   timeMode: TimeMode,
@@ -494,13 +527,9 @@ export function discoverNewTribeInRealm(
       ? candidates[Math.floor(Math.random() * candidates.length)]
       : EXTRA_DISCOVERY_POOL[Math.floor(Math.random() * EXTRA_DISCOVERY_POOL.length)];
 
-  const extraCoords: Array<[number, number]> = [
-    [22, 22],
-    [82, 66],
-    [28, 78],
-    [72, 16],
-  ];
-  const [mx, my] = extraCoords[(realm.tribes.length - 5 + extraCoords.length) % extraCoords.length];
+  const free = DISCOVERY_SITES.find(([x, y]) => !realm.tribes.some(t => t.mapX === x && t.mapY === y));
+  if (!free) return null;
+  const [mx, my] = free;
 
   const bp: TribeSeedBlueprint = {
     ...base,

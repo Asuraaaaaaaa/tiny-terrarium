@@ -124,7 +124,7 @@ export class Archipelago {
     // Discard detailed buffers on departure from a close-up, bounding memory
     // during long tours across all nine islands.
     for (const [id, coast] of this.cache) {
-      if (coast.high && !visible.some(i => i.id === id)) {
+      if (!camera.islands.some(i => i.id === id) || (coast.high && !visible.some(i => i.id === id))) {
         coast.terrain.releaseTransientLayers(true);
         this.cache.delete(id);
       }

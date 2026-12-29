@@ -1,8 +1,8 @@
 import { bond, relationshipName, type Route } from '../world/relations';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { goods, specialties } from '../world/exchange';
-import { Compass, Globe2, Plus, Sparkles, X } from 'lucide-react';
-import type { RealmTribeSummary } from '../world/realm';
+import { Compass, Globe2, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { removalDestination, type RealmTribeSummary } from '../world/realm';
 import { ERA_METADATA, type ArchStyle, type BiomeType } from '../world/types';
 
 interface WorldMapModalProps {
@@ -16,6 +16,7 @@ interface WorldMapModalProps {
   initialPartner?: string;
   onOpenSea?: () => void;
   onDiscoverTribe?: () => void;
+  onRemoveTribe?: (id: string) => boolean;
   onClose: () => void;
 }
 
@@ -32,6 +33,40 @@ const STYLE_LABEL: Record<ArchStyle, string> = {
   nordic: '北欧木构',
 };
 
+function RemoveTribeDialog({ tribe, switchTo, cancel, confirm }: {
+  tribe: RealmTribeSummary;
+  switchTo?: string;
+  cancel: () => void;
+  confirm: () => boolean;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  return (
+    <dialog ref={dialog} className="remove-tribe-dialog" aria-labelledby="remove-tribe-title"
+      aria-describedby="remove-tribe-detail" onCancel={cancel}
+      onKeyDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
+      <h3 id="remove-tribe-title">{tribe.emblem} 删除「{tribe.name}」？</h3>
+      <div id="remove-tribe-detail">
+        <p>这个部落的 {tribe.villagerCount} 位居民、{tribe.petCount} 只宠物、{tribe.buildingCount} 座建筑和相关航线将一并移除。</p>
+        {switchTo && <p>删除后将自动切换到{switchTo}。</p>}
+        <p>此操作无法撤销。</p>
+      </div>
+      {failed && <p role="alert">删除失败，原部落已保留。请检查存档后再试。</p>}
+      <div className="remove-tribe-actions">
+        <button type="button" className="icon-btn" onClick={cancel}>取消</button>
+        <button type="button" className="icon-btn confirm-remove" onClick={() => {
+          if (!confirm()) setFailed(true);
+        }}>确认删除</button>
+      </div>
+    </dialog>
+  );
+}
+
 export function WorldMapModal({
   tribes,
   activeTribeId,
@@ -39,12 +74,16 @@ export function WorldMapModal({
   initialPartner,
   onOpenSea,
   onDiscoverTribe,
+  onRemoveTribe,
   onExchange,
   relations,
   stayLocal,
   onStayLocal,
   onClose,
 }: WorldMapModalProps) {
+  const [pendingId, setPendingId] = useState('');
+  const pending = tribes.find(t => t.id === pendingId);
+  const afterRemoval = pending && removalDestination(tribes, activeTribeId, pendingId);
   const [partner, setPartner] = useState(initialPartner ?? '');
   const [notice, setNotice] = useState('');
   const routes = tribes.filter(t => t.id !== activeTribeId);
@@ -192,6 +231,12 @@ export function WorldMapModal({
                   <span className="trait-tag" style={{ color: tr.color }}>
                     时代 {tr.era}
                   </span>
+                  {onRemoveTribe && removalDestination(tribes, activeTribeId, tr.id) && (
+                    <button type="button" className="atlas-remove" aria-label={`删除${tr.name}`}
+                      onClick={e => { e.stopPropagation(); setPendingId(tr.id); }}>
+                      <Trash2 size={12} />删除
+                    </button>
+                  )}
                 </div>
                 <div className="meta-line">{tr.motto}</div>
                 <div className="atlas-card-stats">
@@ -226,6 +271,17 @@ export function WorldMapModal({
           })}
         </div>
       </div>
+      {onRemoveTribe && pending && afterRemoval && (
+        <RemoveTribeDialog tribe={pending} switchTo={pending.id === activeTribeId ? afterRemoval.name : undefined}
+          cancel={() => setPendingId('')}
+          confirm={() => {
+            if (!onRemoveTribe(pending.id)) return false;
+            setPendingId('');
+            if (partner === pending.id) setPartner('');
+            setNotice(`已删除${pending.name}，可以继续探索新部落。`);
+            return true;
+          }} />
+      )}
     </div>
   );
 }

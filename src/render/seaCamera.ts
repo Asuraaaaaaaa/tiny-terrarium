@@ -1,4 +1,4 @@
-import type { RealmTribeSummary, SeaView } from '../world/realm';
+import { DISCOVERY_SITES, type RealmTribeSummary, type SeaView } from '../world/realm';
 import type { Point } from './terrainGeometry';
 
 export interface Island extends Point { id: string }
@@ -13,13 +13,21 @@ const sites = [
   ['', -2300, -1170], ['', 2310, 830], ['', -1580, 1030], ['', 1590, -1390],
 ] as const;
 
-export function chart(tribes: Pick<RealmTribeSummary, 'id'>[]): Island[] {
-  const extra = sites.filter(([id]) => !id || !tribes.some(t => t.id === id));
-  // Discoveries are appended in compass order in realm.ts, even when the
-  // original save started with a single imported tribe.
-  let index = 0;
+type MapTribe = Pick<RealmTribeSummary, 'id'> & Partial<Pick<RealmTribeSummary, 'mapX' | 'mapY'>>;
+
+export function chart(tribes: MapTribe[]): Island[] {
+  const assigned = new Map<string, number>();
+  const free = new Set(sites.map((_, i) => i));
+  for (const { id, mapX, mapY } of tribes) {
+    const home = sites.findIndex(([key]) => key === id);
+    const discovery = DISCOVERY_SITES.findIndex(([x, y]) => mapX === x && mapY === y);
+    const index = home >= 0 ? home : discovery < 0 ? -1 : sites.length - DISCOVERY_SITES.length + discovery;
+    if (free.delete(index)) assigned.set(id, index);
+  }
+  // Imported villages can predate the atlas. Reserve known sites first.
+  const remaining = [...free];
   return tribes.map(({ id }) => {
-    const [, x, y] = sites.find(([key]) => key === id) ?? extra[index++];
+    const [, x, y] = sites[assigned.get(id) ?? remaining.shift()!];
     return { id, x, y };
   });
 }
@@ -27,6 +35,16 @@ export function chart(tribes: Pick<RealmTribeSummary, 'id'>[]): Island[] {
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 const ease = (u: number) => u * u * (3 - 2 * u);
 type Shot = Point & { zoom: number };
+
+// A pin on a surviving island keeps its exact composition. A pin on the
+// departed island returns to the new overview, preserving the cruise setting.
+export function reframeAfterRemoval(view: SeaView, tribes: MapTribe[], id: string): SeaView {
+  const island = chart(tribes).find(i => i.id === id);
+  if (!island || Math.abs(view.x - island.x) > 920 || Math.abs(view.y - island.y) > 500) return view;
+  const overview = new SeaCamera();
+  overview.layout(tribes.filter(t => t.id !== id), 1, 1);
+  return { ...overview.save(), cruise: view.cruise };
+}
 
 export class SeaCamera {
   islands: Island[] = [];
@@ -41,7 +59,7 @@ export class SeaCamera {
   private flight?: { to: Island; from: Shot; elapsed: number };
   cruise = false;
 
-  layout(tribes: Pick<RealmTribeSummary, 'id'>[], width: number, height: number) {
+  layout(tribes: MapTribe[], width: number, height: number) {
     if (this.width === width && this.height === height && tribes.length === this.islands.length &&
         tribes.every((t, i) => t.id === this.islands[i].id)) return;
     this.islands = chart(tribes);

@@ -1,5 +1,5 @@
 import { SeaHud } from './components/SeaHud';
-import { SeaCamera } from './render/seaCamera';
+import { reframeAfterRemoval, SeaCamera } from './render/seaCamera';
 import { Archipelago } from './render/archipelago';
 import { NeighborClock } from './world/neighbors';
 import { chances } from './world/society';
@@ -53,6 +53,7 @@ import {
   serializeRealm,
   createFreshRealm,
   discoverNewTribeInRealm,
+  removeTribeFromRealm,
   loadPersistedRealm,
   persistRealm as writeRealm,
   switchActiveTribeInRealm,
@@ -1519,7 +1520,7 @@ export function App() {
     if (w) void exportFile(createBottleBlob(w, `时代${w.era}微境群岛`), `tiny-terrarium-day-${w.dayCount}.terrarium`);
   };
 
-  const showImportedWorld = (w: WorldState) => {
+  const showLocalWorld = (w: WorldState) => {
     showSea(null);
     worldRef.current = w;
     setConfirmReset(false);
@@ -1531,6 +1532,44 @@ export function App() {
     syncNativeSummary(w);
   };
 
+  const handleRemoveTribe = (id: string): boolean => {
+    const realm = realmRef.current, current = worldRef.current;
+    if (!realm || !current || ownWorldBackupRef.current || protectedSave.current ||
+        window.__DISK_STORE__ === 'secondary') return false;
+
+    neighbors.pause(realm, pausedRef.current);
+    const next = removeTribeFromRealm(realm, current, id);
+    if (!next) return false;
+    // A native checkpoint backs up the preceding disk snapshot. Include the
+    // latest local edits in it before sending the reduced realm to the writer.
+    if (window.__DISK_STORE__ === 'primary' && !writeRealm(realm, current, !!preview)) return false;
+    if (realm.seaView) next.realm.seaView = reframeAfterRemoval(realm.seaView, realm.tribes, id);
+    if (!writeRealm(next.realm, next.world, !!preview, true)) return false;
+
+    realmRef.current = next.realm;
+    neighbors.pause(next.realm, pausedRef.current);
+    setRealmTribes(next.realm.tribes.map(({ worldJson: _omit, ...meta }) => meta));
+    setSaveNotice('');
+    setIsland(selected => selected === id ? next.realm.activeTribeId : selected);
+    if (next.world !== current) {
+      setSelectedVillager(null);
+      setSelectedPet(null);
+      setSelectedBuilding(null);
+      showLocalWorld(next.world);
+    } else {
+      const canvas = canvasRef.current;
+      if (atSea.current && canvas) {
+        const view = reframeAfterRemoval(seaCamera.save(), realm.tribes, id);
+        seaCamera.layout(next.realm.tribes, canvas.clientWidth, canvas.clientHeight);
+        seaCamera.restore(view);
+      }
+      syncNativeSummary(current);
+      paintRevision.current++;
+      refreshSchedule.current?.();
+    }
+    return true;
+  };
+
   const handleImportBottle = (text: string, kind: 'guest' | 'replace' | 'realm', source: WorldState) => {
     if (worldRef.current !== source) return false;
     if (kind === 'realm') {
@@ -1539,7 +1578,7 @@ export function App() {
       if (!restored || JSON.parse(text).version !== 4) return false;
       realmRef.current = restored.realm;
       protectedSave.current = false;
-      showImportedWorld(restored.activeWorld);
+      showLocalWorld(restored.activeWorld);
       safePersist(restored.activeWorld, true);
       return true;
     }
@@ -1551,7 +1590,7 @@ export function App() {
         ownWorldBackupRef.current = source;
       }
       setGuestTownName(parsed.townName);
-      showImportedWorld(parsed.world);
+      showLocalWorld(parsed.world);
     } else {
       if (ownWorldBackupRef.current || protectedSave.current) return false;
       const { tribeId, tribeName, tribeEmblem, tribeColor, tribeMotto } = source;
@@ -1559,7 +1598,7 @@ export function App() {
       // A replacement village cannot inherit the former occupants' alliances.
       const realm = realmRef.current;
       if (realm?.routes) realm.routes = realm.routes.filter(r => r.a !== tribeId && r.b !== tribeId);
-      showImportedWorld(parsed.world);
+      showLocalWorld(parsed.world);
       safePersist(parsed.world, true);
     }
     return true;
@@ -1570,7 +1609,7 @@ export function App() {
     if (!own) return;
     ownWorldBackupRef.current = null;
     setGuestTownName(null);
-    showImportedWorld(own);
+    showLocalWorld(own);
   };
 
   return (
@@ -2073,6 +2112,8 @@ export function App() {
               syncHudFromWorld(w);
               return result;
             }}
+            onRemoveTribe={guestTownName || protectedSave.current || window.__DISK_STORE__ === 'secondary'
+              ? undefined : handleRemoveTribe}
             onDiscoverTribe={guestTownName || protectedSave.current ? undefined : handleDiscoverTribe}
             onClose={() => setPanel(null)}
           />

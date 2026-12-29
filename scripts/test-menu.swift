@@ -20,6 +20,7 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
     var lastScript: String?
     var exported: String?
     var saves = 0
+    var beforeCheckpoint: String?
     var lastSave: String?
     lazy var controls = TerrariumMenu(system: {
         .init(interactive: false, dualDisplay: false, launchAtLogin: false,
@@ -39,6 +40,7 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
                 state = status
             } catch { check(false, "MenuSnapshot: \(error)") }
         case "saveWorld":
+            if dict["checkpoint"] as? Bool == true { beforeCheckpoint = lastSave }
             lastSave = dict["payload"] as? String
             saves += 1
         case "exportFile": exported = dict["payload"] as? String
@@ -381,6 +383,41 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
         let tribes = realm["tribes"] as! [[String: Any]]
         check(tribes.count == 5 && saves > 0, "Exported realm")
         print("OK · panel switching and full backup")
+        try await expectJS("Five protected founding tribes", """
+            document.querySelectorAll('.atlas-tribe-card').length === 5 && !document.querySelector('.atlas-remove')
+            """)
+        try await js("[...document.querySelectorAll('.worldmap-modal button')].find(b => b.textContent.includes('探索新部落')).click()")
+        try await wait("Discovery") { self.state?.tribes.count == 6 && self.state?.activeTribeId != first.id }
+        let discovery = state!.activeTribeId
+        try await click("世界管理", "大世界")
+        try await expectJS("Only the discovery can be deleted", """
+            document.querySelectorAll('.atlas-remove').length === 1 && !!document.querySelector('.atlas-tribe-card.active .atlas-remove')
+            """)
+        try await js("document.querySelector('.atlas-remove').click()")
+        try await expectJS("Active removal names the village and destination; cancel gets focus", """
+            document.activeElement.innerText === '取消' &&
+            document.querySelector('.remove-tribe-dialog[open]')?.innerText.includes(workWorld().tribeName) &&
+            document.querySelector('.remove-tribe-dialog').innerText.includes('自动切换到青岚河谷')
+            """)
+        try await js("document.activeElement.click()")
+        try await expectJS("Cancel preserves the atlas", """
+            !document.querySelector('.remove-tribe-dialog') && document.querySelectorAll('.atlas-tribe-card').length === 6
+            """)
+        check(state?.activeTribeId == discovery && beforeCheckpoint == nil, "Cancellation changed the settlement")
+        try await js("document.querySelector('.atlas-remove').click()")
+        try await expectJS("Reopened confirmation", "!!document.querySelector('.remove-tribe-dialog[open]')")
+        try await js("document.querySelector('.confirm-remove').click()")
+        try await wait("Return to original owner") {
+            self.state?.activeTribeId == first.id && self.state?.tribes.count == 5 && self.state?.lifePace == "long"
+                && self.beforeCheckpoint != nil
+        }
+        let previous = try JSONSerialization.jsonObject(with: Data(beforeCheckpoint!.utf8)) as! [String: Any]
+        check(previous["activeTribeId"] as? String == discovery && (previous["tribes"] as? [Any])?.count == 6,
+              "Checkpoint needs the full pre-deletion world")
+        try await expectJS("Deleted village absent from quit snapshot", """
+            JSON.parse(window.__TERRARIUM__.snapshotForQuit()).tribes.length === 5 && !document.querySelector('.atlas-remove')
+            """)
+        print("OK · protected founders, discovery, cancel, deletion, checkpoint and fallback")
         try await click("存档与备份", "恢复备份")
         try await expectJS("Bottle input", "!!document.querySelector('input[accept*=terrarium]')")
         let beforeVisit = saves
