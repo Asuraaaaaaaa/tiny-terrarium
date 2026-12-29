@@ -1,3 +1,4 @@
+import type { Society } from './society';
 import type { CrisisState } from './hazards';
 export type BiomeType = 'meadow' | 'sakura' | 'alpine';
 export type SeasonType = 'spring' | 'summer' | 'autumn' | 'winter';
@@ -209,6 +210,7 @@ export type BuildingKind =
   | 'sky_wonder';
 
 export interface Building {
+  wear?: number;
   id: string;
   tribeId?: TribeId;
   kind: BuildingKind;
@@ -377,6 +379,8 @@ export interface Villager {
   generation?: number;
   talent?: VillagerRole;
   settledDay?: number;
+  originTown?: string;
+  namedByPlayer?: boolean;
   mentorId?: string;
   mentorName?: string;
   favorite?: boolean;
@@ -571,6 +575,7 @@ export interface PomodoroState {
 }
 
 export interface HistoryPoint {
+  prosperity?: number;
   day: number;
   pop: number;
   food: number;
@@ -590,6 +595,7 @@ export interface ShootingStar {
 
 export interface WorldState {
   crisis: CrisisState;
+  society: Society;
   version: 3;
   seed: number;
   gridW: number;
@@ -674,6 +680,7 @@ export interface WorldState {
 
 export interface SerializedWorldV3 {
   crisis?: CrisisState;
+  society?: Society;
   version: 3;
   seed: number;
   gridW: number;

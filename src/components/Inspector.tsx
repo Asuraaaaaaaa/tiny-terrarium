@@ -278,6 +278,7 @@ export function Inspector({
 
           <div className="meta-line">
             {NEIGHBORHOOD_META[selectedVillager.neighborhood].name} · {STAGE_LABEL[selectedVillager.stage]} · 第 {selectedVillager.generation ?? 1} 代 · {selectedVillager.ageDays}/{selectedVillager.maxAgeDays} 岁
+            {selectedVillager.originTown && ' · 来自' + selectedVillager.originTown}
             {selectedVillager.talent && ' · 天赋 ' + roleLabel(selectedVillager.talent)}
           </div>
           <div className="meta-line">
@@ -388,6 +389,9 @@ export function Inspector({
               ? `正在协力施工：${Math.round(selectedBuilding.progress * 100)}%`
               : `落成于第 ${selectedBuilding.builtDay} 天`}
           </div>
+          {selectedBuilding.wear !== undefined && <div className="meta-line">
+            磨损 {selectedBuilding.wear}% · {selectedBuilding.wear >= 60 ? '待修缮，可在年鉴的兴衰曲线中安排' : '维护良好'}
+          </div>}
           {selectedBuilding.kind === 'house' && selectedBuilding.level < 6 && (
             <div className="meta-line" style={{ marginTop: 4 }}>
               {selectedBuilding.level < 4 ? '四级时，根据住户和周边街区确定宅院样式。' : '扩建时保留原有宅院样式，增加庭院细节。'}

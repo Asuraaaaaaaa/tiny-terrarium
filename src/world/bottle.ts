@@ -54,6 +54,7 @@ export function renameVillagerAndLinks(world: WorldState, villagerId: string, ne
 
   const oldName = v.name;
   v.name = trimmed;
+  v.namedByPlayer = true;
   if (honorTitle !== undefined) {
     v.honorTitle = honorTitle.trim().slice(0, 10) || undefined;
   }

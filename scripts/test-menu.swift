@@ -301,12 +301,27 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
                 return result as? Bool == true
             }
         }
+        try await click("世界管理", "文明发展")
+        try await expectJS("Town prosperity", "document.querySelector('.civic-score')?.innerText.includes('繁荣度')")
+        try await js("document.querySelectorAll('.civic-tabs button')[1].click()")
+        try await expectJS("Projects", "document.querySelectorAll('.civic-work').length === 3")
+        try await js("document.querySelectorAll('.civic-tabs button')[2].click()")
+        try await expectJS("Memories", "document.querySelector('.civic-body')?.innerText.includes('岁月留痕')")
+        try await click("世界管理", "大世界")
+        try await expectJS("Diplomacy", "!!document.querySelector('.route-trust')")
+        try await js("document.querySelector('.route-move input').click()")
+        try await expectJS("Stay local saved", "workWorld().society.stayLocal && !document.querySelector('.route-move input').checked")
+        try await js("document.querySelector('.route-move input').click()")
+        try await expectJS("Resume departures", "workWorld().society.stayLocal === false")
+        print("OK · prosperity, works, memories and saved migration preference")
         try await click("存档与备份", "导出全部")
         try await wait("Backup") { self.exported != nil }
         let realm = try JSONSerialization.jsonObject(with: Data(exported!.utf8)) as! [String: Any]
         let tribes = realm["tribes"] as! [[String: Any]]
         check(tribes.count == 5 && saves > 0, "Exported realm")
         print("OK · panel switching and full backup")
+        try await click("存档与备份", "恢复备份")
+        try await expectJS("Bottle input", "!!document.querySelector('input[accept*=terrarium]')")
         let beforeVisit = saves
         try await js("""
             (() => {

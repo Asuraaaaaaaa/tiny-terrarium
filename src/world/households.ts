@@ -14,10 +14,10 @@ export function homes(w: WorldState) {
 export function populationRoom(w: WorldState) {
   const houses = homes(w);
   const beds = houses.reduce((n, h) => n + h.level + 2, 0);
-  const upgraded = houses.filter(h => h.level >= 4).length;
+  const upgraded = houses.filter(h => h.level >= 4 && (h.wear ?? 0) < 60).length;
   const food = Math.floor(Math.max(0, w.resources.food - 80) / 35);
   const land = Math.max(0, w.unlockedZones.length - 1);
-  const bonus = w.era < 6 || w.crisis.active ? 0 :
+  const bonus = w.era < 6 || w.crisis.active || w.society.rating < 35 ? 0 :
     Math.max(0, Math.min(4, land, Math.floor(upgraded / 3), beds - 26, food));
   const limit = 26 + bonus;
   const automatic = Math.min(beds, limit);

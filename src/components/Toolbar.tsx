@@ -80,6 +80,7 @@ export interface HudSnapshot {
   crystal: number;
   festivalName: string | null;
   incidentLabel: string | null;
+  chanceLabel: string | null;
 }
 
 interface ToolbarProps {
@@ -106,6 +107,7 @@ interface ToolbarProps {
   onTogglePomodoro: () => void;
   onOpenTimelapse: () => void;
   onOpenAlmanac: () => void;
+  onOpenCivic: () => void;
   onOpenCrisis: () => void;
   onOpenNewspaper: () => void;
   onOpenPostOffice: () => void;
@@ -166,6 +168,7 @@ export function Toolbar({
   onTogglePomodoro,
   onOpenTimelapse,
   onOpenAlmanac,
+  onOpenCivic,
   onOpenCrisis,
   onOpenNewspaper,
   onOpenPostOffice,
@@ -249,6 +252,8 @@ export function Toolbar({
           >
             木{hud.wood} 石{hud.stone} 粮{hud.food}
           </span>
+          {!hud.incidentLabel && hud.chanceLabel && <button type="button" className="alert-pill chance"
+            onClick={onOpenCivic} title="查看机遇与长期工程">✦ {hud.chanceLabel}</button>}
           {hud.incidentLabel && <button type="button" className="alert-pill incident"
             onClick={onOpenCrisis} title="查看灾情、支援居民或前往现场">{hud.incidentLabel}</button>}
           {hud.sickCount > 0 && <span className="alert-pill sick">🤒 {hud.sickCount}</span>}
@@ -273,7 +278,7 @@ export function Toolbar({
               🎉 {hud.activeEventTitle}
             </button>
           )}
-          {!hud.incidentLabel && hud.festivalName && <span className="alert-pill fest">✨ {hud.festivalName}</span>}
+          {!hud.incidentLabel && !hud.chanceLabel && hud.festivalName && <span className="alert-pill fest">✨ {hud.festivalName}</span>}
         </div>
 
         <div className="glass-pill top-controls-pill" ref={studioRef}>

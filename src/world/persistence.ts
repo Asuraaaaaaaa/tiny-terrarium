@@ -1,3 +1,4 @@
+import { restoreSociety } from './society';
 import { restoreCrisis } from './hazards';
 import type { menuSnapshot } from '../engine/menuSnapshot';
 import { houseFamilies, migrateKin } from './households';
@@ -119,6 +120,7 @@ export async function exportBlobFile(blob: Blob, name: string): Promise<boolean>
 export function serializeWorld(world: WorldState): string {
   const payload: SerializedWorldV3 = {
     crisis: world.crisis,
+    society: world.society,
     petMemories: world.petMemories,
     lastArrivalDay: world.lastArrivalDay,
     version: 3,
@@ -284,6 +286,7 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
       petMemories: Array.isArray(v3.petMemories) ? v3.petMemories.filter(p => p && dayStamp(p.day) &&
         typeof p.name === 'string' && (p.owner === null || typeof p.owner === 'string') &&
         Number.isSafeInteger(p.age) && p.age > 0 && p.age <= 23 && (p.species === 'cat' || p.species === 'dog')).slice(0, 24) : [],
+      society: restoreSociety(v3.society, v3.dayCount || 1, new Set(v3.buildings.map(b => b.id))),
       crisis: restoreCrisis(v3.crisis, { ...gridView, dayCount: v3.dayCount || 1, buildings: v3.buildings }),
       version: 3,
       seed: v3.seed,
@@ -332,6 +335,7 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
       tiles: v3.tiles,
       buildings: (v3.buildings ?? []).map((b) => ({
         ...b,
+        wear: Number.isFinite(b.wear) ? Math.min(100, Math.max(0, Math.floor(b.wear!))) : undefined,
         tribeId: b.tribeId ?? tileAt(gridView, b.gx, b.gy)?.zone ?? 'heartland',
       })),
       villagers: (v3.villagers ?? []).map((v) => ({
@@ -340,6 +344,8 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
         generation: Number.isSafeInteger(v.generation) && (v.generation ?? 0) > 0 ? v.generation : undefined,
         talent: v.talent && ['builder','healer','engineer','scholar'].includes(v.talent) ? v.talent : undefined,
         settledDay: dayStamp(v.settledDay),
+        originTown: typeof v.originTown === 'string' ? v.originTown.slice(0, 40) : undefined,
+        namedByPlayer: v.namedByPlayer === true,
         hobby: v.hobby ?? pickHobbyByName(v.name),
         appearance: v.appearance ?? generateAppearance(v.name, v.role, v.stage),
         neighborhood: v.neighborhood ?? resolveNeighborhood(gridView, v.gx, v.gy),

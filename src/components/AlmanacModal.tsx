@@ -1,3 +1,4 @@
+import { CivicPanel, type CivicAction } from './CivicPanel';
 import { CrisisPanel, type CrisisActions } from './CrisisPanel';
 import { useRef, useState } from 'react';
 import { Award, Crosshair, Download, Edit3, Heart, Share2, Upload, Users, X } from 'lucide-react';
@@ -10,6 +11,7 @@ interface AlmanacModalProps {
   setTab: (tab: AlmanacTab) => void;
   world: WorldState;
   crisisActions: CrisisActions;
+  onCivic: (action: CivicAction) => void;
   isGuestMode: boolean;
   guestTownName: string | null;
   onFocusVillager: (id: string) => void;
@@ -30,6 +32,7 @@ export function AlmanacModal({
   setTab,
   world,
   crisisActions,
+  onCivic,
   isGuestMode,
   guestTownName,
   onFocusVillager,
@@ -229,6 +232,7 @@ export function AlmanacModal({
                     <div key={m.id} className="meta-line">
                       <strong>{m.name}</strong>（{m.stage === 'child' ? '幼童' : m.stage === 'elder' ? '银发长者' : '青壮年'}）
                       <span> · 第 {m.generation ?? 1} 代</span>
+                      {m.originTown && <span> · 来自{m.originTown}</span>}
                       {m.settledDay && <span> · 第 {m.settledDay} 天迁入</span>}
                       {m.talent && <span> · 天赋 {roleLabel(m.talent)}</span>}
                       {m.partnerName && (
@@ -271,18 +275,21 @@ export function AlmanacModal({
         )}
 
         {tab === 'charts' && (
-          <div className="almanac-body">
+          <CivicPanel world={world} act={readOnly || isGuestMode ? undefined : onCivic}>
             <div className="meta-line" style={{ marginBottom: 8 }}>
               近 {hist.length} 个微境日演进趋势（
               <span style={{ color: '#8ff5ae' }}>■ 人口</span> ·{' '}
               <span style={{ color: '#f5cf72' }}>■ 粮食</span> ·{' '}
-              <span style={{ color: '#7cc8ff' }}>■ 建筑数</span>）
+              <span style={{ color: '#7cc8ff' }}>■ 建筑数</span> ·{' '}
+              <span style={{ color: '#eaa5d2' }}>■ 繁荣度</span>）
             </div>
             <div className="chart-box">
               <svg viewBox="0 0 520 130" className="trend-svg">
                 <polyline fill="none" stroke="#8ff5ae" strokeWidth="2.4" points={makeLine((p) => p.pop, 30)} />
                 <polyline fill="none" stroke="#f5cf72" strokeWidth="2.0" points={makeLine((p) => p.food, 260)} />
                 <polyline fill="none" stroke="#7cc8ff" strokeWidth="2.2" points={makeLine((p) => p.buildings, Math.max(36, ...hist.map(p => p.buildings)))} />
+                <polyline fill="none" stroke="#eaa5d2" strokeWidth="2.4" points={hist.map((h,i) =>
+                  typeof h.prosperity === 'number' ? `${i * 520 / Math.max(1,hist.length-1)},${123 - 116*h.prosperity/100}` : '').join(' ')}/>
               </svg>
             </div>
             <div className="stats-grid" style={{ marginTop: 10 }}>
@@ -295,7 +302,7 @@ export function AlmanacModal({
                 <strong>{world.pomodoro.completedCount} 轮</strong>
               </div>
             </div>
-          </div>
+          </CivicPanel>
         )}
 
         {tab === 'bottle' && (

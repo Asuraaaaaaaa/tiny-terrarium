@@ -1,3 +1,4 @@
+import { bond, updateBond } from './relations';
 import { portsClosed } from './hazards';
 import { nextId, formatClock } from './mapGen';
 import { sendPostcardFromWorld } from './postoffice';
@@ -35,6 +36,8 @@ export function exchangeGoods(realm: RealmState, w: WorldState, destination: str
   catch { return '对方的存档无法读取，未交换物资。'; }
   if (other?.tribeId !== destination || !other.resources || !Array.isArray(other.chronicle)) return '对方存档异常，未交换物资。';
   if (portsClosed(w.crisis) || portsClosed(other.crisis)) return '航道暂时封闭，重建完成后再来吧。';
+  const route = bond(realm, origin, destination);
+  if (route.embargo) return '两地暂时停市，可派使者调停。';
   const a = w.resources, b = other.resources;
   if (!(a[give.key] >= give.quantity && b[take.key] >= take.quantity)) return '有一方货物不足，等补货后再试。';
   if (!(a[take.key] + take.quantity <= capacity[take.key] && b[give.key] + give.quantity <= capacity[give.key])) {
@@ -54,6 +57,7 @@ export function exchangeGoods(realm: RealmState, w: WorldState, destination: str
   a[take.key] += take.quantity;
   w.lastTradeDay = w.dayCount;
   const line = `送往${slot.name}的${sent}已签收，${take.carrier}带回了${received}。`;
+  updateBond(realm, route, 8, w.tribeName + '与' + slot.name + '互换了' + sent + '和' + received + '。');
   addChronicle(w, line);
   sendPostcardFromWorld(w, { title: `${slot.name}的回礼`, message: line, stamp: slot.emblem });
   return line;
@@ -65,7 +69,8 @@ export function sendRelief(realm: RealmState, w: WorldState) {
   const c = w.crisis.active;
   if (realm.activeTribeId !== w.tribeId || !c || c.phase !== 'response' || c.aidFrom ||
       portsClosed(w.crisis) || (w.resources.food > 60 && c.severity === 1)) return false;
-  for (const slot of realm.tribes) {
+  const trust = (id: string) => bond(realm, w.tribeId, id).trust;
+  for (const slot of [...realm.tribes].sort((a,b) => trust(b.id) - trust(a.id))) {
     if (slot.id === w.tribeId) continue;
     let other: SerializedWorldV3;
     try { other = JSON.parse(slot.worldJson); } catch { continue; }
@@ -92,6 +97,9 @@ export function sendRelief(realm: RealmState, w: WorldState) {
     other.chronicle.length = Math.min(other.chronicle.length, 160);
     slot.worldJson = JSON.stringify(other);
     c.aidFrom = slot.name;
+    const route = bond(realm, w.tribeId, slot.id);
+    route.embargo = 0;
+    updateBond(realm, route, 14, slot.name + '向' + w.tribeName + '送去' + manifest + '。');
     addChronicle(w, `${slot.name}送来${manifest}，援助队加入抢险。`, 'life');
     return true;
   }

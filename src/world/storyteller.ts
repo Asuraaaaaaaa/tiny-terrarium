@@ -1,3 +1,5 @@
+import { advanceSociety } from './heritage';
+import { remember } from './renewal';
 import { addChronicle, appendDiary } from './chronicle';
 import { agePets, welcomeYoung } from './petLife';
 import { portsClosed } from './hazards';
@@ -95,6 +97,8 @@ export function advanceDayAndSeason(world: WorldState): void {
 
   processLifeCycleDay(world, world.lifePace === 'rapid');
   welcomeYoung(world);
+  advanceSociety(world);
+  world.history[world.history.length - 1].prosperity = world.society.rating;
 }
 
 function erectMemorialFor(world: WorldState, v: Villager, cause: 'age' | 'illness' | 'disaster'): void {
@@ -160,6 +164,7 @@ function erectMemorialFor(world: WorldState, v: Villager, cause: 'age' | 'illnes
 // Shared cleanup also preserves family, pets and memorials after a severe incident.
 function recordDeparture(world: WorldState, v: Villager, cause: 'age' | 'illness' | 'disaster') {
   world.deceasedCount++;
+  remember(world, 'people', `${v.name}走完了 ${v.ageDays} 年，曾参与修建 ${v.buildingsHelped} 座建筑。`, false);
   passPetsToFamily(world, v);
   erectMemorialFor(world, v, cause);
   if (world.selectedVillagerId === v.id) world.selectedVillagerId = null;
@@ -252,6 +257,7 @@ export function processLifeCycleDay(world: WorldState, age = true): void {
       world.villagers.push(child);
       world.terrainVersion++;
       startBirthCeremony(world, parent, child);
+      remember(world, 'people', `${parent.name}与${partner.name}的孩子${child.name}出生，家谱续到了第 ${child.generation} 代。`, false);
       addChronicle(
         world,
         `${parent.name}与${partner.name}迎来了新生命「${child.name}」，部落举行摇篮庆典！`,

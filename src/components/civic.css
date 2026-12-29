@@ -1,0 +1,37 @@
+.civic-body {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.65;
+  --accent: #a4e4c2;
+}
+.civic-body > * { flex-shrink: 0; }
+.civic-body b { color: var(--text-main); font-size: 13px; }
+.civic-body svg:not(.trend-svg) { vertical-align: -2px; }
+.civic-body .icon-btn { padding: 5px 9px; font-size: 12px; }
+.civic-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.civic-score, .civic-chance, .civic-work {
+  border: 1px solid #b2dfbe42;
+  background: linear-gradient(115deg, #44745242, #335c610d);
+  border-radius: 13px;
+  padding: 10px 13px;
+}
+.civic-score strong { font-size: 16px; color: var(--accent); }
+.civic-score.low { --accent: #ffb090; background: #c96c4130; border-color: #f0b2714d; }
+.civic-bar { background: #10151277; border-radius: 4px; height: 5px; margin: 7px 0; overflow: hidden; }
+.civic-bar i { display: block; background: var(--accent); height: 100%; }
+.civic-work { background: #ffffff05; border-color: var(--border-warm); }
+.civic-chance, .civic-work.current { --accent: #ffd383; background: #b78c4621; border-color: #f0c07661; }
+.civic-chance b, .civic-work.current b { color: #ffda9f; }
+.civic-tabs, .civic-districts { display: grid; gap: 6px; grid-template-columns: repeat(3,minmax(0,1fr)); }
+.civic-tabs .icon-btn { justify-content: center; padding-inline: 1px; }
+.civic-districts { grid-template-columns: repeat(auto-fit,minmax(154px,1fr)); margin: 4px 0; }
+.civic-districts > div { border-left: 2px solid; padding-left: 8px; }
+.civic-note { display: grid; grid-template-columns: 70px 33px 1fr; gap: 6px; border-top: 1px solid var(--border-warm); padding-top: 7px; }
+.civic-note b { color: #e9c78e; font-size: inherit; }
+.trade-route .route-actions button { margin-left: 0; }
+.route-trust { color: #a4e4c2; }
+.route-trust[data-blocked=true] { color: #ffb090; }
+.alert-pill.chance { border: 1px solid #bce5b870; background: #35654970; color: #ceffdb; font-family: inherit; cursor: pointer; }
+.route-move { display: flex; align-items: center; gap: 7px; color: var(--text-muted); cursor: pointer; }
+.route-move input { accent-color: #dab373; }
+.civic-tabs { position: sticky; top: 0; z-index: 1; background: var(--surface-strong); border-radius: 10px; }

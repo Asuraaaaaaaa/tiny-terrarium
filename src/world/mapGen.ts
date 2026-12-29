@@ -1,3 +1,4 @@
+import { newSociety } from './society';
 import { freshCrisis } from './hazards';
 import type {
   AccessoryKind,
@@ -840,6 +841,7 @@ export function createNewWorld(
 
   const world: WorldState = {
     crisis: freshCrisis(),
+    society: newSociety(),
     petMemories: [],
     version: 3,
     seed,

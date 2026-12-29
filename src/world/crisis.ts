@@ -1,3 +1,4 @@
+import { remember } from './renewal';
 import { pushCommunityNews } from './communityNews';
 import { defenses, hazards, modes, type Hazard, type Incident, type Point, type WorldMode } from './hazards';
 import { recordHome } from './households';
@@ -139,6 +140,11 @@ function impact(w: WorldState, c: Incident) {
   const guard = c.kind === 'raid' && w.villagers.some(v => v.role === 'guard' && v.illness === 'none');
   const stoneBridge = c.bridge && tileAt(w, c.bridge.gx, c.bridge.gy)?.bridgeMaterial === 'stone';
   const severity = c.severity * (fortified ? .65 : 1) * (guard ? .6 : 1) * (c.relief ? .45 : 1) * (stoneBridge ? .8 : 1);
+  w.society.unrest = Math.min(65, w.society.unrest + Math.round(22 * severity));
+  for (const b of w.buildings) if (c.sites.includes(b.id)) {
+    b.wear = Math.min(100, (b.wear ?? 0) + Math.round(18 * severity));
+  }
+  w.terrainVersion++;
   const loss = spec.stock.map(k => {
     const ratio = (c.kind === 'granary' ? .26 : .14) * severity;
     const lost = consume(w, k, Math.ceil(w.resources[k] * ratio));
@@ -264,13 +270,19 @@ function finish(w: WorldState, c: Incident, cancelled = false) {
       w.crisis.defenses.push({ kind: d, siteId });
       w.terrainVersion++;
     }
+    // Restoring a damaged district also restores confidence. Without this
+    // release, repeated severe incidents could keep all public works idle.
+    w.society.unrest = Math.max(0, Math.round(w.society.unrest * .78) - w.crisis.defenses.length);
     result = (built ? '增设' : '修缮') + defenses[d] + '，生产恢复。';
     if (c.kind === 'meteor') {
       const gain = deposit(w.resources, 'crystal', 12);
       if (gain) result += `从陨石中提炼出 ${gain} 枚水晶。`;
     }
-    for (const b of w.buildings) if (c.sites.includes(b.id) && b.kind === 'house') {
-      recordHome(b, w.dayCount, spec.name + '后翻修');
+    w.terrainVersion++;
+    remember(w, 'town', spec.name + '过后，' + result, false);
+    for (const b of w.buildings) if (c.sites.includes(b.id)) {
+      b.wear = 0;
+      if (b.kind === 'house') recordHome(b, w.dayCount, spec.name + '后翻修');
     }
     for (const v of w.villagers) v.mood = Math.min(100, v.mood + 8);
   }

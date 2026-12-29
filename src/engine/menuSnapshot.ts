@@ -1,3 +1,4 @@
+import { townStage } from '../world/society';
 import { incidentLabel } from '../world/hazards';
 import { miracleMenu } from '../world/miracles';
 import { ERA_METADATA, SEASON_LABEL, type WallpaperQuality, type WorldState } from '../world/types';
@@ -21,7 +22,7 @@ export function menuSnapshot(w: WorldState, realm: RealmState, ctx: MenuContext)
   return {
     summary: `${w.tribeName} · ${SEASON_LABEL[w.season]} · 时代 ${w.era} · ${population} 人` + (w.crisis.active ? ' · ' + incidentLabel(w) : ''),
     miracles: miracleMenu(w),
-    civilization: `时代 ${w.era} ${ERA_METADATA[w.era].name}`,
+    civilization: `时代 ${w.era} ${ERA_METADATA[w.era].name} · ${townStage(w.society.rating)} ${w.society.rating}`,
     activeTribeId: realm.activeTribeId,
     tribes: realm.tribes.map(t => ({
       id: t.id, name: t.name, era: !guest && t.id === w.tribeId ? w.era : t.era,

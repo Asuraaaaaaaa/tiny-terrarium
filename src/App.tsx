@@ -1,3 +1,7 @@
+import { chances } from './world/society';
+import { repair, remember } from './world/renewal';
+import { startWork, takeChance } from './world/heritage';
+import { advanceRelations, visit } from './world/diplomacy';
 import type { WorkshopPort } from './components/Workshop';
 import { setWorldMode } from './world/crisis';
 import { incidentLabel } from './world/hazards';
@@ -220,6 +224,7 @@ export function App() {
     crystal: 0,
     festivalName: null,
     incidentLabel: null,
+    chanceLabel: null,
   });
 
   const [selectedVillager, setSelectedVillager] = useState<Villager | null>(null);
@@ -371,6 +376,7 @@ export function App() {
       crystal: Math.floor(w.resources.crystal),
       festivalName: w.festival?.name ?? null,
       incidentLabel: incidentLabel(w),
+      chanceLabel: w.society.opportunity ? chances[w.society.opportunity.id].name : null,
     });
     const selV = w.selectedVillagerId
       ? w.villagers.find((v) => v.id === w.selectedVillagerId) ?? null
@@ -1009,18 +1015,20 @@ export function App() {
 
       if (!pausedRef.current) {
         const wasFocusing = w.pomodoro.active;
+        const previousDay = w.dayCount;
         const previousPhase = w.crisis.active?.phase;
         const previousSeason = w.season, previousWeather = w.weather, previousEra = w.era, previousCount = w.villagers.length;
         const mult = modeRef.current === 'wallpaper' ? 1 : speedRef.current;
         // Keep simulation and focus timers running at real speed down to 1 fps.
         const steps = Math.ceil(rawDt / 0.08);
         for (let i = 0; i < steps; i++) stepWorld(w, rawDt / steps, mult, width, height);
-        if (previousPhase !== w.crisis.active?.phase && realmRef.current &&
+        if ((previousDay !== w.dayCount || previousPhase !== w.crisis.active?.phase) && realmRef.current &&
             !ownWorldBackupRef.current && !protectedSave.current && !preview) {
-          if (w.crisis.active?.phase === 'response') sendRelief(realmRef.current, w);
+          if (previousDay !== w.dayCount) advanceRelations(realmRef.current, w);
+          if (previousPhase !== w.crisis.active?.phase && w.crisis.active?.phase === 'response') sendRelief(realmRef.current, w);
           safePersist(w);
         }
-        if (previousPhase !== w.crisis.active?.phase || wasFocusing !== w.pomodoro.active || previousSeason !== w.season ||
+        if (previousDay !== w.dayCount || previousPhase !== w.crisis.active?.phase || wasFocusing !== w.pomodoro.active || previousSeason !== w.season ||
             previousWeather !== w.weather || previousEra !== w.era || previousCount !== w.villagers.length) syncNativeSummary(w);
       } else if (w.miracle) {
         advanceMiracle(w, rawDt);
@@ -1391,6 +1399,9 @@ export function App() {
       if (ownWorldBackupRef.current || protectedSave.current) return false;
       const { tribeId, tribeName, tribeEmblem, tribeColor, tribeMotto } = source;
       Object.assign(parsed.world, { tribeId, tribeName, tribeEmblem, tribeColor, tribeMotto });
+      // A replacement village cannot inherit the former occupants' alliances.
+      const realm = realmRef.current;
+      if (realm?.routes) realm.routes = realm.routes.filter(r => r.a !== tribeId && r.b !== tribeId);
       showImportedWorld(parsed.world);
       safePersist(parsed.world, true);
     }
@@ -1498,6 +1509,7 @@ export function App() {
           onOpenTimelapse={() => setPanel('timelapse')}
           onOpenAlmanac={() => setPanel('roster')}
           onOpenCrisis={() => setPanel('crisis')}
+          onOpenCivic={() => setPanel('charts')}
           onOpenNewspaper={() => setPanel('newspaper')}
           onOpenPostOffice={() => {
             if (worldRef.current) {
@@ -1770,10 +1782,20 @@ export function App() {
             tribes={realmTribes}
             activeTribeId={realmRef.current?.activeTribeId ?? 'tribe_qinglan'}
             onSwitchTribe={handleSwitchTribe}
-            onExchange={guestTownName || protectedSave.current ? undefined : id => {
+            relations={realmRef.current?.routes}
+            stayLocal={!!worldRef.current?.society.stayLocal}
+            onStayLocal={stay => {
+              const w = worldRef.current;
+              if (!w || ownWorldBackupRef.current || protectedSave.current) return;
+              w.society.stayLocal = stay;
+              safePersist(w);
+              syncHudFromWorld(w);
+            }}
+            onExchange={guestTownName || protectedSave.current ? undefined : (id, action) => {
               const w = worldRef.current, realm = realmRef.current;
               if (!w || !realm || ownWorldBackupRef.current || protectedSave.current) return '请先返回自己的部落。';
-              const result = exchangeGoods(realm, w, id);
+              const result = action ? visit(realm, w, id, action) : exchangeGoods(realm, w, id);
+              syncNativeSummary(w);
               safePersist(w);
               syncHudFromWorld(w);
               return result;
@@ -1786,6 +1808,28 @@ export function App() {
         {almanacTab && worldRef.current && (
           <AlmanacModal
             tab={almanacTab}
+            onCivic={action => {
+              const w = worldRef.current;
+              if (!w || protectedSave.current || ownWorldBackupRef.current) return;
+              if (action.type === 'visit') {
+                const b = w.buildings.find(b => b.id === action.id);
+                if (!b) return;
+                setPanel(null);
+                setFollowingPetId(null);
+                jumpCameraToGrid(b.gx, b.gy, 1.9);
+                return;
+              }
+              if (action.type === 'pause') w.society.pause = !w.society.pause;
+              if (action.type === 'start') startWork(w, action.id);
+              if (action.type === 'accept') takeChance(w, action.id);
+              if (action.type === 'repair' && repair(w, action.id)) {
+                const b = w.buildings.find(b => b.id === action.id)!;
+                remember(w, 'town', `居民在你的帮助下修好了位于 ${b.gx}、${b.gy} 的旧建筑。`);
+              }
+              safePersist(w);
+              syncHudFromWorld(w);
+              syncNativeSummary(w);
+            }}
             crisisActions={{
               changeMode: mode => {
                 const w = worldRef.current;

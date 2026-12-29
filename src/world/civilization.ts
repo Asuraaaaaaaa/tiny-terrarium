@@ -349,7 +349,7 @@ function pickAdaptiveRole(world: WorldState): VillagerRole {
 }
 
 export function maybeInviteSettler(world: WorldState): boolean {
-  if (world.resources.food < 18 || world.crisis.active) return false;
+  if (world.resources.food < 18 || world.crisis.active || (world.villagers.length >= 7 && world.society.rating < 35)) return false;
   if (world.villagers.length >= 26 && world.lastArrivalDay && world.dayCount - world.lastArrivalDay < 3) return false;
   const cap = populationRoom(world).automatic;
   if (world.villagers.length >= cap) return false;

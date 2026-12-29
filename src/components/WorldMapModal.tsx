@@ -1,3 +1,4 @@
+import { bond, relationshipName, type Route } from '../world/relations';
 import { useState } from 'react';
 import { goods, specialties } from '../world/exchange';
 import { Compass, Globe2, Plus, Sparkles, X } from 'lucide-react';
@@ -8,7 +9,10 @@ interface WorldMapModalProps {
   tribes: RealmTribeSummary[];
   activeTribeId: string;
   onSwitchTribe: (tribeId: string) => void;
-  onExchange?: (id: string) => string;
+  onExchange?: (id: string, action?: 'gift' | 'settle') => string;
+  relations?: Route[];
+  stayLocal: boolean;
+  onStayLocal: (stay: boolean) => void;
   onDiscoverTribe?: () => void;
   onClose: () => void;
 }
@@ -32,13 +36,18 @@ export function WorldMapModal({
   onSwitchTribe,
   onDiscoverTribe,
   onExchange,
+  relations,
+  stayLocal,
+  onStayLocal,
   onClose,
 }: WorldMapModalProps) {
   const [partner, setPartner] = useState('');
   const [notice, setNotice] = useState('');
-  const routes = tribes.filter(t => t.id !== activeTribeId && specialties[t.id]);
+  const routes = tribes.filter(t => t.id !== activeTribeId);
+  const routeTo = (id: string) => bond({ routes: relations }, activeTribeId, id);
   const destination = routes.find(t => t.id === partner) ?? routes[0];
   const give = specialties[activeTribeId], take = destination && specialties[destination.id];
+  const route = destination && routeTo(destination.id);
   const origin = tribes.find(t => t.id === activeTribeId) ?? tribes[0];
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -78,7 +87,8 @@ export function WorldMapModal({
             <circle cx="48" cy="50" r="39" fill="none" stroke="rgba(244, 218, 168, 0.06)" strokeWidth="0.35" strokeDasharray="1.2 2" />
             {tribes.filter(t => t.id !== activeTribeId).map((tr) => {
               const hub = origin;
-              const selected = !!onExchange && !!give && tr.id === destination?.id;
+              const selected = !!onExchange && tr.id === destination?.id;
+              const link = routeTo(tr.id);
               return (
                 <line
                   key={`route_${tr.id}`}
@@ -86,9 +96,9 @@ export function WorldMapModal({
                   y1={hub.mapY}
                   x2={tr.mapX}
                   y2={tr.mapY}
-                  stroke={selected ? '#efc479' : 'rgba(244, 218, 168, 0.24)'}
-                  strokeWidth="0.45"
-                  strokeDasharray="1.4 1.4"
+                  stroke={link.embargo ? '#ea8065' : link.trust >= 75 ? '#81d9b9' : selected ? '#efc479' : 'rgba(244, 218, 168, 0.24)'}
+                  strokeWidth={selected ? .7 : .4}
+                  strokeDasharray={link.trust >= 75 && !link.embargo ? undefined : "1.4 1.4"}
                 />
               );
             })}
@@ -122,7 +132,7 @@ export function WorldMapModal({
           })}
         </div>
 
-        {onExchange && give && take && (
+        {onExchange && destination && route && (
           <section className="trade-route">
             <div className="studio-row">
               <strong>部落互市</strong>
@@ -132,13 +142,30 @@ export function WorldMapModal({
               }}>
                 {routes.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>
-              <span>{give.name} ×{give.quantity}　→　{take.name} ×{take.quantity}</span>
-              <button className="icon-btn primary" type="button"
-                onClick={() => setNotice(onExchange(destination.id))}>
-                用 {give.quantity} {goods[give.key]} 换 {take.quantity} {goods[take.key]}
-              </button>
+              <span className="route-trust" data-blocked={!!route.embargo}>
+                {relationshipName(route)} · 友好度 {route.trust}{route.embargo > 0 && ` · 停市还有 ${route.embargo} 天`}
+              </span>
+              <span>{route.crossings} 次往来</span>
             </div>
-            <div className="meta-line" role="status">{notice || '每个村庄日可发起一次互市。双方库存同步结算，来往记录留在编年史里。'}</div>
+            <div className="studio-row route-actions">
+              {give && take && <button className="icon-btn" type="button" disabled={route.embargo > 0}
+                title={give.name + ' 换 ' + take.name} onClick={() => setNotice(onExchange(destination.id))}>
+                用 {give.quantity} {goods[give.key]} 换 {take.quantity} {goods[take.key]}
+              </button>}
+              <button className="icon-btn" type="button" onClick={() => setNotice(onExchange(destination.id, 'gift'))}>
+                {route.embargo ? '调停争端' : '派遣使者'} · 粮 12
+              </button>
+              <button className="icon-btn" type="button" disabled={route.trust < 55 || !!route.embargo}
+                title="友好度达到 55，可协助一位没有家庭和宠物的成年居民迁到对岸"
+                onClick={() => setNotice(onExchange(destination.id, 'settle'))}>协助一人迁出</button>
+            </div>
+            <label className="route-move">
+              <input type="checkbox" checked={!stayLocal} onChange={e => onStayLocal(!e.currentTarget.checked)}/>
+              允许本村居民在满员或衰退时自动迁出 · 收藏的居民会留下
+            </label>
+            <div className="meta-line" role="status">
+              {notice || route.last || '每个村庄日各可互市、出使一次。友好度 55 开放迁居，75 结盟，盟友优先救援。'}
+            </div>
           </section>
         )}
 
@@ -177,6 +204,7 @@ export function WorldMapModal({
                 <div className="atlas-card-foot">
                   <span className="meta-line">第 {tr.dayCount} 天</span>
                   <span className="atlas-go-btn">
+                    {!isActive && relationshipName(routeTo(tr.id)) + ' · '}
                     {isActive ? (
                       <>
                         <Sparkles size={11} /> 当前壁纸

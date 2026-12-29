@@ -1,3 +1,4 @@
+import { drawCivicDetails } from './civicArt';
 import { drawDefense } from './crisisArt';
 import { fill, oval, line } from './actorPaint';
 import { drawVillageBuilding } from './villageArt';
@@ -183,7 +184,9 @@ export function drawBuilding(
   isSelected: boolean,
 ): void {
   drawStructure(ctx, world, b, sx, sy, scale, atmo, snowCap, isSelected);
-  if (b.progress < 1 || !world.crisis.defenses.length) return;
+  if (b.progress < 1) return;
+  drawCivicDetails(ctx, world, b, sx, sy, scale);
+  if (!world.crisis.defenses.length) return;
   let offset = 0;
   for (const d of world.crisis.defenses) if (d.siteId === b.id) {
     drawDefense(ctx, d.kind, sx + (14 - offset * 13) * scale, sy + 6 * scale, scale);

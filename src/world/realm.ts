@@ -1,3 +1,4 @@
+import { restoreRoutes, type Route } from './relations';
 import { finishConstruction } from './houses';
 import { evaluateEraProgress, planNextCivilizationStep } from './civilization';
 import { createNewWorld, nextId } from './mapGen';
@@ -38,6 +39,7 @@ export interface RealmTribeSlot extends RealmTribeSummary {
 }
 
 export interface RealmState {
+  routes?: Route[];
   version: 4;
   activeTribeId: string;
   tribes: RealmTribeSlot[];
@@ -315,6 +317,7 @@ export function serializeRealm(realm: RealmState, currentWorld: WorldState): str
     version: 4,
     activeTribeId: currentWorld.tribeId,
     tribes: updatedTribes,
+    routes: realm.routes,
   };
   return JSON.stringify(payload);
 }
@@ -374,6 +377,7 @@ export function hydrateRealmFromJson(raw: string): { realm: RealmState; activeWo
         realm: {
           version: 4,
           activeTribeId: activeSlot.id,
+          routes: restoreRoutes(parsed.routes, new Set(tribes.map(t => t.id))),
           tribes,
         },
         activeWorld,

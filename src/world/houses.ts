@@ -46,6 +46,7 @@ export function settleTown(w: WorldState) {
 }
 
 export function finishConstruction(w: WorldState, b: Building) {
+  b.wear = 0;
   b.level = b.targetLevel;
   b.progress = 1;
   if (b.kind === 'house') {

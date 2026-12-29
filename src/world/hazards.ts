@@ -1,3 +1,4 @@
+import { hasWork } from './society';
 import type { BuildingKind, ResourceKey, WorldState } from './types';
 
 export const modes = {
@@ -95,9 +96,15 @@ export function freshCrisis(): CrisisState {
 
 export function production(w: WorldState, key: ResourceKey, amount: number) {
   const c = w.crisis.active;
-  if (!c || c.phase === 'warning') return amount;
-  const fraction = hazards[c.kind].yield[key] ?? 1;
-  return Math.round(amount * (c.phase === 'response' ? fraction : (1 + fraction) / 2));
+  const s = w.society;
+  let multiplier = s.rating >= 78 ? 1.1 : s.rating < 35 ? .8 : 1;
+  if (key === 'food') {
+    if (hasWork(w, 'canals')) multiplier += .2;
+    if (s.harvestUntil > w.dayCount) multiplier += .3;
+  }
+  const fraction = c ? hazards[c.kind].yield[key] ?? 1 : 1;
+  const crisis = !c || c.phase === 'warning' ? 1 : c.phase === 'response' ? fraction : (1 + fraction) / 2;
+  return Math.round(amount * multiplier * crisis);
 }
 
 export function portsClosed(state?: CrisisState) {
