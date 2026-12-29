@@ -1,3 +1,4 @@
+import { drawIncident } from './crisisArt';
 import { drawMiracle } from './miracleLayer';
 import { roofLift } from './villageArt';
 import { tileAt } from '../world/mapGen';
@@ -290,6 +291,23 @@ export class SceneRenderer {
       if (cer.kind === 'wedding' && cer.participants.length >= 2) {
         weddingBrideNames.add(cer.participants[0]);
         weddingGroomNames.add(cer.participants[1]);
+      }
+    }
+
+    const incident = world.crisis.active;
+    if (incident) {
+      const sites: Array<{gx: number; gy: number}> = world.buildings.filter(b => incident.sites.includes(b.id));
+      if (incident.bridge) sites.push(incident.bridge);
+      for (const place of sites) {
+        const t = tileAt(world, place.gx, place.gy);
+        if (!t?.unlocked) continue;
+        const height = t.bridge ? bridgeElevation(world, t, place.gx, place.gy) : t.elevation;
+        const pos = gridToScreen(place.gx, place.gy, height, cam, viewW, viewH, world.gridW, world.gridH);
+        if (!inView(pos.x, pos.y)) continue;
+        items.push({
+          depth: place.gx + place.gy + .42,
+          draw: () => drawIncident(ctx, incident, pos.x, pos.y, s, world.elapsed, t.bridge, economy),
+        });
       }
     }
 

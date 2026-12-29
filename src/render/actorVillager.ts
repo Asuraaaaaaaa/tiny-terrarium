@@ -100,7 +100,7 @@ function figure(c: Brush, v: Villager, wedding: Wedding, rain: boolean, tool: Pr
   const stride = running ? 4.9 : walking ? 3.73 : 0;
   const mourning = task === 'mourn' || task === 'rest_sick';
   const petting = !walking && task === 'pet_care';
-  const working = !walking && (task === 'build' || task === 'gather' || task === 'farm' || task === 'pet_care');
+  const working = !walking && (task === 'respond' || task === 'build' || task === 'gather' || task === 'farm' || task === 'pet_care');
   const bow = petting ? .66 + wave * .12 : working ? .48 + wave*.28 : mourning ? .31 : stage === 'elder' ? .23 : running ? .25 : walking ? .11 : .03;
   const bendY = petting ? 3.2 : working ? 1.32 + wave : 0;
   const hip = -11.43 + (walking ? .51*Math.cos(t*2) : 0) + bendY;

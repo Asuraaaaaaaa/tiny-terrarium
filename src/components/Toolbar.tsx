@@ -79,6 +79,7 @@ export interface HudSnapshot {
   herbs: number;
   crystal: number;
   festivalName: string | null;
+  incidentLabel: string | null;
 }
 
 interface ToolbarProps {
@@ -105,6 +106,7 @@ interface ToolbarProps {
   onTogglePomodoro: () => void;
   onOpenTimelapse: () => void;
   onOpenAlmanac: () => void;
+  onOpenCrisis: () => void;
   onOpenNewspaper: () => void;
   onOpenPostOffice: () => void;
   onOpenWorldMap: () => void;
@@ -164,6 +166,7 @@ export function Toolbar({
   onTogglePomodoro,
   onOpenTimelapse,
   onOpenAlmanac,
+  onOpenCrisis,
   onOpenNewspaper,
   onOpenPostOffice,
   onOpenWorldMap,
@@ -246,6 +249,8 @@ export function Toolbar({
           >
             木{hud.wood} 石{hud.stone} 粮{hud.food}
           </span>
+          {hud.incidentLabel && <button type="button" className="alert-pill incident"
+            onClick={onOpenCrisis} title="查看灾情、支援居民或前往现场">{hud.incidentLabel}</button>}
           {hud.sickCount > 0 && <span className="alert-pill sick">🤒 {hud.sickCount}</span>}
           {hud.beastCount > 0 && <span className="alert-pill beast">🐺 警报</span>}
           {hud.activeCeremonyTitle && (
@@ -268,7 +273,7 @@ export function Toolbar({
               🎉 {hud.activeEventTitle}
             </button>
           )}
-          {hud.festivalName && <span className="alert-pill fest">✨ {hud.festivalName}</span>}
+          {!hud.incidentLabel && hud.festivalName && <span className="alert-pill fest">✨ {hud.festivalName}</span>}
         </div>
 
         <div className="glass-pill top-controls-pill" ref={studioRef}>
@@ -323,7 +328,7 @@ export function Toolbar({
             type="button"
             className="icon-btn"
             onClick={onOpenAlmanac}
-            title="小镇年鉴：居民花名册改名授勋、家族血脉树、兴衰曲线与漂流瓶分享"
+            title="小镇年鉴：居民花名册改名授勋、家族血脉树、兴衰曲线、部落风云与漂流瓶分享"
           >
             <Users size={13} />
             年鉴
@@ -445,6 +450,7 @@ export function Toolbar({
                 ))}
               </div>
               <div className="choice-note">{lifePaces[hud.lifePace].description}</div>
+              <button className="icon-btn" type="button" onClick={onOpenCrisis}>部落风云 · 灾害与演化模式</button>
               <div className="studio-section-title">壁纸画质 · 当前部落</div>
               <div className="studio-row choice-row">
                 {(Object.keys(qualities) as WallpaperQuality[]).map(key => (

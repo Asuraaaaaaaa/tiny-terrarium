@@ -1,3 +1,4 @@
+import type { CrisisState } from './hazards';
 export type BiomeType = 'meadow' | 'sakura' | 'alpine';
 export type SeasonType = 'spring' | 'summer' | 'autumn' | 'winter';
 export type ArchStyle = 'mixed' | 'euro' | 'oriental' | 'nordic';
@@ -316,6 +317,7 @@ export type VillagerTask =
   | 'event_hangout'
   | 'attend_ceremony'
   | 'celebrate'
+  | 'respond'
   | 'flee';
 
 export type ResourceKey = 'wood' | 'stone' | 'food' | 'herbs' | 'crystal';
@@ -573,6 +575,7 @@ export interface ShootingStar {
 }
 
 export interface WorldState {
+  crisis: CrisisState;
   version: 3;
   seed: number;
   gridW: number;
@@ -654,6 +657,7 @@ export interface WorldState {
 }
 
 export interface SerializedWorldV3 {
+  crisis?: CrisisState;
   version: 3;
   seed: number;
   gridW: number;

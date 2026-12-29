@@ -71,7 +71,7 @@ export function startWeddingCeremony(world: WorldState, a: Villager, b: Villager
 export function startFuneralCeremony(
   world: WorldState,
   departed: Villager,
-  cause: 'age' | 'illness',
+  cause: 'age' | 'illness' | 'disaster',
   epitaph: string,
 ): WorldCeremony {
   const spot = findCeremonySpot(world, departed.gx, departed.gy, departed.tribeId);

@@ -1,3 +1,4 @@
+import { workSuspended } from './hazards';
 import { expectantCouple, homes, houseFamilies } from './households';
 import { houseNames } from './houses';
 import { siteAffinity } from './streets';
@@ -369,6 +370,7 @@ export function maybeInviteSettler(world: WorldState): boolean {
 
 // Demand-driven non-linear civilization planner!
 export function planNextCivilizationStep(world: WorldState): void {
+  if (workSuspended(world)) return;
   evaluateEraProgress(world);
   maybeInviteSettler(world);
 

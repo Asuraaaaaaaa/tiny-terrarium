@@ -28,6 +28,8 @@ export function chooseShot(w: WorldState, recent: Subject[] = []) {
     const sameStreet = last && Math.hypot(gx - last.gx, gy - last.gy) < 3 ? 24 : 0;
     shots.push({ id, gx, gy, score: priority - repeat - sameStreet, zoom, lift });
   }
+  const incident = w.crisis.active;
+  if (incident) add({ id: 'incident-' + incident.day, gx: incident.gx, gy: incident.gy }, 135, 1.72);
   for (const cer of w.ceremonies) if (cer.timer >= 7) add(cer, cer.kind === 'wedding' ? 120 : 97, 1.82);
   if (w.activeEvent && w.activeEvent.timer >= 7) add(w.activeEvent, 86, 1.65);
   for (const v of w.villagers) {

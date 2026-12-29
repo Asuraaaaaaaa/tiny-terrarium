@@ -1,3 +1,4 @@
+import { portsClosed } from './hazards';
 import { nextId, formatClock } from './mapGen';
 import { sendPostcardFromWorld } from './postoffice';
 import type { RealmState } from './realm';
@@ -33,6 +34,7 @@ export function exchangeGoods(realm: RealmState, w: WorldState, destination: str
   try { other = JSON.parse(slot.worldJson); }
   catch { return '对方的存档无法读取，未交换物资。'; }
   if (other?.tribeId !== destination || !other.resources || !Array.isArray(other.chronicle)) return '对方存档异常，未交换物资。';
+  if (portsClosed(w.crisis) || portsClosed(other.crisis)) return '航道暂时封闭，重建完成后再来吧。';
   const a = w.resources, b = other.resources;
   if (!(a[give.key] >= give.quantity && b[take.key] >= take.quantity)) return '有一方货物不足，等补货后再试。';
   if (!(a[take.key] + take.quantity <= capacity[take.key] && b[give.key] + give.quantity <= capacity[give.key])) {
@@ -55,4 +57,43 @@ export function exchangeGoods(realm: RealmState, w: WorldState, destination: str
   addChronicle(w, line);
   sendPostcardFromWorld(w, { title: `${slot.name}的回礼`, message: line, stamp: slot.emblem });
   return line;
+}
+
+// As with manual trade, debit the inactive slot without resetting its offline
+// clock. Try once on reaching the response phase, never once per frame.
+export function sendRelief(realm: RealmState, w: WorldState) {
+  const c = w.crisis.active;
+  if (realm.activeTribeId !== w.tribeId || !c || c.phase !== 'response' || c.aidFrom ||
+      portsClosed(w.crisis) || (w.resources.food > 60 && c.severity === 1)) return false;
+  for (const slot of realm.tribes) {
+    if (slot.id === w.tribeId) continue;
+    let other: SerializedWorldV3;
+    try { other = JSON.parse(slot.worldJson); } catch { continue; }
+    if (other?.tribeId !== slot.id || !other.resources || other.crisis?.active ||
+        !Array.isArray(other.chronicle) || other.dayCount < 5 || other.crisis?.mode === 'peaceful') continue;
+    const gifts: string[] = [];
+    for (const key of ['food', 'herbs', 'wood', 'stone'] as const) {
+      const stock = other.resources[key];
+      const reserve = key === 'herbs' ? 30 : 65;
+      if (!Number.isFinite(stock) || stock <= reserve) continue;
+      const amount = Math.floor(Math.min(stock - reserve, capacity[key] - w.resources[key], key === 'herbs' ? 4 : 10));
+      if (amount <= 0) continue;
+      other.resources[key] -= amount;
+      w.resources[key] += amount;
+      gifts.push(goods[key] + ' ×' + amount);
+      if (gifts.length === 2) break;
+    }
+    if (!gifts.length) continue;
+    const manifest = gifts.join('、');
+    other.chronicle.unshift({
+      id: nextId('chr'), day: other.dayCount, season: other.season, clock: formatClock(other.timeOfDay),
+      tone: 'life', text: `向受灾的${w.tribeName}送去${manifest}。`,
+    });
+    other.chronicle.length = Math.min(other.chronicle.length, 160);
+    slot.worldJson = JSON.stringify(other);
+    c.aidFrom = slot.name;
+    addChronicle(w, `${slot.name}送来${manifest}，援助队加入抢险。`, 'life');
+    return true;
+  }
+  return false;
 }

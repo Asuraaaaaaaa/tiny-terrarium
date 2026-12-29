@@ -1,3 +1,5 @@
+import { tickCrisis } from './crisis';
+import { atBridge, hazards, production, workSuspended } from './hazards';
 import { advanceMiracle, triggerQuickMiracle } from './miracles';
 import { lifeTicks } from './lifeClock';
 import { houseFamilies } from './households';
@@ -152,6 +154,12 @@ function stepVillagerMovement(world: WorldState, v: Villager, dt: number): boole
   if (curTile) {
     if (curTile.roadLevel === 2 || curTile.bridge) speed *= 1.3;
     else if (curTile.roadLevel === 1) speed *= 1.15;
+  }
+
+  const c = world.crisis.active;
+  if (c && c.phase !== 'warning') {
+    if (curTile?.bridge && atBridge(c, curTile)) speed *= .36;
+    else if (hazards[c.kind].slowsTravel) speed *= .65;
   }
 
   if (dx - dy !== 0) {
@@ -309,7 +317,7 @@ function updateSkyCrafts(world: WorldState, dt: number): void {
 
   // Sky crafts remotely assist floating Sky Wonder construction!
   const skyWonder = world.buildings.find((b) => b.kind === 'sky_wonder' && b.progress < 1);
-  if (skyWonder && world.skyCrafts.length > 0) {
+  if (skyWonder && world.skyCrafts.length > 0 && !workSuspended(world)) {
     skyWonder.progress = Math.min(1, skyWonder.progress + dt * 0.028);
     if (skyWonder.progress >= 1) {
       skyWonder.level = skyWonder.targetLevel;
@@ -332,8 +340,11 @@ function resourceTiles(world: WorldState) {
 
 function updateVillagers(world: WorldState, dt: number): void {
   const night = isNightHour(world.timeOfDay);
-  const activeLandSites = world.buildings.filter((b) => b.progress < 1 && b.kind !== 'sky_wonder');
-  const completedFarms = world.buildings.filter((b) => b.kind === 'farm' && b.progress >= 1);
+  const suspended = workSuspended(world);
+  const incident = world.crisis.active;
+  const activeLandSites = suspended ? [] : world.buildings.filter((b) => b.progress < 1 && b.kind !== 'sky_wonder');
+  const completedFarms = world.buildings.filter(b => b.kind === 'farm' && b.progress >= 1 &&
+    !(incident?.phase === 'response' && incident.sites.includes(b.id)));
   const burningTile = resourceTiles(world).find(t => t.resource && t.resource.burning > 0);
   const sickVillager = world.villagers.find((m) => m.illness !== 'none');
   const activeBeast = world.beasts.find((b) => b.state !== 'flee');
@@ -352,8 +363,13 @@ function updateVillagers(world: WorldState, dt: number): void {
     // Illness progression & natural recovery
     if (v.illness !== 'none') {
       v.illnessTimer -= dt;
-      v.health = Math.max(0, v.health - dt * (clinic ? 0.25 : 0.65));
-      if (v.illnessTimer <= 0 && v.health > 15) {
+      // Incident injuries are settled explicitly, once. Do not also kill the
+      // same patient via the ordinary day boundary or offline birthday pass.
+      const protectedPatient = incident?.injured.includes(v.id);
+      v.health = Math.max(protectedPatient ? 20 : 0, v.health - dt * (clinic ? 0.25 : 0.65));
+      const needsRescue = protectedPatient && incident?.phase === 'response' &&
+        incident.severity === 3 && world.crisis.mode === 'harsh' && !incident.relief;
+      if (!needsRescue && v.illnessTimer <= 0 && v.health > 15) {
         healVillager(v, undefined, world.dayCount);
       }
       // Small contagion risk if chatting closely while sick
@@ -379,11 +395,11 @@ function updateVillagers(world: WorldState, dt: number): void {
     // 1. Delivering carried resources
     if (v.task === 'deliver' && v.carrying) {
       const k: ResourceKey = v.carrying.type;
-      const stored = deposit(world.resources, k, v.carrying.amount);
+      const stored = deposit(world.resources, k, production(world, k, v.carrying.amount));
       v.resourcesGathered += stored;
       v.skillXp += 4;
       const icon = k === 'wood' ? '🪵' : k === 'stone' ? '🪨' : k === 'herbs' ? '🌿' : '🌾';
-      v.bubble = { text: `${icon} ${stored ? `+${stored}` : '满仓'}`, ttl: 2.0 };
+      v.bubble = { text: `${icon} ${stored ? `+${stored}` : world.resources[k] >= capacity[k] ? '满仓' : '停产'}`, ttl: 2.0 };
       v.carrying = null;
       v.task = 'idle';
       v.taskTimer = 1.0 + Math.random() * 1.4;
@@ -464,7 +480,7 @@ function updateVillagers(world: WorldState, dt: number): void {
     // 4. Extinguishing forest fire!
     if (v.task === 'extinguish') {
       const t = v.targetTile ? tileAt(world, v.targetTile.gx, v.targetTile.gy) : null;
-      if (!t?.resource || t.resource.burning <= 0) {
+      if (!t?.resource || t.resource.burning <= 0 || Math.hypot(v.gx - t.gx, v.gy - t.gy) > 1.8) {
         v.task = 'idle';
         v.taskTimer = 1.2;
         continue;
@@ -482,7 +498,7 @@ function updateVillagers(world: WorldState, dt: number): void {
 
     // 5. Collaborative construction / upgrade!
     if (v.task === 'build') {
-      const site = world.buildings.find((b) => b.id === v.targetBuildingId && b.progress < 1);
+      const site = !suspended && world.buildings.find((b) => b.id === v.targetBuildingId && b.progress < 1);
       if (!site) {
         v.task = 'idle';
         v.taskTimer = 1;
@@ -725,6 +741,7 @@ function updateVillagers(world: WorldState, dt: number): void {
       v.task === 'skate' ||
       v.task === 'event_hangout' ||
       v.task === 'attend_ceremony' ||
+      v.task === 'respond' ||
       v.task === 'flee'
     ) {
       if (v.taskTimer <= 0) {
@@ -1872,6 +1889,7 @@ export function stepWorld(
     }
   }
 
+  tickCrisis(world, dt);
   updateVillagers(world, dt);
   updatePets(world, dt);
   updateCommunityEvent(world, dt);
@@ -1902,7 +1920,7 @@ export function stepWorld(
   }
 
   // Neighborhood night markets, outdoor cinemas, concerts & expos!
-  if (!world.activeEvent) {
+  if (!world.activeEvent && !world.crisis.active) {
     world.eventTimer -= dt;
     if (world.eventTimer <= 0) {
       world.eventTimer = 58 + Math.random() * 36;
@@ -1918,14 +1936,14 @@ export function stepWorld(
   }
 
   // Pending Dilemma auto-resolution & spawning (keeps autonomous world flowing even in wallpaper mode)
-  if (world.pendingDilemma) {
+  if (world.pendingDilemma && !world.crisis.active) {
     world.pendingDilemma.ttl -= rawDt;
     if (world.pendingDilemma.ttl <= 0) {
       const autoOpt =
         world.pendingDilemma.options[Math.floor(Math.random() * world.pendingDilemma.options.length)];
       resolveDilemma(world, autoOpt.id, true);
     }
-  } else {
+  } else if (!world.crisis.active) {
     world.dilemmaTimer -= dt;
     if (world.dilemmaTimer <= 0) {
       world.dilemmaTimer = 75 + Math.random() * 45;

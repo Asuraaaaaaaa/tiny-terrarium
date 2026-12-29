@@ -63,6 +63,7 @@ const TASK_LABEL: Record<VillagerTask, string> = {
   event_hangout: '在社区夜生活凑热闹 🎉',
   attend_ceremony: '参加部落生老病死仪式 💐',
   celebrate: '欢呼庆祝中 ✨',
+  respond: '参与救援与重建',
   flee: '紧急避险中',
 };
 

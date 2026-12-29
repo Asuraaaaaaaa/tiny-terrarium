@@ -1,3 +1,4 @@
+import { portsClosed } from './hazards';
 import { finishConstruction } from './houses';
 import { closeKin, expectantCouple, houseFamilies, passPetsToFamily, recordHome } from './households';
 import { deposit } from './resources';
@@ -115,9 +116,10 @@ export function advanceDayAndSeason(world: WorldState): void {
   processLifeCycleDay(world, world.lifePace === 'rapid');
 }
 
-function erectMemorialFor(world: WorldState, v: Villager, cause: 'age' | 'illness'): void {
-  const epitaph =
-    cause === 'age'
+function erectMemorialFor(world: WorldState, v: Villager, cause: 'age' | 'illness' | 'disaster'): void {
+  const epitaph = cause === 'disaster'
+    ? v.name + '（' + v.ageDays + ' 岁）· 在灾难中离世，故乡会永远记得你。'
+    : cause === 'age'
       ? `${v.name}（享年 ${v.ageDays} 岁）· 参与修建 ${v.buildingsHelped} 座建筑，化作微境星辰。`
       : `${v.name}（年仅 ${v.ageDays} 岁）· 遗憾病逝，激励小镇更加重视杏林医术。`;
 
@@ -174,6 +176,21 @@ function erectMemorialFor(world: WorldState, v: Villager, cause: 'age' | 'illnes
   }
 }
 
+// Shared cleanup also preserves family, pets and memorials after a severe incident.
+function recordDeparture(world: WorldState, v: Villager, cause: 'age' | 'illness' | 'disaster') {
+  world.deceasedCount++;
+  passPetsToFamily(world, v);
+  erectMemorialFor(world, v, cause);
+  if (world.selectedVillagerId === v.id) world.selectedVillagerId = null;
+}
+
+export function loseResidentToDisaster(world: WorldState, v: Villager) {
+  if (world.crisis.mode !== 'harsh' || world.villagers.length <= 6 || v.stage === 'child' || !world.villagers.includes(v)) return;
+  world.villagers = world.villagers.filter(o => o !== v);
+  recordDeparture(world, v, 'disaster');
+  houseFamilies(world);
+}
+
 export function processLifeCycleDay(world: WorldState, age = true): void {
   let needsHousing = false;
   const departed: Array<{ v: Villager; cause: 'age' | 'illness' }> = [];
@@ -217,13 +234,8 @@ export function processLifeCycleDay(world: WorldState, age = true): void {
   if (departed.length > 0) {
     const deadIds = new Set(departed.map((d) => d.v.id));
     world.villagers = world.villagers.filter((v) => !deadIds.has(v.id));
-    for (const d of departed) {
-      world.deceasedCount += 1;
-      passPetsToFamily(world, d.v);
-      needsHousing = true;
-      erectMemorialFor(world, d.v, d.cause);
-      if (world.selectedVillagerId === d.v.id) world.selectedVillagerId = null;
-    }
+    needsHousing = true;
+    for (const d of departed) recordDeparture(world, d.v, d.cause);
   }
 
   // Couples with a home & enough food can welcome a new child!
@@ -319,7 +331,7 @@ export function spawnWildBeast(world: WorldState, forcedKind?: 'wolf' | 'boar'):
 }
 
 export function spawnMerchantShip(world: WorldState): boolean {
-  if (world.merchantShip) return false;
+  if (world.merchantShip || portsClosed(world.crisis)) return false;
   const dock = world.buildings.find((b) => b.kind === 'dock' && b.progress >= 1);
   if (!dock) return false;
 
@@ -379,6 +391,7 @@ export function igniteForestFire(world: WorldState): boolean {
 }
 
 export function runStorytellerBeat(world: WorldState): void {
+  if (world.crisis.active) return;
   const roll = Math.random();
 
   // 1. Merchant ship visit if dock exists
@@ -401,12 +414,12 @@ export function runStorytellerBeat(world: WorldState): void {
   }
 
   // 4. Summer dry-lightning forest fire
-  if (world.season === 'summer' && world.weather !== 'rain' && Math.random() < 0.14) {
+  if (world.crisis.mode === 'peaceful' && world.season === 'summer' && world.weather !== 'rain' && Math.random() < 0.14) {
     if (igniteForestFire(world)) return;
   }
 
-  // 5. Heavy rain flood damages old wooden bridge -> prompts stone arch bridge!
-  if (world.weather === 'rain' && world.era >= 3 && Math.random() < 0.18) {
+  // Keep the old free bridge upgrade only in peaceful villages.
+  if (world.crisis.mode === 'peaceful' && world.weather === 'rain' && world.era >= 3 && Math.random() < 0.18) {
     const woodBridge = world.tiles.find((t) => t.bridge && t.bridgeMaterial === 'wood');
     if (woodBridge) {
       for (const t of world.tiles) {

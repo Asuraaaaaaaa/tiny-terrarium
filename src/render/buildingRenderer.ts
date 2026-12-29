@@ -1,3 +1,4 @@
+import { drawDefense } from './crisisArt';
 import { fill, oval, line } from './actorPaint';
 import { drawVillageBuilding } from './villageArt';
 import { tileAt } from '../world/mapGen';
@@ -171,6 +172,26 @@ function drawWindow(ctx: CanvasRenderingContext2D, x: number, y: number, w: numb
 }
 
 export function drawBuilding(
+  ctx: CanvasRenderingContext2D,
+  world: WorldState,
+  b: Building,
+  sx: number,
+  sy: number,
+  scale: number,
+  atmo: SampledAtmosphere,
+  snowCap: boolean,
+  isSelected: boolean,
+): void {
+  drawStructure(ctx, world, b, sx, sy, scale, atmo, snowCap, isSelected);
+  if (b.progress < 1 || !world.crisis.defenses.length) return;
+  let offset = 0;
+  for (const d of world.crisis.defenses) if (d.siteId === b.id) {
+    drawDefense(ctx, d.kind, sx + (14 - offset * 13) * scale, sy + 6 * scale, scale);
+    offset++;
+  }
+}
+
+function drawStructure(
   ctx: CanvasRenderingContext2D,
   world: WorldState,
   b: Building,

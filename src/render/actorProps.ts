@@ -66,7 +66,7 @@ export function propFor(v: Villager, wedding: Wedding, walking: boolean) {
   if (v.task === 'extinguish') return 'bucket';
   if (v.task === 'heal') return 'flask';
   if (v.task === 'trade') return 'letter';
-  if (v.task === 'build') return 'hammer';
+  if (v.task === 'respond' || v.task === 'build') return 'hammer';
   if (v.task === 'farm') return 'hoe';
   if (v.stage === 'elder') return 'cane';
   if (v.stage === 'child' || ['celebrate','socialize','pet_care','flee','attend_ceremony','warm','skate','rest_sick','event_hangout'].includes(v.task)) return 'none';

@@ -278,6 +278,17 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
         try await click("结束本轮")
         try await wait("End timer") { self.state?.focusSeconds == 0 }
         print("OK · settings, power limits, tribe switch, checkmarks, focus")
+        try await click("世界管理", "部落风云")
+        try await expectJS("Crisis panel", "document.querySelector('.crisis-panel')?.innerText.includes('自然演化')")
+        for (index, mode) in ["peaceful", "harsh", "natural"].enumerated() {
+            let button = [0, 2, 1][index]
+            try await js("document.querySelectorAll('.crisis-modes button')[\(button)].click()")
+            try await expectJS("Crisis mode " + mode, """
+                workWorld().crisis.mode === '\(mode)' &&
+                document.querySelectorAll('.crisis-modes button')[\(button)].getAttribute('aria-pressed') === 'true'
+                """)
+        }
+        print("OK · crisis modes, active tribe snapshot")
         for (path, text) in [(["世界管理", "住户"], "住户与家谱"), (["世界管理", "文明发展"], "演进趋势"),
                              (["世界管理", "大世界"], "部落互市"), (["声音设置", "打开混音台"], "自然环境声景"),
                              (["存档与备份", "恢复备份"], "恢复完整备份")] {

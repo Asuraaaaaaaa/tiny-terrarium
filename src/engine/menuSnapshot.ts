@@ -1,3 +1,4 @@
+import { incidentLabel } from '../world/hazards';
 import { miracleMenu } from '../world/miracles';
 import { ERA_METADATA, SEASON_LABEL, type WallpaperQuality, type WorldState } from '../world/types';
 import type { RealmState } from '../world/realm';
@@ -18,7 +19,7 @@ export function menuSnapshot(w: WorldState, realm: RealmState, ctx: MenuContext)
   const { guest, protectedSave, paused, muted, lowPower, onBattery } = ctx;
   const population = w.villagers.length;
   return {
-    summary: `${w.tribeName} · ${SEASON_LABEL[w.season]} · 时代 ${w.era} · ${population} 人`,
+    summary: `${w.tribeName} · ${SEASON_LABEL[w.season]} · 时代 ${w.era} · ${population} 人` + (w.crisis.active ? ' · ' + incidentLabel(w) : ''),
     miracles: miracleMenu(w),
     civilization: `时代 ${w.era} ${ERA_METADATA[w.era].name}`,
     activeTribeId: realm.activeTribeId,

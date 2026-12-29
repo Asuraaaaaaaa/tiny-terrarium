@@ -1,3 +1,5 @@
+import { offlineRescue } from './crisis';
+import { hazards, production, workSuspended } from './hazards';
 import { lifeTicks } from './lifeClock';
 import { deposit } from './resources';
 import { finishConstruction } from './houses';
@@ -25,6 +27,7 @@ export function simulateOfflineProgress(world: WorldState, nowMs = Date.now()): 
   const startDead = world.deceasedCount;
   const startZones = world.unlockedZones.length;
 
+  const incident = world.crisis.active;
   const birthdays = lifeTicks(world, Math.min(seconds, 48 * 3600));
   for (let i = 0; i < birthdays; i++) processLifeCycleDay(world);
   const completedNames: string[] = [];
@@ -39,13 +42,14 @@ export function simulateOfflineProgress(world: WorldState, nowMs = Date.now()): 
     const fGain = Math.round(farmers * (world.season === 'winter' ? 0.6 : 1.9));
     const sGain = hasQuarry ? Math.round((miners + 1) * 1.6) : world.era >= 2 ? 1 : 0;
 
-    deposit(world.resources, 'wood', wGain);
-    deposit(world.resources, 'food', fGain);
-    deposit(world.resources, 'stone', sGain);
-    deposit(world.resources, 'herbs', 1);
+    deposit(world.resources, 'wood', production(world, 'wood', wGain));
+    deposit(world.resources, 'food', production(world, 'food', fGain));
+    deposit(world.resources, 'stone', production(world, 'stone', sGain));
+    deposit(world.resources, 'herbs', production(world, 'herbs', 1));
 
+    const suspended = workSuspended(world);
     for (const b of world.buildings) {
-      if (b.progress < 1) {
+      if (!suspended && b.progress < 1) {
         b.progress = Math.min(1, b.progress + 0.5);
         if (b.progress >= 1) {
           finishConstruction(world, b);
@@ -59,6 +63,7 @@ export function simulateOfflineProgress(world: WorldState, nowMs = Date.now()): 
 
     planNextCivilizationStep(world);
     evaluateEraProgress(world);
+    offlineRescue(world);
 
     if ((firstShift + i + 1) % 6 === 0) {
       advanceDayAndSeason(world);
@@ -74,6 +79,11 @@ export function simulateOfflineProgress(world: WorldState, nowMs = Date.now()): 
     return delta ? [labels[key] + (delta > 0 ? ' +' : ' ') + delta] : [];
   });
   summaryLines.push(`${SEASON_LABEL[world.season]} · 过去 ${daysPassed} 个村庄日 · ${ledger.length ? '库存净变动 ' + ledger.join('、') : '库存未变'}`);
+  if (incident && ticks) {
+    const progress = !world.crisis.active ? (incident.phase === 'warning' ? '警报已解除' : '重建已完成')
+      : incident.phase === 'rebuilding' ? '居民仍在重建' : '居民仍在救援';
+    summaryLines.push(hazards[incident.kind].name + ' · ' + progress);
+  }
   if (seconds > 36 * 480) summaryLines.push('本次离线生产与季节最多结算 6 个村庄日，日常与长伴模式的年龄最多推进 48 小时。');
   if (completedNames.length > 0) {
     summaryLines.push(`落成 / 升级：${Array.from(new Set(completedNames)).slice(0, 4).join('、')}`);

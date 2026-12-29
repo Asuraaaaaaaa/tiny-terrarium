@@ -1,3 +1,4 @@
+import { freshCrisis } from './hazards';
 import type {
   AccessoryKind,
   ArchStyle,
@@ -835,6 +836,7 @@ export function createNewWorld(
   const archStyle = opts?.archStyle ?? 'mixed';
 
   const world: WorldState = {
+    crisis: freshCrisis(),
     version: 3,
     seed,
     gridW: GRID_W,

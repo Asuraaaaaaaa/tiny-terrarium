@@ -1,3 +1,4 @@
+import { CrisisPanel, type CrisisActions } from './CrisisPanel';
 import { useRef, useState } from 'react';
 import { Award, Crosshair, Download, Edit3, Heart, Share2, Upload, Users, X } from 'lucide-react';
 import { homes, residents } from '../world/households';
@@ -8,6 +9,7 @@ interface AlmanacModalProps {
   tab: AlmanacTab;
   setTab: (tab: AlmanacTab) => void;
   world: WorldState;
+  crisisActions: CrisisActions;
   isGuestMode: boolean;
   guestTownName: string | null;
   onFocusVillager: (id: string) => void;
@@ -21,12 +23,13 @@ interface AlmanacModalProps {
   onClose: () => void;
 }
 
-export type AlmanacTab = 'roster' | 'families' | 'charts' | 'bottle';
+export type AlmanacTab = 'roster' | 'families' | 'charts' | 'crisis' | 'bottle';
 
 export function AlmanacModal({
   tab,
   setTab,
   world,
+  crisisActions,
   isGuestMode,
   guestTownName,
   onFocusVillager,
@@ -113,10 +116,15 @@ export function AlmanacModal({
           <button type="button" className={`icon-btn ${tab === 'charts' ? 'active' : ''}`} onClick={() => setTab('charts')}>
             兴衰曲线
           </button>
+          <button type="button" className={`icon-btn ${tab === 'crisis' ? 'active' : ''}`} onClick={() => setTab('crisis')}>
+            部落风云
+          </button>
           <button type="button" className={`icon-btn ${tab === 'bottle' ? 'active' : ''}`} onClick={() => setTab('bottle')}>
             <Share2 size={12} /> 漂流瓶分享
           </button>
         </div>
+
+        {tab === 'crisis' && <CrisisPanel world={world} actions={crisisActions} readOnly={readOnly || isGuestMode}/>}
 
         {tab === 'roster' && (
           <div className="almanac-body">
@@ -254,8 +262,8 @@ export function AlmanacModal({
             <div className="chart-box">
               <svg viewBox="0 0 520 130" className="trend-svg">
                 <polyline fill="none" stroke="#8ff5ae" strokeWidth="2.4" points={makeLine((p) => p.pop, 28)} />
-                <polyline fill="none" stroke="#f5cf72" strokeWidth="2.0" points={makeLine((p) => p.food, 200)} />
-                <polyline fill="none" stroke="#7cc8ff" strokeWidth="2.2" points={makeLine((p) => p.buildings, 36)} />
+                <polyline fill="none" stroke="#f5cf72" strokeWidth="2.0" points={makeLine((p) => p.food, 260)} />
+                <polyline fill="none" stroke="#7cc8ff" strokeWidth="2.2" points={makeLine((p) => p.buildings, Math.max(36, ...hist.map(p => p.buildings)))} />
               </svg>
             </div>
             <div className="stats-grid" style={{ marginTop: 10 }}>

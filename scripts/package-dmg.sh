@@ -11,6 +11,17 @@ if [[ "${1:-}" == "--rebuild" || ! -d "$APP_BUNDLE" ]]; then
   bash "$ROOT_DIR/scripts/build-mac-app.sh"
 fi
 
+# A wallpaper launched from a versioned path keeps that path until it quits.
+if [[ ! -d "$APP_BUNDLE" ]]; then
+  for build in "$ROOT_DIR"/release/TinyTerrarium-*.app; do
+    [[ -d "$build" && ! -L "$build" ]] || continue
+    if [[ "$(plutil -extract CFBundleIdentifier raw "$build/Contents/Info.plist" 2>/dev/null)" == com.asura.tiny-terrarium ]]; then
+      APP_BUNDLE="$build"
+      break
+    fi
+  done
+fi
+
 echo "==> Verifying app bundle signature & architectures..."
 codesign --verify --deep --strict "$APP_BUNDLE"
 file "$APP_BUNDLE/Contents/MacOS/TinyTerrarium"

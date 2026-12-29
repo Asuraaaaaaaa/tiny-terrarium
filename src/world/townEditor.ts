@@ -44,7 +44,7 @@ export function stroke(w: WorldState, from: Tile, to: Tile, radius: number, out:
 
 function bridgeBusy(w: WorldState, t: Tile) {
   const here = (p: {gx: number; gy: number}) => Math.abs(p.gx-t.gx) < .9 && Math.abs(p.gy-t.gy) < .9;
-  return w.villagers.some(v => here(v) || v.path.some(here)) || w.pets.some(here);
+  return !!(w.crisis.active?.bridge && here(w.crisis.active.bridge)) || w.villagers.some(v => here(v) || v.path.some(here)) || w.pets.some(here);
 }
 
 function mainBridgeTiles(w: WorldState) {
@@ -180,6 +180,7 @@ export function siteProblem(w: WorldState, t: Tile, project: Plan | Building) {
   if (w.villagers.some(v => Math.hypot(t.gx-v.gx, t.gy-v.gy) < .8) ||
       w.pets.some(v => Math.hypot(t.gx-v.gx, t.gy-v.gy) < .8)) return '请等居民或宠物离开';
   if (typeof project !== 'string') {
+    if (w.crisis.active?.sites.includes(project.id)) return '请等救援与重建结束后再搬迁';
     if (!w.buildings.includes(project) || project.progress < 1 || project.burning > 0 ||
         ['campfire','sky_wonder','dock','balloon_port'].includes(project.kind)) return '此建筑暂不可迁移';
     if (project.millDrive === 'water' && !nearWater(w,t)) return '水车需要靠近水面';

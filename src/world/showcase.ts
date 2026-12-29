@@ -1,3 +1,5 @@
+import { startIncident } from './crisis';
+import { hazards, type Hazard } from './hazards';
 import { settleTown } from './houses';
 import { buildRiverBridge, placeProject, unlockIslandZone } from './civilization';
 import { createNewWorld, createVillager, tileAt } from './mapGen';
@@ -102,9 +104,14 @@ function makeVillage(blueprint: typeof DEFAULT_TRIBE_BLUEPRINTS[number]): WorldS
   return w;
 }
 
-export function createShowcase(scene: string) {
+export function createShowcase(scene: string, incident?: string | null) {
   const worlds = DEFAULT_TRIBE_BLUEPRINTS.map(makeVillage);
   const activeWorld = worlds.find(w => w.tribeId === 'tribe_' + scene) ?? worlds[0];
+  if (incident && Object.hasOwn(hazards, incident)) {
+    const delay = activeWorld.crisis.wait;
+    activeWorld.crisis.wait = 0;
+    if (!startIncident(activeWorld, incident as Hazard)) activeWorld.crisis.wait = delay;
+  }
   const realm: RealmState = {
     version: 4, activeTribeId: activeWorld.tribeId,
     tribes: worlds.map((w, i) => summarizeWorldSlot(w, DEFAULT_TRIBE_BLUEPRINTS[i].mapX, DEFAULT_TRIBE_BLUEPRINTS[i].mapY)),

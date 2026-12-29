@@ -166,6 +166,7 @@ final class TerrariumMenu: NSObject, NSMenuDelegate {
         choices(pace, w.lifePace, .setLifePace, [
             ("steady", "日常　每 6 小时一岁"), ("long", "长伴　每 36 小时一岁"), ("rapid", "快速　每个村庄日一岁")
         ])
+        item(menu, "部落风云 · 灾害与演化模式…", .web(.openPanel, ["crisis"]))
         item(menu, "住户与家谱…", .web(.openPanel, ["families"]))
         item(menu, "文明发展 · " + w.civilization + "…", .web(.openPanel, ["charts"]))
     }

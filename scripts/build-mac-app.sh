@@ -3,7 +3,10 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="TinyTerrarium"
-APP_BUNDLE="$ROOT_DIR/release/${APP_NAME}.app"
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/terrarium-build.XXXXXX")"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+APP_BUNDLE="$TMP_DIR/${APP_NAME}.app"
 CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
@@ -13,12 +16,8 @@ cd "$ROOT_DIR"
 pnpm build
 
 echo "==> 2. Assembling ${APP_NAME}.app bundle..."
-rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR/web"
 cp -R "$ROOT_DIR/dist/." "$RESOURCES_DIR/web/"
-
-TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/terrarium-build.XXXXXX")"
-trap 'rm -rf "$TMP_DIR"' EXIT
 
 if [[ -f "$ROOT_DIR/macos/AppIcon.icns" ]]; then
   cp "$ROOT_DIR/macos/AppIcon.icns" "$RESOURCES_DIR/Terrarium.icns"
@@ -89,4 +88,4 @@ codesign --force --deep --sign - "$APP_BUNDLE"
 codesign --verify --deep --strict "$APP_BUNDLE"
 touch "$APP_BUNDLE"
 
-echo "==> Done! App built at: $APP_BUNDLE"
+bash "$ROOT_DIR/scripts/install-mac-app.sh" "$APP_BUNDLE" "$ROOT_DIR/release"

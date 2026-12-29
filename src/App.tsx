@@ -1,5 +1,7 @@
 import type { WorkshopPort } from './components/Workshop';
-import { exchangeGoods } from './world/exchange';
+import { setWorldMode } from './world/crisis';
+import { incidentLabel } from './world/hazards';
+import { exchangeGoods, sendRelief } from './world/exchange';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Monitor } from 'lucide-react';
 import { AlmanacModal, type AlmanacTab } from './components/AlmanacModal';
@@ -117,6 +119,7 @@ declare global {
 }
 
 const preview = new URLSearchParams(window.location.search).get('scene');
+const previewIncident = new URLSearchParams(window.location.search).get('incident');
 const SEASONS: SeasonType[] = ['spring', 'summer', 'autumn', 'winter'];
 const ARCH_STYLES: ArchStyle[] = ['mixed', 'oriental', 'euro', 'nordic'];
 
@@ -166,7 +169,7 @@ export function App() {
   // A native menu command can arrive while any toolbar sheet is already open.
   // Keep a single destination so a hidden dialog cannot reappear underneath it.
   const [panel, setPanel] = useState<Panel | null>(null);
-  const almanacTab = panel === 'roster' || panel === 'families' || panel === 'charts' || panel === 'bottle' ? panel : null;
+  const almanacTab = panel === 'roster' || panel === 'families' || panel === 'charts' || panel === 'crisis' || panel === 'bottle' ? panel : null;
   const setStudioOpen = useCallback((open: boolean) => {
     setPanel(active => open ? 'studio' : active === 'studio' ? null : active);
   }, []);
@@ -216,6 +219,7 @@ export function App() {
     herbs: 6,
     crystal: 0,
     festivalName: null,
+    incidentLabel: null,
   });
 
   const [selectedVillager, setSelectedVillager] = useState<Villager | null>(null);
@@ -366,6 +370,7 @@ export function App() {
       herbs: Math.floor(w.resources.herbs),
       crystal: Math.floor(w.resources.crystal),
       festivalName: w.festival?.name ?? null,
+      incidentLabel: incidentLabel(w),
     });
     const selV = w.selectedVillagerId
       ? w.villagers.find((v) => v.id === w.selectedVillagerId) ?? null
@@ -608,7 +613,7 @@ export function App() {
     setFollowingVillagerId(null);
     setFollowingPetId(null);
     const prevTimeMode = worldRef.current?.timeMode ?? 'realtime';
-    const { realm, activeWorld } = preview ? createShowcase(preview) : createFreshRealm(prevTimeMode);
+    const { realm, activeWorld } = preview ? createShowcase(preview, previewIncident) : createFreshRealm(prevTimeMode);
     realmRef.current = realm;
     worldRef.current = activeWorld;
     safePersist(activeWorld, true);
@@ -671,7 +676,7 @@ export function App() {
   useEffect(() => {
     const existing = realmRef.current && worldRef.current;
     const loaded = existing ? { realm: realmRef.current!, activeWorld: existing }
-      : preview ? createShowcase(preview) : loadPersistedRealm();
+      : preview ? createShowcase(preview, previewIncident) : loadPersistedRealm();
     if (loaded === 'unreadable') {
       protectedSave.current = true;
       setSaveNotice('原存档无法读取，已停止自动保存。请在年鉴中选择完整备份恢复。');
@@ -1004,12 +1009,18 @@ export function App() {
 
       if (!pausedRef.current) {
         const wasFocusing = w.pomodoro.active;
+        const previousPhase = w.crisis.active?.phase;
         const previousSeason = w.season, previousWeather = w.weather, previousEra = w.era, previousCount = w.villagers.length;
         const mult = modeRef.current === 'wallpaper' ? 1 : speedRef.current;
         // Keep simulation and focus timers running at real speed down to 1 fps.
         const steps = Math.ceil(rawDt / 0.08);
         for (let i = 0; i < steps; i++) stepWorld(w, rawDt / steps, mult, width, height);
-        if (wasFocusing !== w.pomodoro.active || previousSeason !== w.season ||
+        if (previousPhase !== w.crisis.active?.phase && realmRef.current &&
+            !ownWorldBackupRef.current && !protectedSave.current && !preview) {
+          if (w.crisis.active?.phase === 'response') sendRelief(realmRef.current, w);
+          safePersist(w);
+        }
+        if (previousPhase !== w.crisis.active?.phase || wasFocusing !== w.pomodoro.active || previousSeason !== w.season ||
             previousWeather !== w.weather || previousEra !== w.era || previousCount !== w.villagers.length) syncNativeSummary(w);
       } else if (w.miracle) {
         advanceMiracle(w, rawDt);
@@ -1486,6 +1497,7 @@ export function App() {
           onTogglePomodoro={handleTogglePomodoro}
           onOpenTimelapse={() => setPanel('timelapse')}
           onOpenAlmanac={() => setPanel('roster')}
+          onOpenCrisis={() => setPanel('crisis')}
           onOpenNewspaper={() => setPanel('newspaper')}
           onOpenPostOffice={() => {
             if (worldRef.current) {
@@ -1774,6 +1786,31 @@ export function App() {
         {almanacTab && worldRef.current && (
           <AlmanacModal
             tab={almanacTab}
+            crisisActions={{
+              changeMode: mode => {
+                const w = worldRef.current;
+                if (!w || ownWorldBackupRef.current || protectedSave.current) return;
+                setWorldMode(w, mode);
+                safePersist(w);
+                syncHudFromWorld(w);
+                syncNativeSummary(w);
+              },
+              visit: () => {
+                const c = worldRef.current?.crisis.active;
+                if (!c) return;
+                setPanel(null);
+                setFollowingPetId(null);
+                jumpCameraToGrid(c.gx, c.gy, 1.9);
+              },
+              help: () => {
+                const w = worldRef.current;
+                if (!w?.crisis.active || w.crisis.active.relief || ownWorldBackupRef.current || protectedSave.current) return;
+                triggerQuickMiracle(w, 'bless');
+                safePersist(w);
+                syncHudFromWorld(w);
+                syncNativeSummary(w);
+              },
+            }}
             setTab={setPanel}
             world={worldRef.current}
             isGuestMode={Boolean(guestTownName)}

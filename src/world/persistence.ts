@@ -1,3 +1,4 @@
+import { restoreCrisis } from './hazards';
 import type { menuSnapshot } from '../engine/menuSnapshot';
 import { houseFamilies, migrateKin } from './households';
 import { settleTown } from './houses';
@@ -117,6 +118,7 @@ export async function exportBlobFile(blob: Blob, name: string): Promise<boolean>
 
 export function serializeWorld(world: WorldState): string {
   const payload: SerializedWorldV3 = {
+    crisis: world.crisis,
     version: 3,
     seed: world.seed,
     gridW: world.gridW,
@@ -275,6 +277,7 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
     const timeMode = v3.timeMode ?? 'realtime';
     const gridView = { tiles: v3.tiles, gridW: v3.gridW, gridH: v3.gridH };
     const world: WorldState = {
+      crisis: restoreCrisis(v3.crisis, { ...gridView, dayCount: v3.dayCount || 1, buildings: v3.buildings }),
       version: 3,
       seed: v3.seed,
       gridW: v3.gridW,
@@ -332,7 +335,7 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
         neighborhood: v.neighborhood ?? resolveNeighborhood(gridView, v.gx, v.gy),
         petIds: v.petIds ?? [],
         path: [],
-        task: v.task === 'flee' || v.task === 'angling' ? 'idle' : v.task,
+        task: v.task === 'respond' || v.task === 'flee' || v.task === 'angling' ? 'idle' : v.task,
       })),
       pets:
         v3.pets && v3.pets.length > 0

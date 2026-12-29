@@ -1,3 +1,4 @@
+import { helpIncident } from './crisis';
 import { findPath } from './pathfinding';
 import { soundEngine } from '../engine/sound';
 import { planNextCivilizationStep } from './civilization';
@@ -77,6 +78,7 @@ export function triggerQuickMiracle(w: WorldState, kind: MiracleKind): void {
   const sky = skyChange(w);
   const patient = kind === 'heal' ? w.villagers.find(v => v.illness !== 'none') : undefined;
   const { gx, gy } = patient ?? site;
+  helpIncident(w, kind, sky === 'clear');
   w.miracle = { kind, gx, gy, sky, age: 0, duration: kind === 'rain' ? 6 : 8 };
 
   if (kind === 'fireworks') {
