@@ -24,6 +24,7 @@ import {
 import { drawGrove } from './grove';
 import { drawOceanCloudShadows, drawOuterSeaWorld } from './outerSea';
 import { paintSea, trimSeaCache } from './sea';
+import { clearWinterSnowCache } from './winterSnow';
 import { getSprite, paint } from './illustrations';
 import { getGlowSprite, LightingLayer } from './lightingLayer';
 import { TerrainCache, bridgeElevation } from './terrainCache';
@@ -70,6 +71,7 @@ export class SceneRenderer {
     this.lighting.releaseBuffer();
     this.terrainCache.releaseTransientLayers(true);
     trimSeaCache();
+    clearWinterSnowCache();
   }
 
   public render(

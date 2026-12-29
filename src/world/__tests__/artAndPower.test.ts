@@ -7,6 +7,7 @@ import { generateCommunityGossip } from '../communityNews';
 import { computeWallpaperCamera, createCamera, gridToScreen } from '../../render/isoCamera';
 import { pickSubject } from '../../render/picking';
 import { buildingDesign } from '../../render/villageArt';
+import { buildSnowOverlayPixels } from '../../render/winterSnow';
 import { buildRiverBridge, buildingDisplayName, pruneRedundantRoads } from '../civilization';
 import { createNewWorld, tileAt } from '../mapGen';
 import { findOrganicRoadPath, findPath } from '../pathfinding';
@@ -286,5 +287,63 @@ describe('Desktop scheduling', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('generates silhouette-hugging winter snow without spilling onto transparent pixels or masking farm centers', () => {
+    // 32x32 synthetic pitched house sprite: roof rows 6..15, lower wall rows 16..27
+    const w = 32;
+    const h = 32;
+    const house = new Uint8ClampedArray(w * h * 4);
+    for (let y = 6; y <= 27; y++) {
+      const half = y < 16 ? Math.max(2, y - 4) : 11;
+      for (let x = 16 - half; x <= 16 + half; x++) {
+        const i = (y * w + x) * 4;
+        house[i] = 110;
+        house[i + 1] = 86;
+        house[i + 2] = 74;
+        house[i + 3] = 255;
+      }
+    }
+    const roofSnow = buildSnowOverlayPixels(house, w, h, 'roof', 42);
+    let topSnowCount = 0;
+    let bottomWallSnow = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (house[i + 3] === 0) {
+          expect(roofSnow[i + 3]).toBe(0); // Never floats outside sprite silhouette
+        }
+        if (y <= 14 && roofSnow[i + 3] > 80) topSnowCount++;
+        if (y >= 24 && roofSnow[i + 3] > 0) bottomWallSnow++;
+      }
+    }
+    expect(topSnowCount).toBeGreaterThan(20);
+    expect(bottomWallSnow).toBe(0);
+
+    // 32x32 synthetic farm sprite: bright crops in center, dark border/furrows around edges
+    const farm = new Uint8ClampedArray(w * h * 4);
+    for (let y = 6; y <= 25; y++) {
+      for (let x = 4; x <= 27; x++) {
+        const i = (y * w + x) * 4;
+        const isEdge = x <= 7 || x >= 24 || y <= 9 || y >= 22;
+        farm[i] = isEdge ? 72 : 215;
+        farm[i + 1] = isEdge ? 60 : 178;
+        farm[i + 2] = isEdge ? 44 : 52;
+        farm[i + 3] = 255;
+      }
+    }
+    const farmFrost = buildSnowOverlayPixels(farm, w, h, 'farm', 99);
+    let centerOpaqueWhite = 0;
+    let edgeFrost = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (farm[i + 3] === 0) expect(farmFrost[i + 3]).toBe(0);
+        if (x >= 12 && x <= 19 && y >= 13 && y <= 18 && farmFrost[i + 3] > 140) centerOpaqueWhite++;
+        if ((x <= 7 || y <= 9) && farmFrost[i + 3] > 50) edgeFrost++;
+      }
+    }
+    expect(edgeFrost).toBeGreaterThan(15);
+    expect(centerOpaqueWhite).toBe(0); // Never paints an opaque white oval over crops
   });
 });

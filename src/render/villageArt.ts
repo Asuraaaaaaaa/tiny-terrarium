@@ -6,6 +6,7 @@ import { type CourtyardDetailKind, drawCourtyardDetail } from './courtyardDetail
 import { getSprite, groundShadow, paint, variation, type Sheet } from './illustrations';
 import { getGlowSprite, isHouseLit } from './lightingLayer';
 import type { SampledAtmosphere } from './palette';
+import { drawSpriteSnowOverlay } from './winterSnow';
 
 interface HouseholdProfile {
   role: VillagerRole | null;
@@ -403,8 +404,13 @@ export function drawVillageBuilding(
   }
   if (houseFacesLeft(w, b)) ctx.scale(-1, 1);
   if (b.kind === 'house' && sheet === 'regions' && b.level >= 4) {
-    const wing = getSprite('regions', index - index % 4 + (seed >> 8 & 1));
-    if (wing) paint(ctx, wing, -width * .33, bottom - 3, width * (.44 + (seed % 4) * .045));
+    const wingIdx = index - index % 4 + (seed >> 8 & 1);
+    const wing = getSprite('regions', wingIdx);
+    if (wing) {
+      const wingW = width * (.44 + (seed % 4) * .045);
+      paint(ctx, wing, -width * .33, bottom - 3, wingW);
+      if (snowCovered) drawSpriteSnowOverlay(ctx, 'regions', wingIdx, wing, 'roof', -width * .33, bottom - 3, wingW);
+    }
   }
   if (b.kind === 'windmill' && !b.millDrive) {
     // Only draw the masonry. A separate set of four sails pivots at the hub.
@@ -423,6 +429,10 @@ export function drawVillageBuilding(
     ellipse(ctx, 0, bottom - height * ratio - 1, width * .4, width * .1, '#fff1ce');
   } else {
     paint(ctx, sprite, 0, bottom, width);
+    if (snowCovered && b.kind !== 'campfire' && b.kind !== 'fountain' && b.kind !== 'lantern') {
+      const snowMode = b.kind === 'farm' ? 'farm' : (b.kind === 'fence' || b.kind === 'memorial') ? 'wall' : 'roof';
+      drawSpriteSnowOverlay(ctx, sheet, index, sprite, snowMode, 0, bottom, width, height);
+    }
   }
   if (b.kind === 'windmill' && b.millDrive === 'water') paddles(ctx, -width/2, top, width, height, time, index);
   const yardProps = pickCourtyardProps(w, b, seed);
@@ -455,26 +465,16 @@ export function drawVillageBuilding(
       }
     }
   }
-  // Irrigated water furrow shimmer beside farmland plots, or soft winter snow dusting
-  if (b.kind === 'farm') {
-    if (!snowCovered) {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(136, 206, 224, 0.58)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(-width * 0.32, bottom + 1);
-      ctx.lineTo(width * 0.3, bottom - 3.5);
-      ctx.stroke();
-      ctx.restore();
-    } else {
-      // Soft translucent winter frost/snow veil so farmland harmonizes with snow terrain
-      ctx.save();
-      ctx.fillStyle = 'rgba(232, 243, 252, 0.56)';
-      ctx.beginPath();
-      ctx.ellipse(0, bottom - height * 0.34, width * 0.42, height * 0.34, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
+  // Irrigated water furrow shimmer beside farmland plots in warm seasons
+  if (b.kind === 'farm' && !snowCovered) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(136, 206, 224, 0.58)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-width * 0.32, bottom + 1);
+    ctx.lineTo(width * 0.3, bottom - 3.5);
+    ctx.stroke();
+    ctx.restore();
   }
   if (b.kind === 'clocktower' && sheet === 'civic') clock(ctx, -width*.045, top+height*.393, width*.092, w.timeOfDay);
   if (b.kind === 'fountain') {
@@ -496,29 +496,6 @@ export function drawVillageBuilding(
     ctx.strokeStyle = '#f7db87'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.ellipse(0, 0, 12, 4, 0, 0, Math.PI*2); ctx.stroke();
     ellipse(ctx, 0, 0, 3, 3, b.level === 4 ? '#d4ffff' : '#ffe492');
-    ctx.restore();
-  }
-  if (snowCovered && b.kind !== 'campfire' && b.kind !== 'fountain' && b.kind !== 'lantern' && b.kind !== 'farm') {
-    // Soft winter snow cap along the upper roof ridge & eaves
-    ctx.save();
-    ctx.globalAlpha = 0.72;
-    const capY = top + height * 0.24;
-    const capW = width * 0.34;
-    const snowGrad = ctx.createLinearGradient(0, top + height * 0.05, 0, capY + height * 0.16);
-    snowGrad.addColorStop(0, '#ffffff');
-    snowGrad.addColorStop(0.65, '#eef6fc');
-    snowGrad.addColorStop(1, 'rgba(220, 236, 248, 0)');
-    ctx.fillStyle = snowGrad;
-    ctx.beginPath();
-    ctx.ellipse(0, capY, capW, Math.max(3, height * 0.14), 0, Math.PI * 1.05, Math.PI * 1.95);
-    ctx.closePath();
-    ctx.fill();
-    // Frost highlight dots along roof slope
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
-    ctx.beginPath();
-    ctx.ellipse(-capW * 0.42, capY + 2, capW * 0.38, Math.max(1.5, height * 0.045), -0.35, 0, Math.PI * 2);
-    ctx.ellipse(capW * 0.38, capY + 2.5, capW * 0.34, Math.max(1.4, height * 0.04), 0.32, 0, Math.PI * 2);
-    ctx.fill();
     ctx.restore();
   }
   if (b.kind === 'house' && sheet === 'regions' && index < 4 && b.level >= 3) {

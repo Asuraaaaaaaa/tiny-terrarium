@@ -202,11 +202,19 @@ export function drawCourtyardDetail(
     ctx.moveTo(-4.2, -5.0); ctx.lineTo(-4.2, -11.2);
     ctx.moveTo(4.2, -5.0); ctx.lineTo(4.2, -11.2);
     ctx.stroke();
-    ctx.fillStyle = snowCovered ? '#eef6fc' : '#9c5236';
+    ctx.fillStyle = '#9c5236';
     ctx.beginPath();
     ctx.moveTo(-6.2, -10.5); ctx.lineTo(0, -14.8); ctx.lineTo(6.2, -10.5);
     ctx.closePath();
     ctx.fill();
+    if (snowCovered) {
+      ctx.fillStyle = 'rgba(246, 251, 255, 0.92)';
+      ctx.beginPath();
+      ctx.moveTo(-4.8, -11.4); ctx.lineTo(0, -15.0); ctx.lineTo(4.8, -11.4);
+      ctx.quadraticCurveTo(0, -12.4, -4.8, -11.4);
+      ctx.closePath();
+      ctx.fill();
+    }
   } else if (kind === 'awning_stall') {
     // Market striped canvas awning stall with fruit/bread baskets
     ctx.fillStyle = '#734b2e';
@@ -244,7 +252,7 @@ export function drawCourtyardDetail(
     ctx.fillStyle = '#b9c6d0';
     ctx.fillRect(2.6, -7.8, 3.0, 1.2);
   } else if (kind === 'trellis') {
-    // Blooming garden vine trellis
+    // Blooming garden vine trellis (deep evergreen foliage with delicate frost dusting in winter)
     ctx.strokeStyle = '#735338';
     ctx.lineWidth = 1.1;
     ctx.beginPath();
@@ -252,11 +260,23 @@ export function drawCourtyardDetail(
     ctx.moveTo(4.8, 0); ctx.lineTo(4.8, -10.5);
     ctx.moveTo(-4.8, -10.5); ctx.quadraticCurveTo(0, -13.8, 4.8, -10.5);
     ctx.stroke();
-    const leafCol = snowCovered ? '#dceef7' : '#58934b';
-    ell(ctx, -4.4, -7.5, 2.2, 2.8, leafCol);
-    ell(ctx, 4.4, -7.2, 2.1, 2.6, leafCol);
-    ell(ctx, 0, -11.4, 3.4, 2.0, leafCol);
-    if (!snowCovered) {
+    const leafDark = snowCovered ? '#3d5e48' : '#4a8040';
+    const leafMid = snowCovered ? '#50755b' : '#58934b';
+    ell(ctx, -4.4, -7.5, 2.2, 2.8, leafDark);
+    ell(ctx, 4.4, -7.2, 2.1, 2.6, leafDark);
+    ell(ctx, 0, -11.4, 3.4, 2.0, leafMid);
+    if (snowCovered) {
+      // Delicate snow crest along the arch top instead of white foliage blobs
+      ctx.strokeStyle = 'rgba(246, 251, 255, 0.88)';
+      ctx.lineWidth = 1.3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-3.2, -11.9);
+      ctx.quadraticCurveTo(0, -13.8, 3.2, -11.9);
+      ctx.stroke();
+      ell(ctx, -4.4, -9.6, 1.3, 0.65, 'rgba(242, 249, 255, 0.84)');
+      ell(ctx, 4.4, -9.2, 1.2, 0.6, 'rgba(242, 249, 255, 0.84)');
+    } else {
       ell(ctx, -3.5, -8.5, 1.1, 1.1, '#ff9cb8');
       ell(ctx, 1.2, -11.6, 1.2, 1.1, '#ffd978');
       ell(ctx, 3.8, -6.8, 1.1, 1.1, '#d8a6ff');
@@ -265,11 +285,19 @@ export function drawCourtyardDetail(
     // Rustic brick outdoor baking oven with warm ember glow
     ctx.fillStyle = '#7d6e64';
     ctx.fillRect(-4.8, -4.2, 9.6, 4.2);
-    ctx.fillStyle = snowCovered ? '#eef5fa' : '#b86848';
+    ctx.fillStyle = '#b86848';
     ctx.beginPath();
     ctx.arc(0, -4.2, 4.6, Math.PI, 0);
     ctx.closePath();
     ctx.fill();
+    if (snowCovered) {
+      ctx.fillStyle = 'rgba(246, 251, 255, 0.88)';
+      ctx.beginPath();
+      ctx.arc(0, -4.5, 4.2, Math.PI * 1.14, Math.PI * 1.86);
+      ctx.quadraticCurveTo(0, -6.8, -3.8, -6.2);
+      ctx.closePath();
+      ctx.fill();
+    }
     // Glowing oven mouth
     const ember = 0.72 + Math.sin(time * 6) * 0.2;
     ctx.fillStyle = `rgba(255, 148, 56, ${ember.toFixed(2)})`;
@@ -322,13 +350,23 @@ export function drawCourtyardDetail(
     ctx.fillRect(-3.0, -7.8, 6.0, 1.1);
     ctx.fillStyle = nightFactor > 0.2 ? '#ffe599' : '#c8d2da';
     ctx.fillRect(-1.9, -10.5, 3.8, 2.7);
-    ctx.fillStyle = snowCovered ? '#eef6fc' : '#65707a';
+    ctx.fillStyle = '#65707a';
     ctx.beginPath();
     ctx.moveTo(-4.4, -10.4);
     ctx.lineTo(0, -13.4);
     ctx.lineTo(4.4, -10.4);
     ctx.closePath();
     ctx.fill();
+    if (snowCovered) {
+      ctx.fillStyle = 'rgba(246, 251, 255, 0.90)';
+      ctx.beginPath();
+      ctx.moveTo(-3.4, -11.2);
+      ctx.lineTo(0, -13.6);
+      ctx.lineTo(3.4, -11.2);
+      ctx.quadraticCurveTo(0, -11.9, -3.4, -11.2);
+      ctx.closePath();
+      ctx.fill();
+    }
     if (nightFactor > 0.2) {
       ell(ctx, 0, -9.2, 4.2, 3.6, 'rgba(255, 214, 118, 0.34)');
     }
