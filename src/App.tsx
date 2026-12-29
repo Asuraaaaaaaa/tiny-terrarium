@@ -1,5 +1,6 @@
+import type { WorkshopPort } from './components/Workshop';
 import { exchangeGoods } from './world/exchange';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Monitor } from 'lucide-react';
 import { AlmanacModal, type AlmanacTab } from './components/AlmanacModal';
 import { Inspector } from './components/Inspector';
@@ -28,7 +29,7 @@ import { ScenicTour } from './render/scenicTour';
 import { menuSnapshot } from './engine/menuSnapshot';
 import { backingRatio, cadence, frameDue, nextDeadline, playbackFps } from './engine/cadence';
 import { createBottleBlob, parseBottleText, renameVillagerAndLinks } from './world/bottle';
-import { triggerDemoCeremony } from './world/ceremonies';
+import { hostVillageWedding } from './world/ceremonies';
 import { generateCommunityGossip, likeCommunityNews, runNeighborhoodAwards } from './world/communityNews';
 import { resolveDilemma } from './world/dilemmas';
 import { startCommunityEvent } from './world/eventsAndHobbies';
@@ -77,7 +78,6 @@ import {
   type WallpaperQuality,
   type WallpaperFraming,
   type TimeMode,
-  type ToolType,
   type Villager,
   type WorldState,
 } from './world/types';
@@ -137,6 +137,7 @@ function getInitialCruiseOverride(): boolean {
   return params.get('cruise') === '1';
 }
 
+const Workshop = lazy(() => import('./components/Workshop'));
 const exportFile = exportBlobFile;
 
 export function App() {
@@ -150,7 +151,12 @@ export function App() {
   const bridge = getNativeBridge();
   const [mode, setMode] = useState<AppMode>(getInitialMode);
   const [suspended, setSuspended] = useState(false);
-  const [activeTool, setActiveTool] = useState<ToolType>('inspect');
+  const workshop = useRef<WorkshopPort | null>(null);
+  const [aiming, setAiming] = useState(false);
+  const [clean, setClean] = useState(false);
+  const cleanRef = useRef(false);
+  cleanRef.current = clean;
+  const drawing = useRef(false);
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState<1 | 2 | 4>(1);
   const [muted, setMuted] = useState(true);
@@ -227,8 +233,7 @@ export function App() {
   const hiddenFocusAt = useRef<number | null>(null);
   const speedRef = useRef(speed);
   speedRef.current = speed;
-  const activeToolRef = useRef(activeTool);
-  activeToolRef.current = activeTool;
+  const followDay = useRef<{id:string; start:number; duration:number}|null>(null);
   const followRef = useRef(followingVillagerId);
   followRef.current = followingVillagerId;
   const followPetRef = useRef(followingPetId);
@@ -650,6 +655,10 @@ export function App() {
     setFollowingPetId(null);
     setPanel(null);
     setCinemaTour(false);
+    followDay.current = null;
+    setClean(false);
+    setAiming(false);
+    drawing.current = false;
     setMode('wallpaper');
     fitCameraToUnlocked(false);
   }, [fitCameraToUnlocked, safePersist]);
@@ -936,6 +945,13 @@ export function App() {
       const touring = cinema || (curMode === 'wallpaper' && w.wallpaperCruise);
       if (!touring) tour.reset();
       const travelling = touring && !pausedRef.current && !w.miracle && tour.advance(w, cameraRef.current, rawDt, cinema);
+      const day = followDay.current;
+      if (day && day.id !== followRef.current) followDay.current = null;
+      if (day && day.id === followRef.current && w.elapsed - day.start >= day.duration) {
+        followDay.current = null;
+        setFollowingVillagerId(null);
+        fitCameraToUnlocked(false);
+      }
       if (!touring && followPetRef.current) {
         const targetP = w.pets.find((p) => p.id === followPetRef.current);
         if (targetP) {
@@ -1000,12 +1016,13 @@ export function App() {
       }
 
       const ratio = backingRatio(profile, window.devicePixelRatio || 1, width, height);
-      const showInteractiveUi = modeRef.current === 'interactive' && !cinemaRef.current;
-      const hover = showInteractiveUi ? hoverRef.current : null;
+      const showInteractiveUi = curMode === 'interactive' && !cinemaRef.current && !cleanRef.current;
+      const hover = showInteractiveUi && !workshop.current?.aiming ? hoverRef.current : null;
       const stamp = pausedStill ? [paintRevision.current, width, height, ratio, showInteractiveUi, cam.panX, cam.panY,
         cam.zoom, hover?.gx, hover?.gy, hover?.tool, w.terrainVersion, w.selectedBuildingId, w.selectedVillagerId, w.selectedPetId].join('/') : '';
       if (!stamp || stamp !== pausedFrame) {
         renderer.render(cvs, w, cam, showInteractiveUi, ratio, hover, curMode === 'wallpaper' && profile.idle <= 3);
+        if (showInteractiveUi) workshop.current?.paint(cvs, ratio);
         pausedFrame = stamp;
       }
       if (!initialSnapTaken) {
@@ -1082,24 +1099,18 @@ export function App() {
   }, [mode, paused, hud.wallpaperQuality, hud.wallpaperFraming, wallpaperCruise]);
 
   useEffect(() => {
-    const keyMap: Record<string, ToolType> = {
-      '1': 'inspect',
-      '2': 'bless_growth',
-      '3': 'heal_bless',
-      '4': 'pave_road',
-      '5': 'garden_park',
-      '6': 'rain',
-      '7': 'firework',
-      '8': 'invite',
-      '9': 'meteor',
-    };
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible')) return;
       if (e.key !== 'Escape' && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement ||
           e.target instanceof HTMLSelectElement)) return;
       if (panel && e.key !== 'Escape' && panel !== 'studio' && panel !== 'chronicle' && panel !== 'sound') return;
       const lower = e.key.toLowerCase();
       if (cinemaRef.current && lower !== 'h') {
         if (e.key === 'Escape' || lower === 'c') toggleTour();
+        return;
+      }
+      if (modeRef.current === 'interactive' && !panel && workshop.current?.key(e)) {
+        e.preventDefault();
         return;
       }
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(lower)) {
@@ -1118,8 +1129,6 @@ export function App() {
       if (e.code === 'Space') {
         e.preventDefault();
         setPaused((p) => !p);
-      } else if (keyMap[e.key]) {
-        setActiveTool(keyMap[e.key]);
       } else if (lower === 'c') {
         toggleTour();
       } else if (lower === 'h') {
@@ -1130,6 +1139,8 @@ export function App() {
       pressedKeysRef.current.delete(e.key.toLowerCase());
     };
     const onBlur = () => {
+      drawing.current = dragStateRef.current.active = false;
+      workshop.current?.cancel();
       pressedKeysRef.current.clear();
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1166,7 +1177,17 @@ export function App() {
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (cinemaRef.current || mode !== 'interactive') return;
+    if (!e.isPrimary || e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    const rect = e.currentTarget.getBoundingClientRect();
+    drawing.current = !e.altKey && !!workshop.current?.pointer('down', e.clientX-rect.left,e.clientY-rect.top);
+    if (drawing.current) {
+      dragStateRef.current.active = false;
+      setFollowingVillagerId(null);
+      setFollowingPetId(null);
+      hoverRef.current = null;
+      return;
+    }
     const cam = cameraRef.current;
     dragStateRef.current = {
       active: true,
@@ -1203,54 +1224,37 @@ export function App() {
     const rect = canvas.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
-    const tool = activeToolRef.current;
-
-    if (tool === 'inspect') {
-      const subject = pickSubject(w, cameraRef.current, rect.width, rect.height, mx, my);
-      if (subject) {
-        let label: string | undefined;
-        const v = w.villagers.find((m) => m.id === subject.id);
-        if (v) label = `${v.name} · ${roleLabel(v.role)}`;
+    if (workshop.current?.pointer('move',mx,my) || cleanRef.current) {
+      hoverRef.current = null;
+      return;
+    }
+    const tool = 'inspect';
+    const subject = pickSubject(w, cameraRef.current, rect.width, rect.height, mx, my);
+    if (subject) {
+      let label: string | undefined;
+      const v = w.villagers.find((m) => m.id === subject.id);
+      if (v) label = `${v.name} · ${roleLabel(v.role)}`;
+      else {
+        const p = w.pets.find((m) => m.id === subject.id);
+        if (p) label = `${p.name} · ${p.species === 'cat' ? '小猫' : '小狗'}`;
         else {
-          const p = w.pets.find((m) => m.id === subject.id);
-          if (p) label = `${p.name} · ${p.species === 'cat' ? '小猫' : '小狗'}`;
-          else {
-            const b = w.buildings.find((m) => m.id === subject.id);
-            if (b) label = buildingDisplayName(b);
-          }
+          const b = w.buildings.find((m) => m.id === subject.id);
+          if (b) label = buildingDisplayName(b);
         }
-        hoverRef.current = { gx: subject.gx, gy: subject.gy, tool, label };
-      } else {
-        hoverRef.current = null;
       }
-      return;
-    }
-
-    const hit = screenToGrid(mx, my, cameraRef.current, rect.width, rect.height, w);
-    if (!hit) {
+      hoverRef.current = { gx: subject.gx, gy: subject.gy, tool, label };
+    } else {
       hoverRef.current = null;
-      return;
     }
-    const tile = tileAt(w, hit.gx, hit.gy);
-    if (!tile?.unlocked) {
-      hoverRef.current = null;
-      return;
-    }
-    let label: string | undefined;
-    if (tool === 'pave_road') {
-      label = tile.terrain === 'water' ? '架起石拱桥' : tile.roadLevel === 2 ? '拆除石板路' : '铺设石板路';
-    } else if (tool === 'garden_park' && tile.terrain !== 'water' && !tile.buildingId) {
-      label = '划定私家花海';
-    }
-    hoverRef.current = { gx: hit.gx, gy: hit.gy, tool, label };
   };
 
   const handlePointerLeave = () => {
+    if (!drawing.current) workshop.current?.cancel();
     hoverRef.current = null;
   };
 
   const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (cinemaRef.current || mode !== 'interactive' || activeToolRef.current !== 'inspect') return;
+    if (cinemaRef.current || mode !== 'interactive' || workshop.current?.aiming || cleanRef.current) return;
     const canvas = canvasRef.current;
     const w = worldRef.current;
     if (!canvas || !w) return;
@@ -1292,10 +1296,18 @@ export function App() {
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (cinemaRef.current || mode !== 'interactive') return;
+    if (!e.isPrimary) return;
+    if (drawing.current) {
+      drawing.current = false;
+      const rect = e.currentTarget.getBoundingClientRect();
+      workshop.current?.pointer('up',e.clientX-rect.left,e.clientY-rect.top);
+      return;
+    }
+    if (!dragStateRef.current.active) return;
     const wasDrag = dragStateRef.current.moved;
     dragStateRef.current.active = false;
     dragStateRef.current.moved = false;
-    if (wasDrag) return;
+    if (wasDrag || cleanRef.current || e.altKey) return;
 
     const canvas = canvasRef.current;
     const w = worldRef.current;
@@ -1303,9 +1315,7 @@ export function App() {
     const rect = canvas.getBoundingClientRect();
     const clickX = e.clientX - rect.left;
     const clickY = e.clientY - rect.top;
-    const subject = activeToolRef.current === 'inspect'
-      ? pickSubject(w, cameraRef.current, rect.width, rect.height, clickX, clickY)
-      : undefined;
+    const subject = pickSubject(w, cameraRef.current, rect.width, rect.height, clickX, clickY);
     const hit = subject ?? screenToGrid(
       clickX,
       clickY,
@@ -1316,13 +1326,17 @@ export function App() {
     );
     if (!hit) return;
 
-    applyWorldTool(w, activeToolRef.current, hit.gx, hit.gy, subject?.id);
-    if (w.miracle) refreshSchedule.current?.();
+    applyWorldTool(w, 'inspect', hit.gx, hit.gy, subject?.id);
     syncHudFromWorld(w);
-    if (activeToolRef.current !== 'inspect') {
-      safePersist(w);
-      syncNativeSummary(w);
-    }
+  };
+
+  const takePhoto = () => {
+    const cvs = canvasRef.current, w = worldRef.current;
+    if (!cvs || !w || !rendererRef.current) return;
+    rendererRef.current.render(cvs,w,cameraRef.current,false,2,null);
+    exportDataUrlFile(cvs.toDataURL('image/png'), `tiny-terrarium-${w.tribeId}-day${w.dayCount}.png`);
+    paintRevision.current++;
+    soundEngine.playPlop(660);
   };
 
   const handleExportBottle = () => {
@@ -1385,17 +1399,56 @@ export function App() {
       {saveNotice && <div role="alert" className="guest-banner save-notice">{saveNotice}</div>}
       <canvas
         ref={canvasRef}
-        className={`terrarium-canvas ${mode === 'wallpaper' ? 'cursor-wallpaper' : activeTool === 'inspect' ? 'cursor-observe' : 'cursor-action'}`}
+        className={`terrarium-canvas ${mode === 'wallpaper' ? 'cursor-wallpaper' : aiming ? 'cursor-action' : 'cursor-observe'}`}
         onWheel={handleWheel}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerCancel={() => {
+          drawing.current = dragStateRef.current.active = false;
+          workshop.current?.cancel();
+        }}
         onPointerLeave={handlePointerLeave}
         onDoubleClick={handleDoubleClick}
       />
 
-      {mode === 'interactive' && !cinemaTour && <div className="hud-layer">
+      {mode === 'interactive' && !cinemaTour && <div className={clean ? 'hud-layer studio-clean' : 'hud-layer'}>
+        {worldRef.current && canvasRef.current && <Suspense fallback={null}>
+          <Workshop
+            key={worldRef.current.tribeId + '/' + worldRef.current.seed + '/' + !!guestTownName}
+            port={workshop} world={worldRef.current} canvas={canvasRef.current} camera={cameraRef.current}
+            hidden={!!panel} clean={clean} setClean={setClean} setAiming={setAiming}
+            redraw={() => { paintRevision.current++; }}
+            save={w => {
+              if (worldRef.current !== w) return;
+              syncHudFromWorld(w); syncNativeSummary(w); safePersist(w);
+              refreshSchedule.current?.();
+            }}
+            focus={(subject,follow) => {
+              const w = worldRef.current;
+              if (!w) return;
+              w.selectedVillagerId = w.selectedPetId = w.selectedBuildingId = null;
+              setFollowingPetId(null); setFollowingVillagerId(null);
+              if (subject) {
+                jumpCameraToGrid(subject.gx,subject.gy,2.25);
+                if ('role' in subject) {
+                  w.selectedVillagerId = subject.id;
+                  if (follow) {
+                    followDay.current = {id:subject.id,start:w.elapsed,duration:w.timeMode==='cycle'?160:240};
+                    setFollowingVillagerId(subject.id);
+                  }
+                } else if ('species' in subject) {
+                  w.selectedPetId = subject.id;
+                  if (follow) setFollowingPetId(subject.id);
+                } else if ('level' in subject) w.selectedBuildingId = subject.id;
+              }
+              syncHudFromWorld(w);
+            }}
+            overview={() => fitCameraToUnlocked(false,'overview')}
+            lock={handleSaveCustomWallpaperCamera} photo={takePhoto}
+            frames={timelapseFrames.length} open={setPanel}
+          />
+        </Suspense>}
         {preview && !guestTownName && <div className="guest-banner">场景预览 · 进度不会写入存档</div>}
         {guestTownName && (
           <div className="guest-banner">
@@ -1408,7 +1461,6 @@ export function App() {
 
         <Toolbar
           hud={hud}
-          activeTool={activeTool}
           paused={paused}
           speed={speed}
           muted={muted}
@@ -1421,7 +1473,6 @@ export function App() {
           isNativeShell={bridge.isNativeShell}
           confirmReset={confirmReset}
           canReset={!guestTownName && !protectedSave.current}
-          onSelectTool={setActiveTool}
           onSelectBiome={biome => updatePreferences({ biome })}
           onCycleArchStyle={() => {
             const idx = ARCH_STYLES.indexOf(hud.archStyle);
@@ -1479,17 +1530,7 @@ export function App() {
               soundEngine.playPlop(520);
             }
           }}
-          onCaptureWallpaperPng={() => {
-            const cvs = canvasRef.current;
-            const w = worldRef.current;
-            const renderer = rendererRef.current;
-            if (!cvs || !w || !renderer) return;
-            // Render one crisp HUD-free, bubble-free frame at full 2x DPR and save PNG!
-            renderer.render(cvs, w, cameraRef.current, false, Math.min(window.devicePixelRatio || 2, 2), null);
-            const url = cvs.toDataURL('image/png');
-            exportDataUrlFile(url, `tiny-terrarium-${w.tribeId}-day${w.dayCount}.png`);
-            soundEngine.playPlop(660);
-          }}
+          onCaptureWallpaperPng={takePhoto}
           onResetCamera={() => {
             setFollowingVillagerId(null);
             setFollowingPetId(null);
@@ -1665,8 +1706,11 @@ export function App() {
             }}
             onTriggerWedding={() => {
               if (!worldRef.current) return;
-              const cer = triggerDemoCeremony(worldRef.current, 'wedding');
-              if (cer) {
+              const cer = hostVillageWedding(worldRef.current);
+              if (!cer) {
+                setTransitionBanner({title:'婚礼暂缓',sub:'暂时没有两位空闲、健康且适合结婚的成年居民。'});
+                window.setTimeout(()=>setTransitionBanner(null),2100);
+              } else {
                 jumpCameraToGrid(cer.gx, cer.gy, 1.45);
                 setPanel(null);
               }
@@ -1765,7 +1809,7 @@ export function App() {
         )}
       </div>}
 
-      {transitionBanner && (
+      {!clean && transitionBanner && (
         <div className="realm-transition-veil">
           <div className="realm-veil-title">{transitionBanner.title}</div>
           <div className="realm-veil-sub">{transitionBanner.sub}</div>

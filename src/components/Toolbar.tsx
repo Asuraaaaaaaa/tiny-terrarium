@@ -5,31 +5,23 @@ import {
   BookOpen,
   Camera,
   Clock,
-  CloudRain,
   CloudSun,
-  Compass,
   FastForward,
   Film,
-  Flower2,
-  Hammer,
-  HeartPulse,
   Landmark,
   Lock,
   Mail,
   Maximize2,
   Monitor,
   Newspaper,
-  Orbit,
   Pause,
   Play,
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
-  Sprout,
   Sun,
   Timer,
   Trees,
-  UserPlus,
   Users,
   Video,
   Volume2,
@@ -46,7 +38,6 @@ import {
   type LifePace,
   type WallpaperQuality,
   type WallpaperFraming,
-  type ToolType,
   type WeatherType,
 } from '../world/types';
 
@@ -92,7 +83,6 @@ export interface HudSnapshot {
 
 interface ToolbarProps {
   hud: HudSnapshot;
-  activeTool: ToolType;
   paused: boolean;
   speed: 1 | 2 | 4;
   muted: boolean;
@@ -105,7 +95,6 @@ interface ToolbarProps {
   isNativeShell: boolean;
   confirmReset: boolean;
   canReset: boolean;
-  onSelectTool: (tool: ToolType) => void;
   onSelectBiome: (biome: BiomeType) => void;
   onCycleArchStyle: () => void;
   onCycleSeason: () => void;
@@ -138,78 +127,6 @@ interface ToolbarProps {
   onEnterWallpaperMode: () => void;
 }
 
-const TOOLS: Array<{
-  id: ToolType;
-  label: string;
-  hint: string;
-  key: string;
-  icon: typeof Compass;
-}> = [
-  {
-    id: 'inspect',
-    label: '观察档案',
-    hint: '点居民/宠物看档案 · 双击平滑特写跟随 · 滚轮以光标为中心缩放 · WASD/拖拽漫游群岛',
-    key: '1',
-    icon: Compass,
-  },
-  {
-    id: 'bless_growth',
-    label: '生机赐福',
-    hint: '种树或草药、扑灭树火、温柔加速附近工地的协作建造',
-    key: '2',
-    icon: Sprout,
-  },
-  {
-    id: 'heal_bless',
-    label: '治愈护佑',
-    hint: '撒下绿光治愈附近生病或负伤的居民，并温和驱散闯入小镇的野兽',
-    key: '3',
-    icon: HeartPulse,
-  },
-  {
-    id: 'pave_road',
-    label: '园丁铺路',
-    hint: '点陆地亲手铺设石板路（再点拆除）· 点河面直接亲手架起一座石拱桥！',
-    key: '4',
-    icon: Hammer,
-  },
-  {
-    id: 'garden_park',
-    label: '私家花海',
-    hint: '把草地划定为永久受保护的樱花薰衣草花海公园，居民永不铲平盖房',
-    key: '5',
-    icon: Flower2,
-  },
-  {
-    id: 'rain',
-    label: '呼风唤雨',
-    hint: '唤来细雨扑灭林火，寒冬或雪域会下雪。再点一次放晴，非冬季白天能看见双虹',
-    key: '6',
-    icon: CloudRain,
-  },
-  {
-    id: 'firework',
-    label: '绽放烟花',
-    hint: '在群岛夜空燃放立体烟花，全城居民停下工作欢呼庆祝',
-    key: '7',
-    icon: Sparkles,
-  },
-  {
-    id: 'invite',
-    label: '邀请旅人',
-    hint: '点击任意已解锁陆地，吸引一位新旅人定居小镇',
-    key: '8',
-    icon: UserPlus,
-  },
-  {
-    id: 'meteor',
-    label: '星辉流星',
-    hint: '降下一颗星辉流星，落地后留下珍稀星辉水晶（助力云端奇观）',
-    key: '9',
-    icon: Orbit,
-  },
-];
-
 const BIOMES: Array<{ id: BiomeType; label: string }> = [
   { id: 'meadow', label: '绿洲' },
   { id: 'sakura', label: '樱谷' },
@@ -225,7 +142,6 @@ const STYLE_LABEL: Record<ArchStyle, string> = {
 
 export function Toolbar({
   hud,
-  activeTool,
   paused,
   speed,
   muted,
@@ -238,7 +154,6 @@ export function Toolbar({
   isNativeShell,
   confirmReset,
   canReset,
-  onSelectTool,
   onSelectBiome,
   onCycleArchStyle,
   onCycleSeason,
@@ -270,7 +185,6 @@ export function Toolbar({
   onResetWorld,
   onEnterWallpaperMode,
 }: ToolbarProps) {
-  const activeMeta = TOOLS.find((t) => t.id === activeTool) ?? TOOLS[0];
   const studioRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -691,37 +605,6 @@ export function Toolbar({
         <span>{isNativeShell ? '回壁纸' : '壁纸模式'}</span>
       </button>
 
-      <div className="bottom-dock-wrap">
-        {hud.latestHeadline && (
-          <button
-            type="button"
-            className="news-ticker-pill"
-            onClick={onOpenNewspaper}
-            title="点击展开《微境社区早报》看全部小区八卦"
-          >
-            <Newspaper size={12} color="#f0c574" />
-            <span>{hud.latestHeadline}</span>
-          </button>
-        )}
-        <div className="tool-hint">{activeMeta.hint}</div>
-        <div className="tool-dock">
-          {TOOLS.map((tool) => {
-            const Icon = tool.icon;
-            return (
-              <button
-                key={tool.id}
-                type="button"
-                className={`tool-btn ${activeTool === tool.id ? 'active' : ''}`}
-                onClick={() => onSelectTool(tool.id)}
-              >
-                <span className="tool-key">{tool.key}</span>
-                <Icon size={17} />
-                <span className="tool-btn-label">{tool.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
     </>
   );
 }

@@ -1,15 +1,15 @@
-import { recordHome } from './households';
+import { recordHome, closeKin, houseFamilies } from './households';
 import { soundEngine } from '../engine/sound';
 import { pushCommunityNews } from './communityNews';
 import { nextId, resolveNeighborhood, tileAt } from './mapGen';
 import { addChronicle, appendDiary } from './storyteller';
-import type { Building, CeremonyKind, TribeId, Villager, WorldCeremony, WorldState } from './types';
+import type { Building, TribeId, Villager, WorldCeremony, WorldState } from './types';
 
 function findCeremonySpot(world: WorldState, nearGx: number, nearGy: number, tribeId: TribeId): { gx: number; gy: number } {
   let best: { gx: number; gy: number; dist: number } | null = null;
   for (const t of world.tiles) {
     if (!t.unlocked || t.terrain === 'water' || t.terrain === 'sky_void' || t.buildingId) continue;
-    if (t.zone !== tribeId) continue;
+    if (t.zone !== tribeId || t.garden || t.handPaved) continue;
     const d = Math.hypot(t.gx - nearGx, t.gy - nearGy);
     if (d >= 1.2 && d <= 8 && (!best || d < best.dist)) {
       best = { gx: t.gx, gy: t.gy, dist: d };
@@ -131,21 +131,32 @@ export function startBirthCeremony(world: WorldState, parent: Villager, child: V
   return ceremony;
 }
 
-export function triggerDemoCeremony(world: WorldState, kind: CeremonyKind): WorldCeremony | null {
-  if (kind === 'wedding') {
-    const adults = world.villagers.filter((v) => v.stage === 'adult');
-    const a = adults[0] ?? world.villagers[0];
-    const b = adults.find((v) => v.id !== a?.id && v.tribeId === a?.tribeId) ?? adults[1] ?? world.villagers[1];
-    if (!a || !b) return null;
-    a.partnerName = b.name;
-    b.partnerName = a.name;
-    appendDiary(a, `第 ${world.dayCount} 天与 ${b.name} 在花门下举行了盛大婚礼！`);
-    appendDiary(b, `第 ${world.dayCount} 天与 ${a.name} 许下相伴一生的誓言！`);
-    return startWeddingCeremony(world, a, b);
+export function canMarry(a: Villager, b: Villager) {
+  return a.stage === 'adult' && b.stage === 'adult' && !a.partnerId && !b.partnerId &&
+    !a.partnerName && !b.partnerName && !closeKin(a,b) && !a.children.includes(b.name) && !b.children.includes(a.name);
+}
+
+export function wedding(w: WorldState, a: Villager, b: Villager) {
+  if (!canMarry(a,b) || !w.villagers.includes(a) || !w.villagers.includes(b)) return null;
+  if ([a,b].some(v => v.illness !== 'none' || v.carrying || v.task === 'attend_ceremony')) return null;
+  a.partnerName = b.name; b.partnerName = a.name; a.partnerId = b.id; b.partnerId = a.id;
+  houseFamilies(w);
+  const event = startWeddingCeremony(w,a,b);
+  const line = a.name + ' 与 ' + b.name + ' 在花门下结为伴侣。';
+  for (const v of [a,b]) appendDiary(v, '第 ' + w.dayCount + ' 天，' + line);
+  addChronicle(w,line,'wonder');
+  return event;
+}
+
+export function hostVillageWedding(w: WorldState) {
+  for (const a of w.villagers) {
+    for (const b of w.villagers) {
+      const event = wedding(w,a,b);
+      if (event) return event;
+    }
   }
-  const v = world.villagers[0];
-  if (!v) return null;
-  return startBirthCeremony(world, v, v);
+  addChronicle(w,'花门留待下次。暂时没有两位空闲且适合结婚的居民。');
+  return null;
 }
 
 export function updateCeremonies(world: WorldState, dt: number): void {
@@ -209,7 +220,7 @@ export function updateCeremonies(world: WorldState, dt: number): void {
         if (
           tile &&
           tile.unlocked &&
-          !tile.buildingId &&
+          !tile.buildingId && !tile.garden && !tile.handPaved &&
           tile.terrain !== 'water' &&
           world.buildings.filter((b) => b.kind === 'memorial').length < 10
         ) {

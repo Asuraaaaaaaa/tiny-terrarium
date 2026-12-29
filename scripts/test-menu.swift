@@ -89,6 +89,12 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
             try await js(lastScript!)
         }
         try await wait("Startup") { self.state != nil }
+        try await js("""
+            if (document.querySelector('.work-dock') ||
+                [...document.styleSheets].some(s => s.href?.includes('/Workshop-'))) {
+                throw Error('Workshop loaded on wallpaper startup')
+            }
+            """)
         let first = state!.tribes[0], second = state!.tribes[1]
         check(row(["性能与节能", "均衡"]).title.contains("15 / 30 FPS"), "AC fixed / moving target")
         check(row(["性能与节能", "细腻"]).title.contains("30 / 30 FPS"), "High detail target")
@@ -139,6 +145,90 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
         try await wait("Toolbar") {
             try await web.evaluateJavaScript("!!document.querySelector('.top-controls-pill')") as? Bool == true
         }
+        func expectJS(_ what: String, _ code: String) async throws {
+            try await wait(what) { try await web.evaluateJavaScript(code) as? Bool == true }
+        }
+        try await expectJS("Workshop mounted", "document.querySelectorAll('.work-dock button').length === 6")
+        try await js("""
+            window.workClick = name => {
+                const b = [...document.querySelectorAll('.workshop button')].find(b => b.textContent.trim().startsWith(name));
+                if (!b || b.disabled) throw Error(name);
+                b.click();
+            };
+            window.workWorld = () => {
+                const root = JSON.parse(window.__TERRARIUM__.snapshotForQuit());
+                return JSON.parse(root.tribes.find(t => t.id === root.activeTribeId).worldJson);
+            };
+            void 0
+            """)
+        for name in ["万物观察", "自然造景", "文明建设", "生命陪伴", "神迹降临", "时光留影"] {
+            try await js("workClick('\(name)')")
+            try await expectJS(name, "document.querySelector('.work-sheet header strong')?.textContent === '\(name)'")
+            if name == "万物观察" {
+                try await js("""
+                    window.pickerKey = key => document.querySelector('.picker-search input')
+                        .dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true}));
+                    document.querySelector('.picker-trigger').click()
+                    """)
+                try await expectJS("Resident portraits", """
+                    document.querySelectorAll('.picker-list .resident-portrait').length === workWorld().villagers.length
+                    """)
+                try await js("pickerKey('ArrowDown')")
+                try await expectJS("Highlight next resident", """
+                    document.querySelector('.picker-list [data-active=true]')?.getAttribute('aria-selected') === 'false'
+                    """)
+                try await js("pickerKey('Enter')")
+                try await expectJS("Choose resident and dismiss", """
+                    !document.querySelector('.picker-popover') &&
+                    document.querySelector('.picker-trigger .picker-name').textContent === workWorld().villagers[1].name
+                    """)
+                try await js("document.querySelector('.picker-trigger').click()")
+                try await expectJS("Reopen picker", "!!document.querySelector('.picker-search input')")
+                try await js("""
+                    (() => {
+                        const input = document.querySelector('.picker-search input');
+                        const name = workWorld().villagers[0].name;
+                        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,name);
+                        input.dispatchEvent(new Event('input',{bubbles:true}));
+                    })()
+                    """)
+                try await expectJS("Filter resident list", """
+                    document.querySelectorAll('.picker-list [role=option]').length === 1 &&
+                    document.querySelector('.picker-list .picker-name').textContent === workWorld().villagers[0].name
+                    """)
+                try await js("pickerKey('Escape')")
+                try await expectJS("Escape leaves the workshop and selection intact", """
+                    !document.querySelector('.picker-popover') &&
+                    document.querySelector('.picker-trigger .picker-name')?.textContent === workWorld().villagers[1].name
+                    """)
+                print("OK · resident portraits, keyboard navigation, search and cancel")
+            }
+        }
+        try await js("workClick('存机位 1')")
+        try await expectJS("Save viewpoint", "!!workWorld().viewpoints?.[0]?.zoom")
+        try await js("workClick('自然造景')")
+        try await expectJS("Brush selection", "!!document.querySelector('.seed-grid')")
+        try await js("workClick('五格')")
+        try await js("workClick('樱花')")
+        try await expectJS("Brush active", "!!document.querySelector('.work-active')")
+        try await js("""
+            (() => {
+                const canvas = document.querySelector('canvas.terrarium-canvas');
+                // Synthetic WebKit events have no native pointer to capture.
+                canvas.setPointerCapture = () => {};
+                try {
+                    for (const [type,x] of [['down',410],['move',620],['up',850]]) {
+                        canvas.dispatchEvent(new PointerEvent('pointer'+type, {
+                            pointerId:1, isPrimary:true, bubbles:true, button:0, clientX:x, clientY:420
+                        }));
+                    }
+                } finally { delete canvas.setPointerCapture; }
+            })()
+            """)
+        try await expectJS("Drag garden", "workWorld().tiles.filter(t=>t.garden==='cherry').length > 1")
+        try await js("workClick('撤销')")
+        try await expectJS("Undo drag", "!workWorld().tiles.some(t=>t.garden)")
+        try await js("workClick('完成')")
         try await js("Array.from(document.querySelectorAll('.top-controls-pill button')).find(b => b.textContent.includes('景致')).click()")
         try await wait("Studio") {
             try await web.evaluateJavaScript("!!document.querySelector('.studio-popover')") as? Bool == true
@@ -154,6 +244,8 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
                 """) as? Bool == true
         }
         try await js("window.__TERRARIUM__.setMode('wallpaper')")
+        try await expectJS("Workshop released", "!document.querySelector('.workshop, .picker-popover, .finish-clip, .top-controls-pill')")
+        print("OK · six workshop sections, viewpoint, garden stroke, undo and wallpaper teardown")
         print("OK · symbols, sound toggle and two-way toolbar sync")
         try await js("window.__TERRARIUM__.setRuntimeState(false,false,true)")
         try await wait("Battery") { self.state?.qualities.map(\.idle) == [15, 10, 3, 1] }

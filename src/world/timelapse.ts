@@ -1,3 +1,4 @@
+import { recordScene } from '../engine/capture';
 import type { EraId, SeasonType } from './types';
 
 export interface TimelapseFrame {
@@ -71,10 +72,11 @@ export function captureCanvasFrame(
   }
 }
 
-// Export timelapse frames as a downloadable .webm movie via MediaRecorder
+// Export timelapse frames as a downloadable movie via MediaRecorder
 export async function exportTimelapseVideo(
   frames: TimelapseFrame[],
   fps = 3,
+  cancelled = () => false,
 ): Promise<Blob | null> {
   if (frames.length === 0 || typeof MediaRecorder === 'undefined') return null;
 
@@ -84,40 +86,29 @@ export async function exportTimelapseVideo(
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  const stream = canvas.captureStream(fps);
-  const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-    ? 'video/webm;codecs=vp9'
-    : 'video/webm';
-  const recorder = new MediaRecorder(stream, { mimeType: mime });
-  const chunks: BlobPart[] = [];
-  recorder.ondataavailable = (e) => {
-    if (e.data.size > 0) chunks.push(e.data);
-  };
-
-  const done = new Promise<Blob>((resolve) => {
-    recorder.onstop = () => resolve(new Blob(chunks, { type: mime }));
-  });
-
-  recorder.start();
-
-  for (const frame of frames) {
-    const img = await new Promise<HTMLImageElement | null>((resolve) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => resolve(null);
-      el.src = frame.dataUrl;
-    });
-    if (img) {
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = 'rgba(18, 17, 15, 0.72)';
-      ctx.fillRect(14, canvas.height - 38, 220, 26);
-      ctx.fillStyle = '#f6efe2';
-      ctx.font = '600 13px -apple-system, "PingFang SC", sans-serif';
-      ctx.fillText(`第 ${frame.day} 天 · 时代 ${frame.era} · ${frame.label}`, 24, canvas.height - 21);
+  const recording = recordScene(canvas,fps);
+  const result = recording.done.catch(() => null);
+  try {
+    for (const frame of frames) {
+      if (cancelled()) break;
+      const img = await new Promise<HTMLImageElement | null>((resolve) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => resolve(null);
+        el.src = frame.dataUrl;
+      });
+      if (img) {
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = 'rgba(18, 17, 15, 0.72)';
+        ctx.fillRect(14, canvas.height - 38, 220, 26);
+        ctx.fillStyle = '#f6efe2';
+        ctx.font = '600 13px -apple-system, "PingFang SC", sans-serif';
+        ctx.fillText(`第 ${frame.day} 天 · 时代 ${frame.era} · ${frame.label}`, 24, canvas.height - 21);
+      }
+      await new Promise((r) => window.setTimeout(r, Math.round(1000 / fps)));
     }
-    await new Promise((r) => window.setTimeout(r, Math.round(1000 / fps)));
+  } finally {
+    recording.stop();
   }
-
-  recorder.stop();
-  return done;
+  return cancelled() ? null : result;
 }

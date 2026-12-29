@@ -42,6 +42,13 @@ const SEASONS_ORDER: SeasonType[] = ['spring', 'summer', 'autumn', 'winter'];
 
 export function advanceDayAndSeason(world: WorldState): void {
   world.dayCount += 1;
+  for (const v of world.villagers) {
+    if (v.thanksDue && v.thanksDue <= world.dayCount) {
+      delete v.thanksDue;
+      sendPostcardFromWorld(world, { sender: v, title: '那份点心，我记得', stamp: '🌾',
+        message: '你送来的点心，我留了一半给邻居。今早我们坐在屋檐下一起吃完了。下次路过，记得来坐坐。' });
+    }
+  }
 
   // Record daily snapshot for Almanac history charts
   world.history.push({
@@ -124,7 +131,7 @@ function erectMemorialFor(world: WorldState, v: Villager, cause: 'age' | 'illnes
     bestTile &&
     bestTile.unlocked &&
     bestTile.terrain !== 'water' &&
-    !bestTile.buildingId &&
+    !bestTile.buildingId && !bestTile.garden && !bestTile.handPaved &&
     world.buildings.filter((b) => b.kind === 'memorial').length < 10
   ) {
     const memorial: Building = {

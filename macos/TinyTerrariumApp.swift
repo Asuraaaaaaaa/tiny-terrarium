@@ -591,10 +591,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             panel.title = "保存微境海报"
             panel.allowedContentTypes = [.jpeg]
             panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
-        case "webm":
-            panel.title = "导出延时摄影视频"
-            if let webmType = UTType(filenameExtension: "webm") {
-                panel.allowedContentTypes = [webmType]
+        case "webm", "mp4":
+            panel.title = "导出微境视频"
+            if let videoType = UTType(filenameExtension: ext) {
+                panel.allowedContentTypes = [videoType]
             }
             panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
         default:

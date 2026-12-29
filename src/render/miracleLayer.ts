@@ -18,7 +18,7 @@ function noise(n: number) {
 interface Point { x: number; y: number }
 interface Scene {
   c: Brush; w: WorldState; m: MiracleScene; width: number; height: number; scale: number;
-  origin: Point; town: Point[]; sparse: boolean; night: number;
+  origin: Point; town: Point[]; sites: Point[]; sparse: boolean; night: number;
 }
 
 function wash(s: Scene, top: string, middle: string, amount: number) {
@@ -380,6 +380,112 @@ function weather(s: Scene) {
   }
 }
 
+function seasonSpell(s: Scene) {
+  const {c, width, height, town, origin, scale:k, sparse, m} = s;
+  const t=m.age;
+  if (m.kind === 'aurora') {
+    wash(s, '#080e38','#163963',.66);
+    // Restore the warmth of the village beneath the temporary night sky.
+    for (let i=0; i<town.length; i++) {
+      const p=town[i], light=.82+.10*sin(t*2+i);
+      const x=p.x+sin(i*7)*6*k, y=p.y-7*k;
+      glow(c,x,y,(22+8*noise(i))*k,'fire',light*.58);
+      glow(c,x,y,9*k,'warm',light);
+      oval(c,'#fff2b8',x,y,1.25*k,2*k);
+    }
+    for (let i=0;i<(sparse?34:100);i++) {
+      gleam(c,noise(i)*width,noise(i+178)*height*.43,k*(1.8+sin(i+t*2)),'#fffadd');
+    }
+    c.save();
+    c.globalCompositeOperation='screen';
+    // Flowing curtains, drawn as nested translucent bands with a bright hem.
+    for (let j=0;j<3;j++) {
+      const hue=['#4dffc7','#82ccff','#ffa0f4'][j];
+      const layers=sparse?8:20;
+      for (let i=0;i<layers;i++) {
+        const u=i/layers;
+        c.beginPath();
+        for (let x=-.05;x<=1.09;x+=(sparse ? .025 : .0125)) {
+          const y=.14+j*.064+.077*sin(x*7+t*.64+j*.8)+.035*sin(16*x-t*.68+j)-u*u*(.21+.08*sin(6*x+t));
+          c.lineTo(width*(x+.055*u-.032),height*y);
+        }
+        c.strokeStyle=hue;
+        c.lineWidth=i===0 ? 2*k : height*(.007+u*.056)*(sparse?2.4:1);
+        c.globalAlpha=fade(t/10)*(i===0 ? .35 : .17-.16*u);
+        c.stroke();
+      }
+    }
+    c.restore();
+    return;
+  }
+  if (m.kind === 'lanterns') {
+    wash(s,'#20133f','#632b53',.63);
+    for(let i=0;i<(sparse?14:40);i++) {
+      const p=town[i%town.length], life=(t-noise(20+i)*4.3)/6;
+      if (life<=0 || life>=1) continue;
+      c.save();
+      c.globalAlpha*=fade(life);
+      c.translate(p.x+k*(sin(t+i)*14+life*77*sin(i)),p.y-life*height*(.32+.37*noise(i+8)));
+      const size=k*(.45+.8*noise(i));
+      c.scale(size,size); c.rotate(.1*sin(i+t));
+      lantern(c,i%2?'#ff7e62':'#ffdd76',t);
+      c.restore();
+    }
+    for (const [i,p] of s.sites.entries()) {
+      const x=p.x+5*sin(t+i), y=p.y+2*cos(2*t+i);
+      glow(c,x,y,19*k,'fire',.9);
+      oval(c,'#f0aa49',x,y,6*k,2*k);
+      oval(c,'#fff2ae',x,y-3*k,2*k,4*k);
+      line(c,'#ffe1a59b',1.5,x,y+3,x+sin(t),y+8);
+    }
+    return;
+  }
+  if (m.kind === 'fireflies') {
+    wash(s,'#131638','#123d44',.67);
+    for (let i=0;i<(sparse?30:93);i++) {
+      const p=s.sites[i%s.sites.length] ?? origin;
+      const x=p.x+k*(sin(t*.83+i)*43+(noise(i)-.5)*96);
+      const y=p.y-k*(24+cos(t*.74+i*3)*30+noise(i+37)*66);
+      const light=.55+.45*sin(i+t*3.6);
+      glow(c,x,y,k*(9+light*12),'warm',light);
+      oval(c,'#f2ff9a',x,y,k*(.6+1.7*light));
+    }
+    return;
+  }
+  const herd=m.kind==='gather';
+  wash(s,herd?'#ffd58d':'#69b795','#ffebb4',.21);
+  const radius=k*(herd?120:210);
+  for(let i=0;i<3;i++) {
+    const u=(t*.36+i/3)%1;
+    ripple(c,origin.x,origin.y, radius*(herd?1-u:u),'#ffefac',.8*fade(u));
+  }
+  if (herd) {
+    // A pair of spirit deer bound towards the gathering wildlife.
+    for(const d of [-1,1]){
+      const u=clamp((t-(d+1)*.45)/8);
+      const stride=u*CYCLE*5;
+      c.save();
+      c.globalAlpha*=fade(u);
+      c.translate(origin.x-d*k*(42+294*(1-clamp(u*1.65))),origin.y-k*(15+Math.abs(sin(stride))*23*(1-clamp(u*1.8))));
+      c.scale(d*k*.72,k*.72);
+      stag(c, stride);
+      c.restore();
+    }
+  }
+  const buds = s.sites.length ? s.sites : [origin];
+  for(let i=0;i<(sparse?27:74);i++) {
+    const p=buds[i%buds.length], a=i*2.4;
+    const u=(t*.25+noise(i))%1;
+    const x=p.x+k*27*cos(a+t*.6), y=p.y-k*(u*85+sin(a)*10);
+    const r=k*fade(u);
+    if (herd) gleam(c,x,y,5*r);
+    else {
+      for(let j=0;j<5;j++) oval(c,i%2?'#ffa4b5':'#ffffd0',x+3*r*cos(j*CYCLE/5),y+3*r*sin(j*CYCLE/5),2.3*r);
+      oval(c,'#ffc244',x,y,1.9*r);
+    }
+  }
+}
+
 export function drawMiracle(c: Brush, w: WorldState, cam: CameraState, width: number, height: number,
   night: number, sparse: boolean) {
   const m = w.miracle;
@@ -396,9 +502,14 @@ export function drawMiracle(c: Brush, w: WorldState, cam: CameraState, width: nu
   }
   const target = project(m);
   if (!town.length) town.push({ x: width * .5, y: height * .55 });
-  const origin = onScreen(target) ? target : town[0];
+  const visible = (p: Point) => p.x>0 && p.x<width && p.y>0 && p.y<height;
+  const origin = (m.kind === 'spring' || m.kind === 'fireflies' || m.kind === 'gather' ? visible(target) : onScreen(target))
+    ? target : town[0];
+  const points = m.spots?.map(project).filter(visible) ?? [];
+  const stride = Math.max(1, Math.ceil(points.length/(sparse?8:26)));
+  const anchors = points.filter((_,i) => i%stride === 0);
   const scale = Math.max(.5, Math.min(1.6, height / 790, width / 1190));
-  const scene = { c, w, m, origin, town, width, height, scale, sparse, night };
+  const scene = { c, w, m, origin, town, width, height, scale, sparse, night, sites: anchors };
   c.save();
   c.lineJoin = c.lineCap = 'round';
   c.globalAlpha = Math.min(1, m.age / .55, (m.duration - m.age) / 1.05);
@@ -408,6 +519,7 @@ export function drawMiracle(c: Brush, w: WorldState, cam: CameraState, width: nu
     case 'bless': harvest(scene); break;
     case 'meteor': starlight(scene); break;
     case 'rain': weather(scene); break;
+    default: seasonSpell(scene);
   }
   c.restore();
 }

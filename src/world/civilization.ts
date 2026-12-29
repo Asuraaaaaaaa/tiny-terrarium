@@ -11,6 +11,7 @@ import {
   type BuildingKind,
   type EraId,
   type IslandZone,
+  type Tile,
   type VillagerRole,
   type WorldState,
 } from './types';
@@ -64,6 +65,7 @@ export function wonderStageName(level: number): string {
 }
 
 export function buildingDisplayName(b: Building): string {
+  if (b.kind === 'memorial' && b.honoree) return b.honoree + '的铜像';
   if (b.kind === 'windmill' && b.millDrive === 'water') return '河谷水磨坊';
   if (b.kind === 'house') {
     const name = b.facade === undefined ? undefined : houseNames[b.facade];
@@ -121,43 +123,35 @@ export function unlockIslandZone(world: WorldState, zone: IslandZone): boolean {
   return true;
 }
 
-export function buildRiverBridge(world: WorldState, axis: 'east' | 'south' = 'east'): boolean {
-  if (axis === 'east') {
-    for (let gy = 17; gy <= 23; gy++) {
-      const waterTiles = world.tiles.filter(
-        (t) => t.gy === gy && t.terrain === 'water' && t.gx >= 21 && t.gx <= 28,
-      );
-      if (waterTiles.length > 0 && waterTiles.length <= 4) {
-        for (const wt of waterTiles) {
-          wt.unlocked = true;
-          wt.bridge = true;
-          wt.bridgeMaterial = world.era >= 3 ? 'stone' : 'wood';
-        }
-        unlockIslandZone(world, 'east_farmland');
-        world.terrainVersion += 1;
-        addChronicle(world, '居民协力架起东岸跨河大桥，广袤的沃野与矿崖尽收眼底！', 'milestone');
-        return true;
-      }
+// Older saves don't distinguish player bridges from the two expansion crossings.
+// Locate those crossings with the same water-only rule used during construction.
+export function riverBridgeSite(world: WorldState, axis: 'east' | 'south'): Tile[] {
+  const east = axis === 'east';
+  for (let line = east ? 17 : 15; line <= (east ? 23 : 21); line++) {
+    const water: Tile[] = [];
+    for (let i = east ? 21 : 27; i <= (east ? 28 : 33); i++) {
+      const t = east ? tileAt(world, i, line) : tileAt(world, line, i);
+      if (t?.terrain === 'water') water.push(t);
     }
-  } else {
-    for (let gx = 15; gx <= 21; gx++) {
-      const waterTiles = world.tiles.filter(
-        (t) => t.gx === gx && t.terrain === 'water' && t.gy >= 27 && t.gy <= 33,
-      );
-      if (waterTiles.length > 0 && waterTiles.length <= 4) {
-        for (const wt of waterTiles) {
-          wt.unlocked = true;
-          wt.bridge = true;
-          wt.bridgeMaterial = 'stone';
-        }
-        unlockIslandZone(world, 'south_harbor');
-        world.terrainVersion += 1;
-        addChronicle(world, '南岸石拱长桥贯通，全新的「商贸港岛」向微境敞开！', 'milestone');
-        return true;
-      }
-    }
+    if (water.length > 0 && water.length <= 4) return water;
   }
-  return false;
+  return [];
+}
+
+export function buildRiverBridge(world: WorldState, axis: 'east' | 'south' = 'east'): boolean {
+  const water = riverBridgeSite(world, axis);
+  if (!water.length) return false;
+  for (const t of water) {
+    t.unlocked = true;
+    t.bridge = true;
+    t.bridgeMaterial = axis === 'south' || world.era >= 3 ? 'stone' : 'wood';
+  }
+  unlockIslandZone(world, axis === 'east' ? 'east_farmland' : 'south_harbor');
+  world.terrainVersion += 1;
+  addChronicle(world, axis === 'east'
+    ? '居民协力架起东岸跨河大桥，广袤的沃野与矿崖尽收眼底！'
+    : '南岸石拱长桥贯通，全新的「商贸港岛」向微境敞开！', 'milestone');
+  return true;
 }
 
 function countComplete(world: WorldState, kind: BuildingKind, minLevel = 1): number {
@@ -268,7 +262,7 @@ function findBuildSite(
   return candidates[0] ? { gx: candidates[0].gx, gy: candidates[0].gy } : null;
 }
 
-function connectWithRoad(world: WorldState, gx: number, gy: number): void {
+export function connectWithRoad(world: WorldState, gx: number, gy: number): void {
   // Attach to the nearest existing road or bridge tile in the same zone/neighborhood
   // before falling back to the village hub so streets form organic branching lanes, not grids!
   let anchorGx: number | null = null;

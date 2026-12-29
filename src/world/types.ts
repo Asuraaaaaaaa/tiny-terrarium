@@ -43,7 +43,7 @@ export interface VillagerAppearance {
   blush: boolean;
 }
 
-export type CeremonyKind = 'wedding' | 'funeral' | 'birth';
+export type CeremonyKind = 'wedding' | 'funeral' | 'birth' | 'birthday';
 
 export interface WorldCeremony {
   id: string;
@@ -149,7 +149,14 @@ export interface TileResource {
   burning: number; // >0 means tree is on fire
 }
 
+export type Garden = 'cherry' | 'maple' | 'pine' | 'ginkgo' | 'lavender' | 'sunflower' | 'meadow' |
+  'rock' | 'bush' | 'lamp' | 'bench' | 'bamboo' | 'wisteria' | 'frost' | 'copper' | 'moon';
+export type District = 'residential' | 'commercial' | 'agricultural';
+
 export interface Tile {
+  garden?: Garden;
+  district?: District;
+  boardwalk?: boolean;
   gx: number;
   gy: number;
   zone: IslandZone;
@@ -207,6 +214,7 @@ export interface Building {
   burning: number; // >0 = on fire, villagers rush to extinguish
   smokePhase: number;
   millDrive?: 'water'; // riverside variant of the existing windmill production building
+  honoree?: string;
   note?: string; // e.g. epitaph on memorial or master signature
   curedCount?: number;
 }
@@ -356,6 +364,9 @@ export interface Villager {
   mentorId?: string;
   mentorName?: string;
   favorite?: boolean;
+  giftDay?: number;
+  thanksDue?: number;
+  birthdayDay?: number;
   parents: string[];
   children: string[];
   friends: string[];
@@ -443,8 +454,11 @@ export interface WorldParticle {
 
 export type MiracleKind = 'fireworks' | 'heal' | 'rain' | 'bless' | 'meteor';
 
+export type NatureMiracle = 'spring' | 'gather' | 'aurora' | 'fireflies' | 'lanterns';
+
 export interface MiracleScene {
-  kind: MiracleKind;
+  kind: MiracleKind | NatureMiracle;
+  spots?: Array<{ gx: number; gy: number }>;
   gx: number;
   gy: number;
   sky: 'rain' | 'snow' | 'clear';
@@ -626,6 +640,7 @@ export interface WorldState {
   offlineSeconds: number;
   wallpaperQuality: WallpaperQuality;
   wallpaperFraming: WallpaperFraming;
+  viewpoints?: Array<SavedCameraBookmark | null>;
   customWallpaperCamera?: SavedCameraBookmark | null;
   lastTradeDay?: number;
   wallpaperCruise: boolean; // optional slow cinematic camera cruise in wallpaper mode
@@ -680,6 +695,7 @@ export interface SerializedWorldV3 {
   offlineSeconds?: number;
   wallpaperQuality?: WallpaperQuality;
   wallpaperFraming?: WallpaperFraming;
+  viewpoints?: Array<SavedCameraBookmark | null>;
   customWallpaperCamera?: SavedCameraBookmark | null;
   lastTradeDay?: number;
   wallpaperCruise: boolean;

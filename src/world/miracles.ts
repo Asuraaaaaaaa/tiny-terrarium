@@ -1,3 +1,4 @@
+import { findPath } from './pathfinding';
 import { soundEngine } from '../engine/sound';
 import { planNextCivilizationStep } from './civilization';
 import { tileAt } from './mapGen';
@@ -167,4 +168,69 @@ export function advanceMiracle(w: WorldState, seconds: number) {
   m.age += seconds;
   if (m.kind === 'fireworks' && before < 1.4 && m.age >= 1.4) soundEngine.playFireworkBurst();
   if (m.age >= m.duration) w.miracle = undefined;
+}
+
+export const natureMiracles = {
+  spring: ['万木逢春','点选土地，让周围草木长成、空地开花'],
+  gather: ['百兽朝圣','点选空地，召来附近的林鹿、松鼠和飞鸟'],
+  aurora: ['极光之夜','让极光漫过天际，短暂映出夜色'],
+  fireflies: ['萤火之森','点选一片树林，唤醒树间的萤火'],
+  lanterns: ['千灯祈愿','村民到岸边放河灯，天灯从村落升起'],
+} as const;
+
+export function callNature(w: WorldState, kind: keyof typeof natureMiracles, target?: {gx:number;gy:number}) {
+  const land = (t: WorldState['tiles'][number]) => t.unlocked && t.terrain !== 'water' && t.terrain !== 'sky_void';
+  const home = target ?? w.villagers.find(v=>{
+    const ground = tileAt(w,v.gx,v.gy);
+    return ground && land(ground);
+  }) ?? w.tiles.find(land);
+  if (!home) return '暂时没有可用的陆地';
+  const {gx,gy} = home;
+  const tile = tileAt(w,gx,gy);
+  if (!tile || !land(tile)) return '请选择已解锁的陆地';
+  const spots: Array<{gx:number; gy:number}> = [];
+  if (kind === 'spring') {
+    for (const t of w.tiles) {
+      if (!land(t) || t.buildingId || t.garden || t.roadLevel || Math.hypot(t.gx-gx,t.gy-gy)>4) continue;
+      if (t.resource && t.resource.type !== 'rock') {
+        t.resource.growth = 1;
+        t.resource.burning = 0;
+      } else if (!t.resource && (t.gx*13+t.gy+w.seed)%3 === 0) {
+        t.resource = {type:'herb',amount:5,maxAmount:5,growth:1,variant:1,burning:0};
+      } else continue;
+      spots.push({gx:t.gx,gy:t.gy});
+    }
+    if (spots.length) w.terrainVersion++;
+  }
+  if (kind === 'lanterns') {
+    const banks = w.tiles.filter(t => land(t) && !t.buildingId &&
+      [[1,0],[0,1],[-1,0],[0,-1]].some(([dx,dy])=>{
+        const water = tileAt(w,t.gx+dx,t.gy+dy);
+        if (!water?.unlocked || water.terrain !== 'water' || water.bridge) return false;
+        spots.push({gx:water.gx,gy:water.gy});
+        return true;
+      }));
+    let invited = 0;
+    for (const v of w.villagers) {
+      if (invited >= 6 || !banks.length) break;
+      if (v.illness !== 'none' || v.carrying || v.path.length || !['idle','wander'].includes(v.task)) continue;
+      const bank = banks.reduce((a,b) => Math.hypot(v.gx-a.gx,v.gy-a.gy)<Math.hypot(v.gx-b.gx,v.gy-b.gy) ? a : b);
+      const path = findPath(w,v.gx,v.gy,bank.gx,bank.gy);
+      if (path.length > 9 || !path.length) continue;
+      v.path = path;
+      v.task = 'celebrate'; v.taskTimer = 6;
+      invited++;
+    }
+  }
+  if (kind === 'fireflies') for (const t of w.tiles) {
+    if (land(t) && (t.resource?.type === 'tree' || t.garden) && Math.hypot(t.gx-gx,t.gy-gy)<6)
+      spots.push({gx:t.gx,gy:t.gy});
+  }
+  const [name] = natureMiracles[kind];
+  const thought = {spring:'看，脚边的花开了。',gather:'鹿和松鼠都来了！',aurora:'天空像流动的绸缎。',fireflies:'树丛里藏着小星星。',lanterns:'愿河灯捎去我的心愿。'}[kind];
+  witness(w,v=>v.favorite === true,thought);
+  addChronicle(w,name + ' · ' + thought, 'wonder');
+  w.miracle = {kind,gx,gy,spots,age:0,duration:10,sky:'clear'};
+  soundEngine.playPlop(580);
+  return name;
 }

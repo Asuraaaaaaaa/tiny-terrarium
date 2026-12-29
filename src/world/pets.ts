@@ -1,12 +1,13 @@
 import { soundEngine } from '../engine/sound';
 import { pushCommunityNews } from './communityNews';
 import { createPet, resolveNeighborhood, tileAt } from './mapGen';
-import { findPath, type GridPoint } from './pathfinding';
+import { findPath, isWalkable, type GridPoint } from './pathfinding';
 import { discoverRelic } from './postoffice';
 import { addChronicle, appendDiary } from './storyteller';
 import { NEIGHBORHOOD_META, type Pet, type PetSpecies, type Villager, type WorldState } from './types';
 
 const MAX_PETS = 12;
+const FOLLOW_SPEED = 1.45;
 
 export function spawnStrayPet(world: WorldState, species?: PetSpecies, nearGx?: number, nearGy?: number): Pet | null {
   if (world.pets.length >= MAX_PETS) return null;
@@ -152,6 +153,50 @@ export function sunbathe(w: WorldState, p: Pet, dt: number): boolean {
   return true;
 }
 
+// Keep open-ground following cheap. Only plan a detour when the next step
+// would enter water or hit an obstacle. Never persist waypoints across loads.
+const detours = new WeakMap<Pet, { goal: GridPoint; steps: GridPoint[]; retryAt: number }>();
+
+function followOwner(w: WorldState, p: Pet, owner: Villager, dt: number) {
+  let plan = detours.get(p);
+  if (plan && plan.retryAt > w.elapsed) return;
+  if (plan && (p.state !== 'follow' || Math.hypot(owner.gx-plan.goal.gx, owner.gy-plan.goal.gy) > 2)) plan = undefined;
+  if (plan?.steps.length) {
+    const next = plan.steps[0];
+    if (Math.hypot(next.gx-p.gx, next.gy-p.gy) <= .2) plan.steps.shift();
+  }
+  let next = plan?.steps[0];
+  if (!next || !isWalkable(tileAt(w,next.gx,next.gy))) {
+    detours.delete(p);
+    const gx = owner.gx + (Math.random() - .5) * .8;
+    const gy = owner.gy + (Math.random() - .5) * .8;
+    const step = FOLLOW_SPEED * dt / Math.hypot(gx-p.gx,gy-p.gy);
+    if (isWalkable(tileAt(w,p.gx+(gx-p.gx)*step,p.gy+(gy-p.gy)*step))) {
+      next = {gx,gy};
+    } else {
+      const goal = tileAt(w,owner.gx,owner.gy);
+      if (!goal) return;
+      const steps = findPath(w,p.gx,p.gy,goal.gx,goal.gy,goal.buildingId);
+      const end = steps.at(-1);
+      // A* may return the nearest reachable bank for an isolated island.
+      // Let the pet roam locally instead of retrying every frame at the edge.
+      if (!end || end.gx !== goal.gx || end.gy !== goal.gy) {
+        detours.set(p,{goal,steps:[],retryAt:w.elapsed+4});
+        p.state = 'wander';
+        p.stateTimer = 0;
+        p.targetGx = p.gx;
+        p.targetGy = p.gy;
+        return;
+      }
+      detours.set(p,{goal,steps,retryAt:0});
+      next = steps[0];
+    }
+  }
+  p.state = 'follow';
+  p.targetGx = next.gx;
+  p.targetGy = next.gy;
+}
+
 export function updatePets(world: WorldState, dt: number): void {
   const activeBeast = world.beasts.find((b) => b.state !== 'flee');
 
@@ -249,11 +294,10 @@ export function updatePets(world: WorldState, dt: number): void {
         }
         // Dogs love sticking close; cats follow half the time and nap the rest
         const followThreshold = p.species === 'dog' ? 2.4 : 5.5;
-        if (distOwner > followThreshold && p.state !== 'nap') {
-          p.state = 'follow';
-          p.targetGx = owner.gx + (Math.random() - 0.5) * 0.8;
-          p.targetGy = owner.gy + (Math.random() - 0.5) * 0.8;
-        }
+        if (p.state !== 'nap' && (distOwner > followThreshold ||
+            (distOwner > 1.2 && tileAt(world,p.gx,p.gy)?.bridge))) {
+          followOwner(world,p,owner,dt);
+        } else detours.delete(p);
         // Cats occasionally bring home a lucky clover / curio gift!
         if (p.species === 'cat' && distOwner < 2.2 && Math.random() < dt * 0.006) {
           discoverRelic(world, {
@@ -293,10 +337,11 @@ export function updatePets(world: WorldState, dt: number): void {
     const dy = p.targetGy - p.gy;
     const dist = Math.hypot(dx, dy);
     if (dist > 0.2) {
-      const spd = p.state === 'play' ? 1.75 : p.state === 'follow' ? 1.45 : 0.95;
+      const spd = p.state === 'play' ? 1.75 : p.state === 'follow' ? FOLLOW_SPEED : 0.95;
       if (dx - dy !== 0) p.facing = dx - dy >= 0 ? 1 : -1;
-      const nx = p.gx + (dx / dist) * spd * dt;
-      const ny = p.gy + (dy / dist) * spd * dt;
+      const step = Math.min(dist, spd * dt);
+      const nx = p.gx + (dx / dist) * step;
+      const ny = p.gy + (dy / dist) * step;
       const nt = tileAt(world, nx, ny);
       if (nt && nt.unlocked && (nt.terrain !== 'water' || nt.bridge) && nt.terrain !== 'sky_void') {
         p.gx = nx;

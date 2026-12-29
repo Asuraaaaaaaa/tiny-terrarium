@@ -1,3 +1,4 @@
+import { drawGarden, drawPlanks } from './garden';
 import { marketOpen } from '../world/rituals';
 import type { Building, Tile, WorldState } from '../world/types';
 import { tileAt } from '../world/mapGen';
@@ -227,6 +228,11 @@ export class TerrainCache {
       this.geography = '';
     }
     paintRoads(ctx, world, visible, pal);
+    for (const t of roads) if (t.boardwalk) {
+      const p = project(world,t);
+      const alongX = tileAt(world,t.gx-1,t.gy)?.boardwalk || tileAt(world,t.gx+1,t.gy)?.boardwalk;
+      drawPlanks(ctx,p.x,p.y,1,alongX ? 1 : -1);
+    }
 
     // Bake shoreline reeds into the static composite when using crisp hand-painted reed sprites!
     const reedSprite = !pal.snowCovered ? getSprite('props', 13) : undefined;
@@ -254,11 +260,14 @@ export class TerrainCache {
     }
 
     type BakeItem =
+      | { kind: 'garden'; depth: number; tile: Tile }
       | { kind: 'plant'; depth: number; tile: Tile }
       | { kind: 'building'; depth: number; building: Building; tile: Tile };
     const bakeQueue: BakeItem[] = [];
     for (const tile of visible) {
-      if (tile.resource && !tile.buildingId) {
+      if (tile.garden && !tile.buildingId) {
+        bakeQueue.push({ kind: 'garden', depth: tile.gx + tile.gy + .12, tile });
+      } else if (tile.resource && !tile.buildingId) {
         bakeQueue.push({ kind: 'plant', depth: tile.gx + tile.gy + 0.15, tile });
       }
     }
@@ -278,7 +287,10 @@ export class TerrainCache {
       });
 
     for (const entry of bakeQueue) {
-      if (entry.kind === 'plant') {
+      if (entry.kind === 'garden') {
+        const t = entry.tile, p = project(world,t);
+        drawGarden(ctx, t.garden!, t, world.seed, p.x, p.y, 1, light.nightFactor > .22, pal.snowCovered);
+      } else if (entry.kind === 'plant') {
         const tile = entry.tile;
         const r = tile.resource!;
         if (r.growth < 1 || r.burning > 0 || (r.type === 'tree' && (strongWind || blocksDynamic(tile.gx, tile.gy)))) {

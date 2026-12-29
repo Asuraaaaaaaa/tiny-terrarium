@@ -90,6 +90,11 @@ export function siteAffinity(w: WorldState, t: Tile, kind: BuildingKind): number
   const farm = kind === 'farm';
   const works = ['steam_works','quarry','storehouse','lumber_camp'].includes(kind);
   const home = kind === 'house';
+  // A painted district is a preference, so essential buildings can still find space.
+  if (t.district) {
+    const matches = t.district === 'residential' ? home : t.district === 'commercial' ? civic : farm || mill;
+    score += matches ? 32 : -14;
+  }
   if (water) score += (kind === 'dock' || mill || kind === 'market') ? 8 : home ? 2 : 0;
   if (home && t.elevation === 2) score += 3;
   if (farm && t.terrain === 'grass') score += 4;

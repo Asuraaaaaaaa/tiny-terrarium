@@ -5,8 +5,8 @@ import type { SampledAtmosphere } from './palette';
 const spring = [0, 2, 0, 1, 4, 5, 2, 0];
 const heights = [57, 67, 43, 51, 48, 51, 61, 53, 55, 64, 59, 53];
 
-export function drawGrove(ctx: CanvasRenderingContext2D, w: WorldState, tile: Tile, x: number, y: number,
-  s: number, snow: boolean, light: SampledAtmosphere, canopyOnly = false) {
+// Picking must use the same size and off-centre trunk as the painted sprite.
+export function groveSprite(w: WorldState, tile: Tile, snow: boolean) {
   const r = tile.resource!;
   const seed = variation(w.seed, tile.gx, tile.gy);
   const tree = r.type === 'tree';
@@ -33,15 +33,25 @@ export function drawGrove(ctx: CanvasRenderingContext2D, w: WorldState, tile: Ti
   else index = r.type === 'herb' ? 13 : 12;
   const flowers = !tree && !stone && r.type === 'herb' && seed % 2;
   const sprite = flowers ? getSprite('props', w.season === 'autumn' ? 12 : 14) : getSprite('nature', index);
-  if (!sprite) return false;
-  const size = (.78 + ((seed >> 8) & 31) / 77) * Math.max(.28, r.growth) * s;
+  if (!sprite) return;
+  const size = (.78 + ((seed >> 8) & 31) / 77) * Math.max(.28, r.growth);
   const ridge = Math.sin(tile.gx * .91 + tile.gy * .37) + Math.cos(tile.gy * .79);
   const rockHeight = tile.roadLevel ? 6 : (ridge > .86 ? 17 : ridge < -.32 ? 6 : 10) + (seed % 5);
   const height = (heights[index] ?? (stone ? rockHeight : 10)) * size;
   const width = height * sprite.w / sprite.h;
-  // Jitter within the footprint, retaining the original tile for selection/pathing.
-  x += (((seed >> 16) & 15) - 7) * s;
-  y += (((seed >> 20) & 7) - 3) * s;
+  const dx = ((seed >> 16) & 15) - 7, dy = ((seed >> 20) & 7) - 3;
+  return {sprite,seed,tree,size,width,height,dx,bottom:dy+2};
+}
+
+export function drawGrove(ctx: CanvasRenderingContext2D, w: WorldState, tile: Tile, x: number, y: number,
+  s: number, snow: boolean, light: SampledAtmosphere, canopyOnly = false) {
+  const art = groveSprite(w,tile,snow);
+  if (!art) return false;
+  const {sprite,seed,tree} = art;
+  const r = tile.resource!;
+  const size = art.size*s, width = art.width*s, height = art.height*s;
+  x += art.dx * s;
+  y += (art.bottom - 2) * s;
   const shadowW = width * (tree ? .41 : .57);
   const lean = height * light.shadowDx * .43;
   if (!canopyOnly) groundShadow(ctx, x + lean * .52, y + height * light.shadowDy * .12, shadowW * 1.45, shadowW * .62);

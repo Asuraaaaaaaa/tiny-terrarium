@@ -161,6 +161,7 @@ export function serializeWorld(world: WorldState): string {
     offlineSeconds: world.offlineSeconds,
     wallpaperQuality: world.wallpaperQuality,
     wallpaperFraming: world.wallpaperFraming,
+    viewpoints: world.viewpoints,
     customWallpaperCamera: world.customWallpaperCamera ?? null,
     wallpaperCruise: world.wallpaperCruise,
     pomodoroCompleted: world.pomodoro.completedCount,
@@ -400,6 +401,10 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
         v3.wallpaperFraming === 'immersive' || v3.wallpaperFraming === 'custom'
           ? v3.wallpaperFraming
           : 'overview',
+      viewpoints: Array.isArray(v3.viewpoints) ? v3.viewpoints.slice(0, 3).map(v =>
+        v && [v.panX, v.panY, v.zoom].every(Number.isFinite)
+          ? { panX: Math.max(-720, Math.min(720, v.panX)), panY: Math.max(-460, Math.min(460, v.panY)),
+              zoom: Math.max(.45, Math.min(2.8, v.zoom)) } : null) : undefined,
       customWallpaperCamera:
         v3.customWallpaperCamera &&
         Number.isFinite(v3.customWallpaperCamera.panX) &&

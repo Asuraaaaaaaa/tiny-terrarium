@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Camera, Download, Film, Pause, Play, Trash2, X } from 'lucide-react';
 import { exportBlobFile, exportDataUrlFile } from '../world/persistence';
 import { exportTimelapseVideo, type TimelapseFrame } from '../world/timelapse';
@@ -19,6 +19,12 @@ export function TimelapseModal({
 }: TimelapseModalProps) {
   const [index, setIndex] = useState(() => Math.max(0, frames.length - 1));
   const [playing, setPlaying] = useState(false);
+  const closed = useRef(false);
+  const [exportError,setExportError] = useState('');
+  useEffect(()=>{
+    closed.current=false;
+    return ()=>{closed.current=true;};
+  },[]);
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
@@ -45,11 +51,15 @@ export function TimelapseModal({
   const handleExportVideo = async () => {
     if (frames.length === 0 || exporting) return;
     setExporting(true);
+    setExportError('');
     try {
-      const blob = await exportTimelapseVideo(frames, 3);
-      if (blob) {
-        await exportBlobFile(blob, `tiny-terrarium-timelapse-${Date.now()}.webm`);
-      }
+      const blob = await exportTimelapseVideo(frames, 3, () => closed.current);
+      if (closed.current) return;
+      if (!blob) throw Error('无可用视频');
+      const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
+      await exportBlobFile(blob, `tiny-terrarium-timelapse-${Date.now()}.${ext}`);
+    } catch {
+      setExportError('视频导出失败，可以改用单帧照片。');
     } finally {
       setExporting(false);
     }
@@ -58,6 +68,7 @@ export function TimelapseModal({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="timelapse-modal" onClick={(e) => e.stopPropagation()}>
+        {exportError && <div role="alert">{exportError}</div>}
         <div className="panel-header">
           <div className="panel-title">
             <Film size={15} color="#e5b567" />

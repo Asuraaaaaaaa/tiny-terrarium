@@ -820,7 +820,7 @@ function updateVillagers(world: WorldState, dt: number): void {
               ? '百年好合💐'
               : tribeCeremony.kind === 'funeral'
                 ? '一路走好🕯'
-                : '恭喜添丁👶',
+                : tribeCeremony.kind === 'birthday' ? '生日快乐！' : '恭喜添丁👶',
           ttl: 3.6,
         };
         assignWalkTo(world, v, ox, oy);
@@ -1201,6 +1201,19 @@ function updateWildlife(world: WorldState, dt: number) {
   }
   for (const w of world.wildlife) {
     w.phase += dt * 2.5;
+    const call = world.miracle;
+    if (call?.kind === 'gather' && ['deer','squirrel','bird','butterfly','chicken'].includes(w.kind)) {
+      const dx = call.gx-w.gx, dy = call.gy-w.gy, distance = Math.hypot(dx,dy);
+      const speed = w.kind === 'bird' ? 4 : 1.4;
+      if (distance < 1.4) continue;
+      const nx = w.gx + speed*dx/distance*dt, ny = w.gy + speed*dy/distance*dt;
+      const t = tileAt(world,nx,ny);
+      if (w.kind === 'bird' || w.kind === 'butterfly' ||
+          (t?.unlocked && !t.buildingId && (t.terrain === 'grass' || t.terrain === 'forest_floor'))) {
+        w.gx = nx; w.gy = ny;
+        continue;
+      }
+    }
     if (w.kind === 'bird') {
       // Birds swoop slightly faster when passing over busy villagers (startled flutter feel)
       const nearBusy = world.villagers.some((v) => Math.abs(v.gx - w.gx) < 2.2 && Math.abs(v.gy - w.gy) < 2.2);
@@ -1674,7 +1687,7 @@ export function applyWorldTool(world: WorldState, tool: ToolType, gx: number, gy
       soundEngine.playPlop(520);
       return;
     }
-    if (!tile.buildingId && !tile.resource) {
+    if (!tile.buildingId && !tile.resource && !tile.garden && !tile.roadLevel) {
       tile.resource = {
         type: Math.random() < 0.7 ? 'tree' : 'herb',
         amount: 10,

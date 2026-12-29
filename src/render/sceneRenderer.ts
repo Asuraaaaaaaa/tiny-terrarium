@@ -1666,6 +1666,19 @@ export class SceneRenderer {
         ctx.ellipse(cx, cy - 6.5 * s + flicker, 1.3 * s, 2.1 * s, 0, 0, Math.PI * 2);
         ctx.fill();
       }
+    } else if (cer.kind === 'birthday') {
+      ctx.save();
+      ctx.translate(sx,sy);
+      ctx.scale(s,s);
+      for (const [y,r,color] of [[0,16,'#805332'],[-4,16,'#eeb560'],[-7,13,'#983e4d'],[-10,13,'#fff0ce'],[-14,9,'#dc7485'],[-17,9,'#fff4df']] as const) {
+        ctx.beginPath(); ctx.ellipse(0,y,r,r*.4,0,0,Math.PI*2); ctx.fillStyle=color; ctx.fill();
+      }
+      for (const x of [-5,0,5]) {
+        ctx.fillStyle = '#efaa58'; ctx.fillRect(x-1,-24,2,8);
+        ctx.beginPath(); ctx.ellipse(x,-25,1.5,2.4+.5*Math.sin(world.elapsed*9+x),0,0,Math.PI*2);
+        ctx.fillStyle='#fff480'; ctx.fill();
+      }
+      ctx.restore();
     } else {
       // Birth celebration: cozy woven baby cradle pavilion & pastel star balloons!
       const glow = ctx.createRadialGradient(sx, sy, 2 * s, sx, sy, 24 * s);

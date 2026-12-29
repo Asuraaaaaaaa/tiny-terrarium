@@ -1,3 +1,4 @@
+import { fill, oval, line } from './actorPaint';
 import { drawVillageBuilding } from './villageArt';
 import { tileAt } from '../world/mapGen';
 import type { ArchStyle, Building, WorldState } from '../world/types';
@@ -180,6 +181,25 @@ export function drawBuilding(
   snowCap: boolean,
   isSelected: boolean,
 ): void {
+  if (b.kind === 'memorial' && b.honoree && b.progress >= 1) {
+    ctx.save();
+    ctx.translate(sx,sy);
+    ctx.scale(scale,scale);
+    oval(ctx,'#35231948',0,2,14,5);
+    if (isSelected) oval(ctx,'#ffdf8c',0,1,15,6);
+    fill(ctx,'#937750','M-11 1V-4L0 -8 11 -4V1L0 5Z');
+    fill(ctx,'#dfbd81','M-11 -4L0 0V5L-11 1Z');
+    fill(ctx,'#7c5d39','M-7 -3V-11H7V-3L0 0Z');
+    oval(ctx,'#ffe7a8',0,-11,8,3.4);
+    fill(ctx,'#49716b','M-7 -12Q-7 -18 -2 -18V-23H2V-18Q7 -18 7 -12Q0 -9 -7 -12');
+    oval(ctx,'#5a8575',0,-22,4.9,5.5);
+    fill(ctx,'#294948','M-5 -21Q-7 -29 1 -28Q7 -28 5 -20L2 -24Q-1 -21 -5 -21');
+    line(ctx,'#edcd86',1.2,-4,-25,-2,-27,2,-27);
+    line(ctx,'#a2c39c',1,-6,-13,-5,-16,-2,-17,0,-14);
+    for (const d of [-1,1]) for(let j=0;j<4;j++) oval(ctx,j%2?'#ec9458':'#ffdb80',d*(6+2*j),j%2,1.6);
+    ctx.restore();
+    return;
+  }
   if (drawVillageBuilding(ctx, world, b, sx, sy, scale, atmo, isSelected, snowCap)) return;
   const s = scale;
   const lit = atmo.nightFactor > 0.25 || world.weather === 'rain' || world.weather === 'blizzard';
