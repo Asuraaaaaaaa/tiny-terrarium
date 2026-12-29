@@ -38,12 +38,12 @@
   color: #ffda94;
 }
 .sea-hud strong { font-family: "Songti SC", serif; font-size: 16px; color: #ffdeaa; letter-spacing: 1px; }
-.sea-heading { left: 20px; top: 18px; gap: 9px; padding-left: 15px; }
+.sea-heading { left: 20px; top: calc(var(--safe-top, 6px) + 12px); gap: 9px; padding-left: 15px; }
 .sea-heading > svg, .sea-actions svg { color: #e5be84; }
 .sea-heading > span { color: #d6c7ad; font-size: 12px; }
 .sea-heading button { background: #f0ddbf14; }
-.sea-actions { top: 18px; right: 20px; }
-.sea-zoom { flex-direction: column; right: 20px; bottom: 26px; }
+.sea-actions { top: calc(var(--safe-top, 6px) + 12px); right: 20px; }
+.sea-zoom { flex-direction: column; right: 20px; bottom: calc(var(--safe-bottom, 0px) + 26px); }
 .sea-label {
   top: 0;
   left: 0;
@@ -61,7 +61,7 @@
   border-color: #fff2d3;
   opacity: 1;
 }
-.sea-dock { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); }
+.sea-dock { position: absolute; left: 50%; bottom: calc(var(--safe-bottom, 0px) + 16px); transform: translateX(-50%); }
 .sea-info { position: relative; gap: 12px; padding: 11px 15px; border-radius: 22px; }
 .sea-emblem { font-size: 25px; }
 .sea-info small { color: #e4c79e; margin-left: 10px; font-size: 11px; }
@@ -69,12 +69,80 @@
 .sea-info .sea-land { color: #412d18; background: #f1cb8c; font-weight: bold; min-height: 36px; padding: 0 16px; }
 .sea-info .sea-land:hover { color: #382514; background: #ffe2a6; }
 .sea-hint { text-align: center; margin-top: 8px; font-size: 12px; color: #fff8e9; text-shadow: 0 1px 4px #0c3038, 0 1px 2px #0c3038; }
+@media (max-width: 900px) {
+  .sea-heading > span { display: none; }
+  .sea-zoom { bottom: calc(var(--safe-bottom, 0px) + 118px); right: 8px; }
+}
 @media (max-width: 770px) {
   .sea-heading > span, .sea-heading strong { display: none; }
   .sea-heading { left: 6px; }
   .sea-actions { right: 6px; }
   .sea-bar button { padding: 0 6px; }
   .sea-label { padding: 3px 6px; }
-  .sea-zoom { bottom: 110px; right: 8px; }
+  .sea-actions { gap: 1px; }
   .sea-info { gap: 6px; padding: 8px; }
+}
+.sea-actions .sea-touring, .sea-presets {
+  display: flex;
+  align-items: center;
+  background: #120f0c48;
+  border-radius: 18px;
+  padding: 2px;
+}
+.sea-touring select {
+  background: transparent;
+  color: #f2d6a7;
+  border: none;
+  border-left: 1px solid #f9e6ca36;
+  padding: 0 5px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sea-actions button[aria-expanded=true] { background: #eab76728; color: #ffda94; }
+.sea-shelf {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  width: min(325px, 92vw);
+  background: linear-gradient(145deg, #342e26fa, #16191afa);
+  border: 1px solid #f3d09678;
+  box-shadow: 0 10px 25px #0c1a224d;
+  border-radius: 18px;
+  padding: 12px 15px;
+  max-height: calc(100vh - 150px);
+  overflow-y: auto;
+}
+.sea-shelf header, .sea-shelf form, .sea-shot { display: flex; align-items: center; gap: 4px; }
+.sea-shelf header > span { margin: 0 auto 0 7px; font-size: 12px; color: #dcc39d; }
+.sea-shelf form { margin-top: 9px; }
+.sea-shelf form button { background: #f1cb8c; color: #412d18; font-weight: 600; }
+.sea-shelf form button:hover { background: #ffe2a6; color: #382514; }
+.sea-shelf input {
+  min-width: 0;
+  flex: 1;
+  border-radius: 16px;
+  padding: 7px 12px;
+  font: inherit;
+  color: inherit;
+  background: #0003;
+  border: 1px solid #ffdda544;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.sea-shelf input::placeholder { color: #cbbca7; }
+.sea-shelf p { white-space: normal; font-size: 12px; line-height: 1.6; margin: 9px 1px 1px; color: #d6c7ad; }
+.sea-shot { border-bottom: 1px solid #fff1da1c; padding: 5px 0; }
+.sea-shot button:first-child { min-width: 0; flex: 1; justify-content: space-between; }
+.sea-shot button > span { text-overflow: ellipsis; overflow: hidden; }
+.sea-shot small { color: #e4c79e; font-size: 12px; }
+.sea-shot .sea-remove { color: #ffb4a0; }
+.sea-info button[aria-label] { padding: 0 5px; }
+@media (max-width: 650px) {
+  .sea-info { display: grid; grid-template-columns: auto auto auto; justify-items: center; }
+  .sea-emblem { display: none; }
+  .sea-presets { grid-column: 1 / 3; }
+  .sea-land { grid-column: 3; }
+  .sea-zoom { bottom: calc(var(--safe-bottom, 0px) + 164px); }
+  .sea-actions { top: calc(var(--safe-top, 6px) + 62px); }
 }

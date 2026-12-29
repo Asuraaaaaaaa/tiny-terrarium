@@ -1,3 +1,4 @@
+import { readBookmarks, readSeaView, STAYS, type SeaView, type SeaBookmark, type SeaStay } from './seaViews';
 import { restoreRoutes, type Route } from './relations';
 import { finishConstruction } from './houses';
 import { evaluateEraProgress, planNextCivilizationStep } from './civilization';
@@ -10,6 +11,8 @@ import {
   serializeWorld,
 } from './persistence';
 import type { ArchStyle, BiomeType, EraId, TimeMode, WorldState } from './types';
+
+export type { SeaView } from './seaViews';
 
 const REALM_STORAGE_KEY = 'tiny_terrarium_realm_v4';
 const LEGACY_V3_KEY = 'tiny_terrarium_living_world_v3';
@@ -38,17 +41,10 @@ export interface RealmTribeSlot extends RealmTribeSummary {
   worldJson: string;
 }
 
-// World-space centre and magnification relative to fitting the entire sea.
-// Keep the wallpaper independent of each settlement's local camera.
-export interface SeaView {
-  x: number;
-  y: number;
-  zoom: number;
-  cruise: boolean;
-}
-
 export interface RealmState {
   seaView?: SeaView;
+  seaBookmarks?: SeaBookmark[];
+  seaStay?: SeaStay;
   routes?: Route[];
   version: 4;
   activeTribeId: string;
@@ -330,6 +326,8 @@ export function serializeRealm(realm: RealmState, currentWorld: WorldState): str
     tribes: updatedTribes,
     routes: realm.routes,
     seaView: realm.seaView,
+    seaBookmarks: realm.seaBookmarks,
+    seaStay: realm.seaStay,
   };
   return JSON.stringify(payload);
 }
@@ -385,16 +383,15 @@ export function hydrateRealmFromJson(raw: string): { realm: RealmState; activeWo
         if (t === activeSlot) activeWorld = world;
       }
       if (!activeWorld) return null;
-      const view = parsed.seaView;
-      const seaView = view && [view.x, view.y, view.zoom].every(Number.isFinite) &&
-        view.zoom >= 1 && view.zoom <= 8 && typeof view.cruise === 'boolean'
-        ? { x: view.x, y: view.y, zoom: view.zoom, cruise: view.cruise } : undefined;
+      const ids = new Set(tribes.map(t => t.id));
       return {
         realm: {
           version: 4,
           activeTribeId: activeSlot.id,
-          seaView,
-          routes: restoreRoutes(parsed.routes, new Set(tribes.map(t => t.id))),
+          seaView: readSeaView(parsed.seaView, ids),
+          seaBookmarks: readBookmarks(parsed.seaBookmarks),
+          seaStay: parsed.seaStay && STAYS.includes(parsed.seaStay) ? parsed.seaStay : undefined,
+          routes: restoreRoutes(parsed.routes, ids),
           tribes,
         },
         activeWorld,

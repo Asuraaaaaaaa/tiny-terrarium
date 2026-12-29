@@ -69,7 +69,7 @@ export class Archipelago {
     const terrain = old?.terrain ?? new TerrainCache(true);
     // Only the foreground changes its roads and trees frequently. Keep
     // its ground layer, so this does not repaint every cliff and sandbank.
-    terrain.setPixelBudget(high ? 1_720_000 : 620_000, world === active);
+    terrain.setPixelBudget(high ? 4_800_000 : 620_000, world === active);
     // One sun over the sea. Local time settings still apply inside each town.
     const lighting = world === active ? world : { ...world, timeOfDay: active.timeOfDay };
     const image = terrain.getCanvas(lighting);
@@ -129,13 +129,18 @@ export class Archipelago {
         this.cache.delete(id);
       }
     }
-    visible.sort((a, b) => Number(b.id === active.tribeId) - Number(a.id === active.tribeId));
+    // Reserve one Retina composite for the subject of a settled shot. Keep
+    // the current resolution while crossing so movement never rebakes a fleet.
+    const detail = !economy && !camera.moving ? camera.nearest()?.id : undefined;
+    const priority = (i: Island) => i.id === detail ? 2 : Number(i.id === active.tribeId);
+    visible.sort((a, b) => priority(b) - priority(a));
     const lights: Point[] = [];
     for (const island of visible) {
       const slot = realm.tribes.find(t => t.id === island.id)!;
       const source = slot.id === active.tribeId ? active : slot.worldJson;
       let coast = this.cache.get(island.id);
-      const high = !economy && (camera.moving ? !!coast?.high : s * ratio > (coast?.high ? 1 : 1.18));
+      const high = camera.moving ? !economy && !!coast?.high :
+        island.id === detail && s * ratio > (coast?.high ? .94 : 1.08);
       if (!coast || coast.source !== source || coast.high !== high ||
           coast.night !== (night > .22) || (source === active && time - coast.refreshed > 1.5)) {
         if (baked) this.loading = true;
@@ -168,13 +173,18 @@ export class Archipelago {
           const pos = gridToIsoLocal(gx, gy, elev, world.gridW, world.gridH);
           return { x: x + pos.ix * s, y: y + pos.iy * s };
         };
+        // Neighbours run on shifts. Animate their idle poses off the shared
+        // clock, without moving them along stale paths or changing their saves.
+        const visiting = world !== active && !economy;
         for (const v of world.villagers) {
           const pos = place(v);
-          drawVillager(ctx, v, pos.x, pos.y, s, false);
+          const pose = visiting ? { ...v, path: [], animPhase: v.animPhase + time * 2.6 } : v;
+          drawVillager(ctx, pose, pos.x, pos.y, s, false);
         }
         for (const pet of world.pets) {
           const pos = place(pet);
-          drawPet(ctx, pet, pos.x, pos.y, s, false);
+          const pose = visiting ? { ...pet, targetGx: pet.gx, targetGy: pet.gy, phase: pet.phase + time * 2 } : pet;
+          drawPet(ctx, pose, pos.x, pos.y, s, false);
         }
       }
     }

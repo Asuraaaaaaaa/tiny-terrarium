@@ -1,3 +1,4 @@
+import { DEFAULT_STAY } from '../world/seaViews';
 import { townStage } from '../world/society';
 import { incidentLabel } from '../world/hazards';
 import { miracleMenu } from '../world/miracles';
@@ -19,6 +20,8 @@ interface MenuContext {
 export function menuSnapshot(w: WorldState, realm: RealmState, ctx: MenuContext) {
   const { guest, protectedSave, paused, muted, lowPower, onBattery } = ctx;
   const population = w.villagers.length;
+  const view = !guest ? realm.seaView : undefined;
+  const saved = !guest && !protectedSave ? realm.seaBookmarks ?? [] : [];
   return {
     summary: `${w.tribeName} · ${SEASON_LABEL[w.season]} · 时代 ${w.era} · ${population} 人` + (w.crisis.active ? ' · ' + incidentLabel(w) : ''),
     miracles: miracleMenu(w),
@@ -35,6 +38,13 @@ export function menuSnapshot(w: WorldState, realm: RealmState, ctx: MenuContext)
     lifePace: w.lifePace,
     wallpaperQuality: w.wallpaperQuality,
     wallpaperFraming: !guest && realm.seaView ? 'sea' : w.wallpaperFraming ?? 'overview',
+    seaStay: realm.seaStay ?? DEFAULT_STAY,
+    seaPaused: !!view?.leg && !view.cruise,
+    seaFocus: view?.focus,
+    seaBookmarks: saved.map(({ id, name, shot }) => ({ id, name,
+      checked: !!view && !view.cruise && !view.focus && !view.leg &&
+        view.x === shot.x && view.y === shot.y && view.zoom === shot.zoom,
+    })),
     hasCustomCamera: Boolean(w.customWallpaperCamera),
     wallpaperCruise: !guest && realm.seaView ? realm.seaView.cruise : w.wallpaperCruise,
     syncRealWeather: w.syncRealWeather,

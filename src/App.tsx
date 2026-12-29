@@ -1,4 +1,5 @@
 import { SeaHud } from './components/SeaHud';
+import { BOOKMARK_LIMIT, DEFAULT_STAY, STAYS, type SeaBookmark, type SeaFocus, type SeaStay } from './world/seaViews';
 import { reframeAfterRemoval, SeaCamera } from './render/seaCamera';
 import { Archipelago } from './render/archipelago';
 import { NeighborClock } from './world/neighbors';
@@ -43,7 +44,7 @@ import { hostVillageWedding } from './world/ceremonies';
 import { generateCommunityGossip, likeCommunityNews, runNeighborhoodAwards } from './world/communityNews';
 import { resolveDilemma } from './world/dilemmas';
 import { startCommunityEvent } from './world/eventsAndHobbies';
-import { formatClock, getRealtimeHours, tileAt } from './world/mapGen';
+import { formatClock, getRealtimeHours, nextId, tileAt } from './world/mapGen';
 import { simulateOfflineProgress } from './world/offlineSim';
 import { exportBlobFile, exportDataUrlFile, getNativeBridge } from './world/persistence';
 import { petAnimalByUser, spawnStrayPet } from './world/pets';
@@ -107,6 +108,9 @@ declare global {
       setLifePace: (pace: LifePace) => void;
       setWallpaperQuality: (quality: WallpaperQuality) => void;
       setWallpaperFraming: (framing: WallpaperFraming | 'sea' | 'seaTour') => void;
+      setSeaStay: (seconds: SeaStay) => void;
+      applySeaCamera: (kind: SeaFocus['kind'] | 'bookmark', id: string) => void;
+      magnify: (factor: number, x: number, y: number) => void;
       setSeason: (season: SeasonType) => void;
       setAutoSeason: (enabled: boolean) => void;
       openPanel: (panel: MenuPanel) => void;
@@ -166,7 +170,7 @@ export function App() {
   const [seaPainter] = useState(() => new Archipelago());
   const atSea = useRef(false);
   const [seaOpen, setSeaOpen] = useState(false);
-  const [seaTour, setSeaTour] = useState(false);
+  const [seaMode, setSeaMode] = useState(seaCamera.mode);
   const [island, setIsland] = useState('');
   const islandRef = useRef('');
   islandRef.current = island;
@@ -289,6 +293,7 @@ export function App() {
     const ok = writeRealm(realm, w, !!preview || protectedSave.current, checkpoint);
     if (!protectedSave.current) setSaveNotice(ok ? '' : '保存失败，请在年鉴中导出全部部落备份。');
     setRealmTribes(realm.tribes.map(({ worldJson: _omit, ...meta }) => meta));
+    return ok;
   }, [neighbors]);
 
   const fitCameraToUnlocked = useCallback((instant = false, framingOverride?: WallpaperFraming) => {
@@ -502,7 +507,8 @@ export function App() {
       if (!atSea.current) rendererRef.current?.onSuspend();
       seaCamera.layout(realm.tribes, canvas.clientWidth, canvas.clientHeight);
       seaCamera.restore(view ?? undefined);
-      setIsland(realm.activeTribeId);
+      setIsland(seaCamera.destination ?? (view && view.zoom > 1 ? seaCamera.nearest()?.id : undefined)
+        ?? realm.activeTribeId);
       setClean(false);
       setAiming(false);
       setCinemaTour(false);
@@ -522,7 +528,7 @@ export function App() {
     paintRevision.current++;
     atSea.current = open;
     setSeaOpen(open);
-    setSeaTour(open && seaCamera.cruise);
+    setSeaMode(seaCamera.mode);
     refreshSchedule.current?.();
   }, [seaCamera, seaPainter]);
 
@@ -553,11 +559,14 @@ export function App() {
       const realm = realmRef.current;
       if (framing === 'sea' || framing === 'seaTour') {
         if (!realm || ownWorldBackupRef.current || protectedSave.current) return;
-        showSea();
         if (framing === 'seaTour') {
-          seaCamera.tour();
-          setSeaTour(true);
-        }
+          const start = atSea.current ? islandRef.current : realm.activeTribeId;
+          if (!atSea.current) showSea(realm.seaView);
+          if (seaCamera.cruise) seaCamera.pauseTour();
+          else seaCamera.tour(seaCamera.destination ?? start);
+          setSeaMode(seaCamera.mode);
+          setPanel(null);
+        } else showSea();
         realm.seaView = seaCamera.save();
         safePersist(w);
         syncNativeSummary(w);
@@ -584,6 +593,34 @@ export function App() {
     },
     [fitCameraToUnlocked, localView, safePersist, seaCamera, showSea, syncHudFromWorld, syncNativeSummary],
   );
+
+  const setSeaStay = useCallback((seconds: SeaStay) => {
+    const realm = realmRef.current, w = worldRef.current;
+    if (!realm || !w || ownWorldBackupRef.current || protectedSave.current || !STAYS.includes(seconds)) return;
+    realm.seaStay = seconds;
+    safePersist(w);
+    syncNativeSummary(w);
+  }, [safePersist, syncNativeSummary]);
+
+  const applySeaCamera = useCallback((kind: SeaFocus['kind'] | 'bookmark', id: string) => {
+    const realm = realmRef.current, w = worldRef.current;
+    if (!realm || !w || ownWorldBackupRef.current || protectedSave.current) return;
+    if (kind === 'bookmark') {
+      const saved = realm.seaBookmarks?.find(b => b.id === id);
+      if (!saved) return;
+      showSea({ ...saved.shot, cruise: false });
+    } else {
+      if (!realm.tribes.some(t => t.id === id)) return;
+      if (!atSea.current) showSea();
+      seaCamera.focus(id, kind);
+      setPanel(null);
+      setSeaMode(seaCamera.mode);
+      setIsland(id);
+    }
+    realm.seaView = seaCamera.save();
+    safePersist(w);
+    syncNativeSummary(w);
+  }, [safePersist, seaCamera, showSea, syncNativeSummary]);
 
   const handleSaveCustomWallpaperCamera = useCallback(() => {
     const w = worldRef.current;
@@ -929,7 +966,14 @@ export function App() {
       setArchStyle: archStyle => updatePreferences({ archStyle }),
       setLifePace: lifePace => updatePreferences({ lifePace }),
       setWallpaperQuality: wallpaperQuality => updatePreferences({ wallpaperQuality }),
-      setWallpaperFraming: framing => handleSetFraming(framing),
+      setWallpaperFraming: handleSetFraming,
+      setSeaStay, applySeaCamera,
+      magnify: (factor, x, y) => {
+        if (!atSea.current || modeRef.current !== 'interactive' || !Number.isFinite(factor) || factor <= 0 ||
+            !Number.isFinite(x) || !Number.isFinite(y) || document.querySelector('.modal-backdrop')) return;
+        seaCamera.zoomBy(factor, x, y);
+        setSeaMode(seaCamera.mode);
+      },
       setSeason: season => updatePreferences({ season }),
       setAutoSeason: autoSeason => updatePreferences({ autoSeason }),
       exportRealm: handleExportRealm,
@@ -937,8 +981,9 @@ export function App() {
         const w = worldRef.current;
         if (!w || (destination === 'map' && (ownWorldBackupRef.current || protectedSave.current))) return;
         if (destination === 'map') {
-          seaCamera.stop();
-          setSeaTour(false);
+          if (seaCamera.cruise) seaCamera.pauseTour();
+          else if (!seaCamera.canResume) seaCamera.stop();
+          setSeaMode(seaCamera.mode);
           safePersist(w);
         } else showSea(null);
         pressedKeysRef.current.clear();
@@ -1050,7 +1095,14 @@ export function App() {
       const currentRealm = realmRef.current!;
       if (sea) {
         seaCamera.layout(currentRealm.tribes, width, height);
-        const landed = seaCamera.advance(rawDt, pausedRef.current);
+        const landed = seaCamera.advance(rawDt, pausedRef.current, currentRealm.seaStay);
+        if (seaCamera.cruise) {
+          const destination = seaCamera.destination;
+          if (destination && destination !== islandRef.current) setIsland(destination);
+          // Only wallpaper playback advances the saved journey. Exploring in
+          // interactive mode is provisional until the user pins a new view.
+          if (curMode === 'wallpaper' && currentRealm.seaView?.cruise) currentRealm.seaView = seaCamera.save();
+        }
         if (landed) {
           handleSwitchTribe(landed, true);
           scheduleNext(0);
@@ -1105,7 +1157,7 @@ export function App() {
           const panSpd = (keys.has('shift') ? 460 : 280) / Math.max(0.5, cameraRef.current.zoom);
           if (sea) {
             seaCamera.pan(mx * panSpd * rawDt, my * panSpd * rawDt);
-            setSeaTour(false);
+            setSeaMode('free');
           } else {
             cameraRef.current.targetPanX = Math.max(-720, Math.min(720, cameraRef.current.targetPanX + mx * panSpd * rawDt));
             cameraRef.current.targetPanY = Math.max(-460, Math.min(460, cameraRef.current.targetPanY + my * panSpd * rawDt));
@@ -1217,6 +1269,9 @@ export function App() {
     };
   }, [
     handleSwitchTribe,
+    handleSetFraming,
+    setSeaStay,
+    applySeaCamera,
     neighbors,
     showSea,
     seaCamera,
@@ -1241,7 +1296,7 @@ export function App() {
   useEffect(() => {
     paintRevision.current++;
     refreshSchedule.current?.();
-  }, [mode, paused, hud.wallpaperQuality, hud.wallpaperFraming, wallpaperCruise, seaOpen, island, seaTour, panel]);
+  }, [mode, paused, hud.wallpaperQuality, hud.wallpaperFraming, wallpaperCruise, seaOpen, island, seaMode, panel]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1306,7 +1361,7 @@ export function App() {
     const cam = cameraRef.current;
     if (seaOpen && canvas) {
       const rect = canvas.getBoundingClientRect();
-      setSeaTour(false);
+      setSeaMode('free');
       seaCamera.zoomBy(Math.exp(-Math.max(-.22, Math.min(.22, e.deltaY * .005))),
         e.clientX - rect.left, e.clientY - rect.top);
       return;
@@ -1362,7 +1417,7 @@ export function App() {
           drag.startX = e.clientX;
           drag.startY = e.clientY;
           seaCamera.pan(dx, dy);
-          setSeaTour(false);
+          setSeaMode('free');
         }
       }
       return;
@@ -1427,7 +1482,7 @@ export function App() {
     const rect = canvas.getBoundingClientRect();
     if (seaOpen) {
       const id = seaPainter.pick(seaCamera, { x: e.clientX - rect.left, y: e.clientY - rect.top });
-      if (id) { setSeaTour(false); seaCamera.enter(id); }
+      if (id) { seaCamera.enter(id); setSeaMode(seaCamera.mode); }
       return;
     }
     const subject = pickSubject(
@@ -1488,7 +1543,7 @@ export function App() {
     const clickY = e.clientY - rect.top;
     if (seaOpen) {
       const id = seaPainter.pick(seaCamera, { x: clickX, y: clickY });
-      if (id) { seaCamera.stop(); setSeaTour(false); setIsland(id); }
+      if (id) { seaCamera.stop(); setSeaMode('free'); setIsland(id); }
       return;
     }
     const subject = pickSubject(w, cameraRef.current, rect.width, rect.height, clickX, clickY);
@@ -1562,11 +1617,29 @@ export function App() {
         const view = reframeAfterRemoval(seaCamera.save(), realm.tribes, id);
         seaCamera.layout(next.realm.tribes, canvas.clientWidth, canvas.clientHeight);
         seaCamera.restore(view);
+        setSeaMode(seaCamera.mode);
       }
       syncNativeSummary(current);
       paintRevision.current++;
       refreshSchedule.current?.();
     }
+    return true;
+  };
+
+  const updateSeaBookmarks = (action: 'add' | 'remove', value: string) => {
+    const realm = realmRef.current, w = worldRef.current;
+    if (!realm || !w || ownWorldBackupRef.current || protectedSave.current) return false;
+    const previous = realm.seaBookmarks ?? [];
+    if (action === 'add' && (previous.length >= BOOKMARK_LIMIT || !value.trim())) return false;
+    const saved: SeaBookmark[] = action === 'add'
+      ? [...previous, { id: nextId('view'), name: value.trim().slice(0, 20), shot: seaCamera.snapshot() }]
+      : previous.filter(b => b.id !== value);
+    realm.seaBookmarks = saved;
+    if (!safePersist(w)) {
+      realm.seaBookmarks = previous;
+      return false;
+    }
+    syncNativeSummary(w);
     return true;
   };
 
@@ -1635,14 +1708,16 @@ export function App() {
           ...t, dayCount: hud.dayCount, era: hud.activeTribeEra, villagerCount: hud.villagerCount, petCount: hud.petCount,
         } : t)}
         active={realmRef.current!.activeTribeId} selected={island} routes={realmRef.current?.routes}
-        camera={seaCamera} painter={seaPainter} paused={paused} cruise={seaTour}
-        onSelect={id => { seaCamera.stop(); setSeaTour(false); setIsland(id); }}
-        onPause={togglePause}
-        onCruise={enabled => {
-          if (enabled) seaCamera.tour();
-          else seaCamera.stop();
-          setSeaTour(enabled);
+        camera={seaCamera} painter={seaPainter} paused={paused}
+        stay={realmRef.current?.seaStay ?? DEFAULT_STAY} onStay={setSeaStay}
+        bookmarks={realmRef.current?.seaBookmarks ?? []} onBookmarks={updateSeaBookmarks}
+        onChange={id => {
+          setSeaMode(seaCamera.mode);
+          if (id) setIsland(id);
+          paintRevision.current++;
+          refreshSchedule.current?.();
         }}
+        onPause={togglePause}
         onPin={() => {
           if (!realmRef.current || ownWorldBackupRef.current || protectedSave.current) return;
           realmRef.current.seaView = seaCamera.save();
@@ -1651,8 +1726,9 @@ export function App() {
         }}
         onExit={handleEnterWallpaperMode}
         onMap={() => {
-          seaCamera.stop();
-          setSeaTour(false);
+          if (seaCamera.cruise) seaCamera.pauseTour();
+          else if (!seaCamera.canResume) seaCamera.stop();
+          setSeaMode(seaCamera.mode);
           if (worldRef.current) safePersist(worldRef.current);
           setPanel('map');
         }}

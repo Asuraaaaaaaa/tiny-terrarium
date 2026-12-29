@@ -345,6 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         let wv = WKWebView(frame: window.contentView!.bounds, configuration: config)
         wv.navigationDelegate = self
         wv.uiDelegate = self
+        wv.addGestureRecognizer(NSMagnificationGestureRecognizer(target: self, action: #selector(pinchSea(_:))))
         wv.autoresizingMask = [.width, .height]
         wv.setValue(false, forKey: "drawsBackground")
 
@@ -358,6 +359,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
         self.window = window
         self.webView = wv
+    }
+
+    @objc private func pinchSea(_ gesture: NSMagnificationGestureRecognizer) {
+        guard isInteractive, gesture.state == .began || gesture.state == .changed else { return }
+        let point = gesture.location(in: webView)
+        let y = webView.isFlipped ? point.y : webView.bounds.height - point.y
+        let factor = max(0.1, 1 + gesture.magnification)
+        gesture.magnification = 0
+        send(.magnify, [factor, point.x, y])
     }
 
     private func setupStatusBarMenu() {
@@ -398,7 +408,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if controls.visiting && action != .switchTribe { return }
         switch action {
         case .switchTribe, .setBiome, .setArchStyle, .setTimeMode, .setSeason, .setAutoSeason,
-             .setWallpaperQuality, .setWallpaperFraming, .setLifePace:
+             .setWallpaperQuality, .setWallpaperFraming, .setLifePace, .setSeaStay:
             secondaryWebView?.evaluateJavaScript(script, completionHandler: nil)
         default: break
         }

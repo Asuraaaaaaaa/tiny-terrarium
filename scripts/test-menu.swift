@@ -292,6 +292,70 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
             !document.querySelector('.sea-hud') &&
               JSON.parse(window.__TERRARIUM__.snapshotForQuit()).seaView.zoom > 1
             """)
+        try await click("镜头与展示", "城镇近景", second.name)
+        try await wait("Town without landing") {
+            self.state?.activeTribeId == first.id && self.state?.seaFocus?.id == second.id && self.state?.seaFocus?.kind == "town"
+        }
+        try await js("window.__TERRARIUM__.setMode('interactive')")
+        try await expectJS("Town HUD", """
+            document.querySelector('.sea-presets button[aria-pressed=true]')?.textContent === '城镇近景'
+            """)
+        try await js("""
+            window.seaButton = text => [...document.querySelectorAll('.sea-hud button')].find(b=>b.textContent===text).click();
+            window.seaSave = () => JSON.parse(window.__TERRARIUM__.snapshotForQuit());
+            seaButton('机位')
+            """)
+        try await expectJS("Shelf opened", "!!document.querySelector('.sea-shelf form')")
+        try await js("seaButton('收藏当前')")
+        try await wait("Bookmark reaches menu") { self.state?.seaBookmarks.count == 1 }
+        let savedShot = state!.seaBookmarks[0]
+        try await js("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))")
+        try await expectJS("Escape dismisses shelf first", """
+            !!document.querySelector('.sea-hud') && !document.querySelector('.sea-shelf')
+            """)
+        try await js("document.querySelector('[aria-label=下一座岛]').click()")
+        try await expectJS("Hop without pinning", """
+            document.querySelectorAll('.sea-label')[2].getAttribute('aria-pressed') === 'true' &&
+            seaSave().seaView.focus.id === seaSave().tribes[1].id && workWorld().tribeId === seaSave().tribes[0].id
+            """)
+        try await js("window.__TERRARIUM__.setMode('wallpaper')")
+        try await click("镜头与展示", "单岛特写", first.name)
+        try await wait("Single island") { self.state?.seaFocus?.kind == "island" }
+        try await click("镜头与展示", "收藏机位", savedShot.name)
+        try await wait("Pinned bookmark") { self.state?.seaBookmarks.first?.checked == true }
+        try await expectJS("Bookmark contents", """
+            seaSave().seaView.zoom === seaSave().seaBookmarks[0].shot.zoom && !document.querySelector('.sea-hud')
+            """)
+        try await click("镜头与展示", "每岛停留", "60 秒")
+        try await wait("Stay duration") { self.state?.seaStay == 60 }
+        try await click("镜头与展示", "群岛巡游")
+        try await wait("Cruise from bookmark") { self.state?.wallpaperCruise == true }
+        try await expectJS("Crossing from selected island", "seaSave().seaView.leg?.id === seaSave().tribes[1].id")
+        try await click("镜头与展示", "群岛巡游")
+        try await wait("Paused camera, live simulation") { self.state?.seaPaused == true && self.state?.paused == false }
+        try await js("window.savedPhase=seaSave().seaView.leg.phase; void 0")
+        try await Task.sleep(nanoseconds: 200_000_000)
+        try await expectJS("Frozen camera", "seaSave().seaView.leg.phase === savedPhase")
+        try await click("镜头与展示", "群岛巡游")
+        try await expectJS("Journey resumes", "seaSave().seaView.leg.phase > savedPhase")
+        try await js("window.__TERRARIUM__.setMode('interactive')")
+        try await expectJS("Tour in interactive mode", "!!document.querySelector('.sea-actions')")
+        try await js("window.__TERRARIUM__.magnify(1.3,640,400)")
+        try await expectJS("Pinch interrupts preview, not pinned tour", """
+            document.querySelector('.sea-touring button').getAttribute('aria-pressed') === 'false' && seaSave().seaView.cruise
+            """)
+        try await js("seaButton('机位')")
+        try await expectJS("Saved entry", "!!document.querySelector('.sea-shot')")
+        try await js("document.querySelector('.sea-shot button[aria-label]').click()")
+        try await expectJS("Confirm removal", "!!document.querySelector('.sea-remove')")
+        try await js("document.querySelector('.sea-remove').click()")
+        try await wait("Bookmark removed") { self.state?.seaBookmarks.isEmpty == true }
+        try await js("window.__TERRARIUM__.setMode('wallpaper')")
+        try await expectJS("Removing a bookmark keeps the pinned journey", """
+            !document.querySelector('.sea-hud') && seaSave().seaView.cruise && seaSave().seaBookmarks.length === 0
+            """)
+        print("OK · previews, shelf, shortcuts, menu, pinch bridge and independent tour pause/resume")
+        try await click("镜头与展示", "群岛全景")
         try await click("镜头与展示", "群岛巡游")
         try await wait("Cruise") { self.state?.wallpaperFraming == "sea" && self.state?.wallpaperCruise == true }
         try await js("window.__TERRARIUM__.setMode('interactive')")

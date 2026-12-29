@@ -1,3 +1,4 @@
+import { DEFAULT_STAY, type SeaFocus, type SeaShot as Shot, type SeaStay } from '../world/seaViews';
 import { DISCOVERY_SITES, type RealmTribeSummary, type SeaView } from '../world/realm';
 import type { Point } from './terrainGeometry';
 
@@ -34,13 +35,18 @@ export function chart(tribes: MapTribe[]): Island[] {
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 const ease = (u: number) => u * u * (3 - 2 * u);
-type Shot = Point & { zoom: number };
+const copyShot = ({ x, y, zoom }: Shot): Shot => ({ x, y, zoom });
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+
+function aimedAt(shot: Shot, island: Island) {
+  return Math.abs(shot.x - island.x) <= 920 && Math.abs(shot.y - island.y) <= 500;
+}
 
 // A pin on a surviving island keeps its exact composition. A pin on the
 // departed island returns to the new overview, preserving the cruise setting.
 export function reframeAfterRemoval(view: SeaView, tribes: MapTribe[], id: string): SeaView {
   const island = chart(tribes).find(i => i.id === id);
-  if (!island || Math.abs(view.x - island.x) > 920 || Math.abs(view.y - island.y) > 500) return view;
+  if (!island || (!aimedAt(view, island) && view.leg?.id !== id && view.focus?.id !== id)) return view;
   const overview = new SeaCamera();
   overview.layout(tribes.filter(t => t.id !== id), 1, 1);
   return { ...overview.save(), cruise: view.cruise };
@@ -55,13 +61,15 @@ export class SeaCamera {
   private width = 1;
   private height = 1;
   private fit = 1;
-  private timer = 0;
-  private flight?: { to: Island; from: Shot; elapsed: number };
+  private flight?: { landing?: string; from: Shot; to: Shot; elapsed: number; duration: number };
+  private leg?: SeaView['leg'];
+  private focused?: SeaFocus;
   cruise = false;
 
   layout(tribes: MapTribe[], width: number, height: number) {
     if (this.width === width && this.height === height && tribes.length === this.islands.length &&
         tribes.every((t, i) => t.id === this.islands[i].id)) return;
+    const overview = this.target === this.frame;
     this.islands = chart(tribes);
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
@@ -71,12 +79,34 @@ export class SeaCamera {
     this.frame = { x: left + this.extent.x, y: top + this.extent.y, zoom: 1 };
     this.fit = Math.min(this.width * .94 / (2 * this.extent.x + 1840),
       this.height * .86 / (2 * this.extent.y + 1000));
-    if (this.target.zoom === 1 && !this.cruise) this.shot = this.target = this.frame;
+    if (overview && !this.leg && !this.flight) this.shot = this.target = this.frame;
+    if (this.focused) {
+      this.target = this.preset(this.focused);
+      if (this.flight) this.flight.to = this.target;
+      else this.shot = this.target;
+    }
   }
 
   get scale() { return this.fit * this.shot.zoom; }
-  get moving() { return this.cruise || !!this.flight || this.shot !== this.target; }
-  save(): SeaView { return { ...this.target, cruise: this.cruise }; }
+  get moving() { return (this.cruise && (this.leg?.phase ?? 0) < 1) || !!this.flight || this.shot !== this.target; }
+  get destination() { return this.leg?.id ?? this.focused?.id; }
+  get canResume() { return !this.cruise && !!this.leg; }
+  get focusKind() { return this.focused?.kind; }
+  get mode() { return this.cruise ? 'tour' : this.canResume ? 'paused' : this.focusKind ?? 'free'; }
+
+  save(): SeaView {
+    const view: SeaView = { ...this.snapshot(), cruise: this.cruise };
+    if (this.leg) view.leg = { ...this.leg, from: copyShot(this.leg.from) };
+    if (this.focused) view.focus = { ...this.focused };
+    return view;
+  }
+
+  snapshot() { return copyShot(this.target); }
+
+  nearest(point: Point = this.target) {
+    return this.islands.reduce<Island | undefined>((best, i) =>
+      !best || distance(i, point) < distance(best, point) ? i : best, undefined);
+  }
 
   private limit({ x, y, zoom }: Shot): Shot {
     // Leave room to compose around desktop icons even at the widest zoom.
@@ -89,9 +119,11 @@ export class SeaCamera {
 
   restore(view?: SeaView) {
     this.flight = undefined;
-    this.timer = 0;
+    this.focused = view?.focus;
+    this.leg = view?.leg && { ...view.leg, from: copyShot(view.leg.from) };
     this.cruise = !!view?.cruise;
-    this.shot = this.target = view ? this.limit(view) : this.frame;
+    this.shot = this.target = this.focused ? this.preset(this.focused) : view ? this.limit(view) : this.frame;
+    if (this.cruise && !this.leg) this.tour();
   }
 
   project(p: Point): Point {
@@ -107,6 +139,8 @@ export class SeaCamera {
   stop() {
     if (this.flight || this.cruise) this.target = this.shot;
     this.flight = undefined;
+    this.leg = undefined;
+    this.focused = undefined;
     this.cruise = false;
   }
 
@@ -131,44 +165,87 @@ export class SeaCamera {
       y: old.y + (py - this.height / 2) * shift });
   }
 
-  enter(id: string) {
-    this.stop();
-    const to = this.islands.find(i => i.id === id);
-    if (to) this.flight = { to, from: this.shot, elapsed: 0 };
+  private preset({ id, kind }: SeaFocus): Shot {
+    const island = this.islands.find(i => i.id === id);
+    if (!island) return this.frame;
+    const fitIsland = Math.min(this.width / 1860, this.height / 1060) / this.fit;
+    return { x: island.x, y: island.y - (kind === 'town' ? 85 : 0),
+      zoom: clamp(fitIsland * (kind === 'town' ? 2.1 : 1), 1, 8) };
   }
 
-  tour() {
+  focus(id: string, kind: SeaFocus['kind'], land = false) {
+    if (!this.islands.some(i => i.id === id)) return;
     this.stop();
+    this.focused = { id, kind };
+    this.target = this.preset(this.focused);
+    this.flight = { from: this.shot, to: this.target, elapsed: 0,
+      duration: land ? .72 : 1.15, landing: land ? id : undefined };
+  }
+
+  enter(id: string) { this.focus(id, 'island', true); }
+
+  recall(shot: Shot) {
+    this.stop();
+    this.target = this.limit(shot);
+    this.flight = { from: this.shot, to: this.target, elapsed: 0, duration: 1.15 };
+  }
+
+  tour(start?: string) {
+    if (!this.islands.length) return;
+    if (!this.leg || (start && this.leg.id !== start)) {
+      this.stop();
+      const id = this.islands.find(i => i.id === start)?.id ?? this.nearest()!.id;
+      const to = this.preset({ id, kind: 'island' });
+      const arrived = distance(this.shot, to) < .1 && Math.abs(this.shot.zoom - to.zoom) < .001;
+      this.target = this.shot;
+      this.leg = { id, phase: arrived ? 1 : 0, from: copyShot(this.shot) };
+    }
     this.cruise = true;
-    this.timer = 0;
   }
 
-  // Only a completed, explicit landing can change the active settlement.
-  advance(dt: number, paused: boolean): string | undefined {
+  pauseTour() { this.cruise = false; }
+
+  private passage(from: Shot, to: Shot, progress: number): Shot {
+    const u = ease(progress);
+    const span = distance(from, to);
+    const middle = Math.min(from.zoom, to.zoom, Math.max(1, 2.35 - span / 4100));
+    // Pull out before crossing a long channel. At midpoint both shores are
+    // visible even when the journey began at street level.
+    const arc = ease(clamp((span - 400) / 1200, 0, 1)) * Math.sin(Math.PI * u) ** 2;
+    const direct = from.zoom + (to.zoom - from.zoom) * u;
+    return { x: from.x + (to.x - from.x) * u, y: from.y + (to.y - from.y) * u,
+      zoom: direct + (middle - direct) * arc };
+  }
+
+  // Only an explicit landing may change the active settlement. Preview,
+  // bookmark recall and timed crossings share the same continuous sea.
+  advance(dt: number, paused: boolean, stay: SeaStay = DEFAULT_STAY): string | undefined {
     const flight = this.flight;
     if (flight) {
       flight.elapsed += dt;
-      const u = ease(Math.min(1, flight.elapsed / .72));
-      const { from, to } = flight;
-      const z = Math.min(8, Math.min(this.width / 1730, this.height / 930) / this.fit);
-      this.shot = this.target = {
-        x: from.x + (to.x - from.x) * u, y: from.y + (to.y - from.y) * u,
-        zoom: from.zoom + (z - from.zoom) * u * u,
-      };
-      if (u === 1) {
+      if (flight.elapsed >= flight.duration) {
         this.flight = undefined;
-        return to.id;
+        this.shot = this.target;
+        return flight.landing;
       }
-    } else if (this.cruise && this.islands.length) {
+      this.shot = this.passage(flight.from, flight.to, flight.elapsed / flight.duration);
+    } else if (this.cruise && this.leg && this.islands.length) {
       if (paused) return;
-      this.timer += dt;
-      const visit = this.timer / 28;
-      const i = Math.floor(visit) % this.islands.length;
-      const a = this.islands[i], b = this.islands[(i + 1) % this.islands.length];
-      const u = ease(clamp((visit % 1 - .18) / .82, 0, 1));
-      const zoom = 2.58 - Math.sin(u * Math.PI) * 1.12;
-      this.target = { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, zoom };
-      this.approach(1 - Math.exp(-dt * .64));
+      const leg = this.leg;
+      const index = this.islands.findIndex(i => i.id === leg.id);
+      if (index < 0) { this.stop(); this.tour(); return; }
+      const to = this.preset({ id: leg.id, kind: 'island' });
+      if (leg.phase < 1) {
+        const duration = clamp(distance(leg.from, to) / 290, 4, 17);
+        leg.phase = Math.min(1, leg.phase + dt / duration);
+        this.shot = this.target = this.passage(leg.from, to, leg.phase);
+      } else {
+        leg.phase += dt / stay;
+        if (leg.phase >= 2) {
+          const next = this.islands[(index + 1) % this.islands.length];
+          this.leg = { id: next.id, from: copyShot(this.shot), phase: 0 };
+        }
+      }
     } else if (this.shot !== this.target) {
       this.approach(1 - Math.exp(-dt * 15));
     }

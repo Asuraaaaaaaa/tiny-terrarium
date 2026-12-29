@@ -7,6 +7,12 @@ struct MenuSnapshot: Decodable {
         let id, name: String
         let era: Int
     }
+    struct SeaFocus: Decodable { let id, kind: String }
+    struct SeaBookmark: Decodable { let id, name: String; let checked: Bool }
+    let seaStay: Int
+    let seaPaused: Bool
+    let seaFocus: SeaFocus?
+    let seaBookmarks: [SeaBookmark]
     struct Miracle: Decodable {
         let id, title, symbol, hint: String
     }
@@ -28,6 +34,7 @@ final class TerrariumMenu: NSObject, NSMenuDelegate {
     enum Web: String {
         case switchTribe, setLifePace, setWallpaperQuality, setWallpaperFraming, setArchStyle, setBiome
         case setTimeMode, setSeason, setAutoSeason, toggleRealWeather, setWallpaperCruise
+        case applySeaCamera, setSeaStay, magnify
         case setPaused, togglePomodoro, triggerEvent, setMuted, exportRealm, resetWorld, openPanel
 
         func script(_ args: [Any]) -> String? {
@@ -200,10 +207,34 @@ final class TerrariumMenu: NSObject, NSMenuDelegate {
 
     private func camera(_ w: MenuSnapshot, _ host: System) {
         let menu = group(root, "镜头与展示", "viewfinder")
+        let available = !w.guest && !w.protectedSave
+        let sea = w.wallpaperFraming == "sea"
+        let running = sea && w.wallpaperCruise
         item(menu, "群岛全景 · \(w.tribes.count) 个部落", .web(.setWallpaperFraming, ["sea"]),
-             checked: !w.wallpaperCruise && w.wallpaperFraming == "sea", enabled: !w.guest && !w.protectedSave)
-        item(menu, "群岛巡游", .web(.setWallpaperFraming, ["seaTour"]),
-             checked: w.wallpaperCruise && w.wallpaperFraming == "sea", enabled: !w.guest && !w.protectedSave)
+             checked: sea && !running && !w.seaPaused && w.seaFocus == nil && !w.seaBookmarks.contains(where: { $0.checked }),
+             enabled: available)
+        if available {
+            for (title, kind) in [("单岛特写", "island"), ("城镇近景", "town")] {
+                let list = group(menu, title)
+                for t in w.tribes {
+                    item(list, t.name, .web(.applySeaCamera, [kind, t.id]),
+                         checked: w.seaFocus?.id == t.id && w.seaFocus?.kind == kind)
+                }
+            }
+            let shelf = group(menu, "收藏机位", "camera")
+            if w.seaBookmarks.isEmpty { item(shelf, "在群岛互动模式的「机位」中收藏") }
+            for b in w.seaBookmarks {
+                item(shelf, b.name, .web(.applySeaCamera, ["bookmark", b.id]), checked: b.checked)
+            }
+        }
+        item(menu, running ? "群岛巡游 · 暂停巡游" : w.seaPaused ? "群岛巡游 · 继续巡游" : "群岛巡游",
+             .web(.setWallpaperFraming, ["seaTour"]), checked: running, enabled: available)
+        if available {
+            let stay = group(menu, "每岛停留 · \(w.seaStay) 秒")
+            for seconds in [8, 25, 60] {
+                item(stay, "\(seconds) 秒", .web(.setSeaStay, [seconds]), checked: w.seaStay == seconds)
+            }
+        }
         menu.addItem(.separator())
         item(menu, "单岛全景（含外海灯塔）", .web(.setWallpaperFraming, ["overview"]),
              checked: !w.wallpaperCruise && w.wallpaperFraming == "overview")
