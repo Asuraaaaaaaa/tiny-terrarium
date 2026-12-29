@@ -656,6 +656,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         } else if action == "stateSync" {
             if let data = try? JSONSerialization.data(withJSONObject: dict),
                let status = try? JSONDecoder().decode(MenuSnapshot.self, from: data) {
+                if let secondaryWebView, !status.guest, !status.protectedSave,
+                   controls.populationCap != status.populationCap,
+                   let script = TerrariumMenu.Web.setPopulationCap.script([status.activeTribeId, status.populationCap]) {
+                    secondaryWebView.evaluateJavaScript(script, completionHandler: nil)
+                }
                 controls.update(status)
             }
         }

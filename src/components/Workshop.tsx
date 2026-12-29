@@ -365,7 +365,7 @@ export default function Workshop(props:Props) {
           <PlanArt world={w} kind={id}/>
           <strong>{BUILDING_NAMES[id]}</strong><small>木 {wood}　石 {stone}</small></button>;
       })}</div>}
-      {tab===3 && <p>选中建筑后点空地施工。时代 7 开拓新区后，居民也会用余料沿街增建。</p>}
+      {tab===3 && <p>选中建筑后点空地施工。时代 7 起，居民也会用余料建设老街和已开拓的街区。</p>}
       {tab===4 && <div className="work-row"><button onClick={()=>select({kind:'pick'})}>在地图上选建筑</button>
         <span>再点选空地。保留原有住户、等级和建造记录。</span></div>}
     </>;

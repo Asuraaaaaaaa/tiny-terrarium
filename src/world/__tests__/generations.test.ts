@@ -70,6 +70,26 @@ describe('后期定居与传承', () => {
     expect(w.villagers).toHaveLength(26);
   });
 
+  it('reserves the last place for a passenger and allows births after increasing the cap', () => {
+    const w = mature();
+    const [a,b] = w.villagers;
+    a.partnerName = b.name;
+    b.partnerName = a.name;
+    migrateKin(w);
+    houseFamilies(w);
+    vi.spyOn(Math, 'random').mockReturnValue(.03);
+    w.populationCap = 27;
+    w.incomingResidents = 1;
+    processLifeCycleDay(w,false);
+    expect(w.villagers).toHaveLength(26);
+    expect(invite(w,green(w),'builder')).toContain('暂无');
+    expect(maybeInviteSettler(w)).toBe(false);
+    w.populationCap = 28;
+    processLifeCycleDay(w,false);
+    expect(w.villagers).toHaveLength(27);
+    expect(w.villagers.at(-1)?.stage).toBe('child');
+  });
+
   it('passes on a trait and a family generation and develops a gifted child’s craft', () => {
     const w = mature();
     const [a, b] = w.villagers;

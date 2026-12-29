@@ -82,6 +82,10 @@ describe('群岛往来', () => {
     person.friends = [w.villagers[0].name];
     w.villagers[0].friends = [person.name];
     visit(realm,w,dest.id,'gift');
+    dest.worldJson = JSON.stringify({ ...remote(), populationCap: before.villagers.length });
+    expect(visit(realm,w,dest.id,'settle')).toContain('暂无');
+    expect(w.villagers).toContain(person);
+    dest.worldJson = JSON.stringify({ ...remote(), populationCap: before.villagers.length + 1 });
     expect(visit(realm,w,dest.id,'settle')).toContain('渡海人');
     expect(w.villagers).toHaveLength(n-1);
     expect(w.villagers[0].friends).not.toContain('渡海人');
@@ -94,6 +98,8 @@ describe('群岛往来', () => {
     const switched = switchActiveTribeInRealm(saved.realm,saved.activeWorld,dest.id)!;
     expect(saved.realm.voyages?.[0].elapsed).toBe(8);
     expect(switched.world.incomingResidents).toBe(1);
+    // A smaller cap applies to new departures, not people already at sea.
+    switched.world.populationCap = before.villagers.length;
     const secondLoad = hydrateRealmFromJson(serializeRealm(saved.realm,switched.world))!;
     expect(secondLoad.activeWorld.incomingResidents).toBe(1);
     expect(advanceVoyages(saved.realm,switched.world,120)).toBe(true);

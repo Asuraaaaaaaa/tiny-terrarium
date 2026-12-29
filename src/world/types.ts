@@ -605,6 +605,7 @@ export interface ShootingStar {
 export interface WorldState {
   // Derived from the shared fleet when loading a settlement, never exported in a bottle.
   incomingResidents?: number;
+  populationCap?: number;
   crisis: CrisisState;
   society: Society;
   version: 3;
@@ -690,6 +691,7 @@ export interface WorldState {
 }
 
 export interface SerializedWorldV3 {
+  populationCap?: number;
   crisis?: CrisisState;
   society?: Society;
   version: 3;

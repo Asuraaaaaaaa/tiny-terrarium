@@ -1,4 +1,5 @@
 import { frontierLevel } from './frontier';
+import { populationCap, tribeSizes } from './tribeSize';
 import { resolveNeighborhood } from './mapGen';
 import type { Building, Villager, WorldState } from './types';
 
@@ -22,13 +23,16 @@ export function populationRoom(w: WorldState) {
     Math.max(0, Math.min(4, land, Math.floor(upgraded / 3), beds - 26, food));
   const level = frontierLevel(w);
   const ready = level && !w.crisis.active && w.society.rating >= 35 && w.resources.food >= 55;
-  const ceiling = ready ? Math.max(26 + bonus, Math.min([30, 44, 58, 72][level], beds)) : 26 + bonus;
+  const capacity = ready ? Math.max(26 + bonus, Math.min(tribeSizes[level].limit, beds)) : 26 + bonus;
+  const ceiling = Math.min(capacity, populationCap(w));
   const reserved = w.incomingResidents ?? 0;
   const limit = Math.max(0, ceiling - reserved);
   const automatic = Math.max(0, Math.min(beds, ceiling) - reserved);
   // Preserve the pre-expansion allowance for litters. Never evict pets during a shortage.
   const petLimit = ready ? [14, 17, 20, 24][level] : BASE_PET_LIMIT + Math.floor(bonus / 2);
-  return { beds, limit, automatic, petLimit };
+  // A tighter admission policy alone is not an incentive to move away.
+  const housing = Math.max(0, Math.min(beds, capacity) - reserved);
+  return { beds, limit, automatic, housing, petLimit };
 }
 
 export function residents(w: WorldState, b: Building) {

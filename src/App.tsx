@@ -1,6 +1,7 @@
 import { advanceVoyages, usesPort, type Voyage } from './world/voyages';
 import { pickVessel, vesselPosition } from './render/voyageCourse';
 import { extendTerritory } from './world/frontier';
+import { populationCap, validPopulationCap } from './world/tribeSize';
 import { SeaHud } from './components/SeaHud';
 import { BOOKMARK_LIMIT, DEFAULT_STAY, STAYS, type SeaBookmark, type SeaFocus, type SeaStay } from './world/seaViews';
 import { reframeAfterRemoval, SeaCamera } from './render/seaCamera';
@@ -109,6 +110,7 @@ declare global {
       setMode: (mode: AppMode) => void;
       setPaused: (paused: boolean) => void;
       setLifePace: (pace: LifePace) => void;
+      setPopulationCap: (tribeId: string, limit: number) => void;
       setWallpaperQuality: (quality: WallpaperQuality) => void;
       setWallpaperFraming: (framing: WallpaperFraming | 'sea' | 'seaTour') => void;
       setSeaStay: (seconds: SeaStay) => void;
@@ -478,6 +480,19 @@ export function App() {
     syncHudFromWorld(w);
     syncNativeSummary(w);
   }, [safePersist, syncHudFromWorld, syncNativeSummary]);
+
+  const setPopulationCap = useCallback((tribeId: string, limit: number) => {
+    const w = worldRef.current;
+    if (!w || w.tribeId !== tribeId || ownWorldBackupRef.current || protectedSave.current ||
+        !validPopulationCap(limit) || populationCap(w) === limit) return;
+    w.populationCap = limit;
+    if (!atSea.current && w.wallpaperFraming === 'overview' && !w.wallpaperCruise && !cinemaRef.current &&
+        !followRef.current && !followPetRef.current) fitCameraToUnlocked(false);
+    if (window.__DISK_STORE__ === 'secondary') return;
+    safePersist(w);
+    syncHudFromWorld(w);
+    syncNativeSummary(w);
+  }, [fitCameraToUnlocked, safePersist, syncHudFromWorld, syncNativeSummary]);
 
   const handleSetTimeMode = useCallback(
     (timeMode: TimeMode, fixedHour?: number) => {
@@ -980,6 +995,7 @@ export function App() {
       setBiome: biome => updatePreferences({ biome }),
       setArchStyle: archStyle => updatePreferences({ archStyle }),
       setLifePace: lifePace => updatePreferences({ lifePace }),
+      setPopulationCap,
       setWallpaperQuality: wallpaperQuality => updatePreferences({ wallpaperQuality }),
       setWallpaperFraming: handleSetFraming,
       setSeaStay, applySeaCamera,
@@ -1320,6 +1336,7 @@ export function App() {
     handleResetWorldNow,
     enterWallpaper,
     updatePreferences,
+    setPopulationCap,
     handleExportRealm,
     handleSetCruise,
     handleSetMuted,
@@ -1407,7 +1424,10 @@ export function App() {
     }
     const oldZoom = cam.targetZoom;
     const factor = e.deltaY > 0 ? 0.9 : 1.11;
-    const nextZoom = Math.max(0.45, Math.min(2.8, oldZoom * factor));
+    const floor = oldZoom * factor < .45 && canvas && worldRef.current
+      ? Math.min(.45, computeWallpaperCamera(canvas.clientWidth, canvas.clientHeight, worldRef.current, 'overview').zoom)
+      : .45;
+    const nextZoom = Math.max(floor, Math.min(2.8, oldZoom * factor));
     if (canvas && nextZoom !== oldZoom) {
       // Anchor zoom directly under the user's cursor!
       const rect = canvas.getBoundingClientRect();
@@ -2131,6 +2151,7 @@ export function App() {
             onCivic={action => {
               const w = worldRef.current;
               if (!w || protectedSave.current || ownWorldBackupRef.current) return;
+              if (action.type === 'size') return setPopulationCap(w.tribeId, action.limit);
               if (action.type === 'visit') {
                 const b = w.buildings.find(b => b.id === action.id);
                 if (!b) return;

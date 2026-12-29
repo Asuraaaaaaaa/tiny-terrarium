@@ -1,4 +1,5 @@
 import { planTownStreet, townNames } from './town';
+import { populationCap, sizeLevel } from './tribeSize';
 import { extendTerritory, extensions, frontierLevel } from './frontier';
 import { workSuspended } from './hazards';
 import { expectantCouple, homes, houseFamilies, populationRoom } from './households';
@@ -394,7 +395,7 @@ export function planNextCivilizationStep(world: WorldState): void {
   const houses = world.buildings.filter((b) => b.kind === 'house');
 
   // Finish the sky wonder before assigning crews to district projects.
-  const level = world.era === 7 ? frontierLevel(world) : 0;
+  const level = world.era === 7 ? Math.min(frontierLevel(world), sizeLevel(world)) : 0;
   if (level && !world.crisis.active && wood >= 24 && stone >= 10) {
     const neighborhoods = extensions.slice(0,level).map(site => {
       const local = world.buildings.filter(b => tileAt(world,b.gx,b.gy)?.frontier === site.id);
@@ -477,7 +478,7 @@ export function planNextCivilizationStep(world: WorldState): void {
   }
 
   // Street infill uses spare supplies after homes, food and essential services.
-  if (level && activeSites.length === 0) {
+  if (world.era === 7 && activeSites.length === 0) {
     const plan = planTownStreet(world);
     if (plan) {
       for (const t of plan.lane) t.roadLevel = 2;
@@ -575,7 +576,9 @@ export function planNextCivilizationStep(world: WorldState): void {
     (world.era >= 4 && houses.some((h) => h.progress >= 1 && h.level === 3)) ||
     (world.era >= 5 && houses.some((h) => h.progress >= 1 && h.level === 4)) ||
     (world.era >= 6 && houses.some((h) => h.progress >= 1 && h.level === 5));
-  if (houses.length < maxHouses && wood >= 12 && !waitingUpgrade) {
+  // Three homes still allow a small settlement to progress beyond era 3.
+  const neededHomes = Math.max(3, Math.ceil(populationCap(world) / 2));
+  if (houses.length < Math.min(maxHouses, neededHomes) && wood >= 12 && !waitingUpgrade) {
     const zones: IslandZone[] = world.unlockedZones.filter((z) => z !== 'sky_isle');
     const pickZone = zones[houses.length % zones.length];
     const spot = findBuildSite(world, 'house', { zone: pickZone, nearCenter: true, minBuildingDist: 2.3 });

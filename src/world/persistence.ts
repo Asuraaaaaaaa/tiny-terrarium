@@ -1,3 +1,4 @@
+import { validPopulationCap } from './tribeSize';
 import { restoreSociety } from './society';
 import { restoreCrisis } from './hazards';
 import type { menuSnapshot } from '../engine/menuSnapshot';
@@ -119,6 +120,7 @@ export async function exportBlobFile(blob: Blob, name: string): Promise<boolean>
 
 export function serializeWorld(world: WorldState, now = Date.now()): string {
   const payload: SerializedWorldV3 = {
+    populationCap: world.populationCap,
     crisis: world.crisis,
     society: world.society,
     petMemories: world.petMemories,
@@ -282,6 +284,7 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
     const gridView = { tiles: v3.tiles, gridW: v3.gridW, gridH: v3.gridH };
     const dayStamp = (day?: number) => day && Number.isSafeInteger(day) && day > 0 && day <= v3.dayCount ? day : undefined;
     const world: WorldState = {
+      populationCap: validPopulationCap(v3.populationCap) ? v3.populationCap : undefined,
       lastArrivalDay: dayStamp(v3.lastArrivalDay),
       petMemories: Array.isArray(v3.petMemories) ? v3.petMemories.filter(p => p && dayStamp(p.day) &&
         typeof p.name === 'string' && (p.owner === null || typeof p.owner === 'string') &&

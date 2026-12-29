@@ -16,6 +16,23 @@
   padding: 10px 13px;
 }
 .civic-score strong { font-size: 16px; color: var(--accent); }
+.tribe-size { border-bottom: 1px solid #b2dfbe33; padding-bottom: 8px; margin-bottom: 8px; }
+.tribe-size b { color: var(--accent); font-size: 15px; }
+.tribe-size form { display: flex; align-items: center; gap: 8px; }
+.tribe-size input {
+  width: 60px; padding: 4px 5px; text-align: center; font: inherit; color: var(--text-main);
+  background: #10151277; border: 1px solid #b2dfbe55; border-radius: 7px; color-scheme: dark;
+}
+.size-presets { display: grid; grid-template-columns: repeat(4,1fr); margin: 8px 0; gap: 6px; }
+.size-presets button {
+  background: #10151250; border: 1px solid #b2dfbe36; border-radius: 10px;
+  font: inherit; font-weight: 600; color: var(--text-main); padding: 6px 2px; cursor: pointer;
+}
+.size-presets small { display: block; color: var(--text-muted); font-weight: 400; font-size: 11px; }
+.size-presets button:hover { border-color: var(--accent); }
+.size-presets button[aria-pressed=true] { color: var(--accent); background: #68c78e26; border-color: var(--accent); }
+.size-warning { color: #ffd383; }
+@media (max-width: 490px) { .size-presets { grid-template-columns: repeat(2,1fr); } }
 .civic-score.low { --accent: #ffb090; background: #c96c4130; border-color: #f0b2714d; }
 .civic-bar { background: #10151277; border-radius: 4px; height: 5px; margin: 7px 0; overflow: hidden; }
 .civic-bar i { display: block; background: var(--accent); height: 100%; }

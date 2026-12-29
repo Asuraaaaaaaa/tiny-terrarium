@@ -1,5 +1,6 @@
 import { frontierStatus } from '../world/frontier';
 import { populationRoom } from '../world/households';
+import { MAX_POPULATION, MIN_POPULATION, populationCap, sizeLevel, tribeSizes, validPopulationCap } from '../world/tribeSize';
 import { useState, type ReactNode } from 'react';
 import { BookOpen, Hammer, MapPin, Sparkles } from 'lucide-react';
 import { buildingDisplayName } from '../world/civilization';
@@ -10,7 +11,45 @@ import type { WorldState } from '../world/types';
 import './civic.css';
 
 export type CivicAction = { type: 'repair' | 'visit'; id: string } | { type: 'start'; id: Work } |
-  { type: 'pause' | 'expand' } | { type: 'accept'; id: Chance };
+  { type: 'pause' | 'expand' } | { type: 'accept'; id: Chance } | { type: 'size'; limit: number };
+
+function TribeSizeSettings({ w, act }: { w: WorldState; act?: (action: CivicAction) => void }) {
+  const cap = populationCap(w);
+  const [draft, setDraft] = useState(String(cap));
+  const value = Number(draft);
+  const valid = validPopulationCap(value);
+  const grid = tribeSizes[sizeLevel({ populationCap: valid ? value : cap })].grid;
+  const reserved = w.incomingResidents ?? 0;
+  return <div className="tribe-size">
+    <div className="civic-line">
+      <b>{w.tribeName} · 人口上限 {cap} 人</b>
+      {act && <form onSubmit={e => {
+        e.preventDefault();
+        if (valid && value !== cap) act({ type: 'size', limit: value });
+      }}>
+        <label>自定义（{MIN_POPULATION}～{MAX_POPULATION}）<input type="number" aria-label="人口上限" min={MIN_POPULATION} max={MAX_POPULATION}
+          required value={draft} onChange={e => setDraft(e.target.value)}/> 人</label>
+        <button className="icon-btn" disabled={!valid || value === cap}>应用</button>
+      </form>}
+    </div>
+    {act && <div className="size-presets" role="group" aria-label="部落规模">
+      {tribeSizes.map(s => <button key={s.limit} type="button" aria-pressed={cap === s.limit}
+        onClick={() => { setDraft(String(s.limit)); act({ type: 'size', limit: s.limit }); }}>
+        {s.name} · {s.limit} 人<small>{s.grid} × {s.grid}</small>
+      </button>)}
+    </div>}
+    <div aria-live="polite">
+      {!valid ? <span className="size-warning">请输入 {MIN_POPULATION}～{MAX_POPULATION} 之间的整数。</span> :
+        <>{value !== cap ? '应用后' : ''}{w.gridW > grid
+          ? <>保留现有 {w.gridW} × {w.gridH} 领土和居民，停止开拓新区。</>
+          : <>最多开拓至 {grid} × {grid}，保留已有居民。</>}
+          上限越低，单岛全景占屏越小。</>}
+      {reserved > 0 && <div>已为在途的 {reserved} 人保留名额。</div>}
+      {w.villagers.length + reserved >= cap &&
+        <div className="size-warning">已达到人口上限，暂停出生、招募和新迁入。</div>}
+    </div>
+  </div>;
+}
 
 export function CivicPanel({ world: w, act, children }: {
   world: WorldState; act?: (action: CivicAction) => void; children: ReactNode;
@@ -38,8 +77,9 @@ export function CivicPanel({ world: w, act, children }: {
           s.rating >= 78 ? '产量提高一成' : '居民生活有序'}{s.harvestUntil > w.dayCount && ' · 稻种增产中'}</div>
     </section>
     <section className="civic-score">
+      <TribeSizeSettings key={populationCap(w)} w={w} act={act}/>
       <div className="civic-line"><strong>领土 {w.gridW} × {w.gridH} · 新区 {level}/3</strong>
-        <span>居民 {w.villagers.length}/{Math.max(room.limit,w.villagers.length)} · 猫狗 {w.pets.length}/{Math.max(room.petLimit,w.pets.length)}</span></div>
+        <span>居民 {w.villagers.length} 人 · 可再定居 {Math.max(0,room.automatic-w.villagers.length)} 人 · 猫狗 {w.pets.length}/{Math.max(room.petLimit,w.pets.length)}</span></div>
       {site && <div className="civic-line"><span>{site.name} · 木 {site.wood}、石 {site.stone} · {reason || '下次规划自动开拓'}</span>
         {act && <button className="icon-btn" disabled={!!reason} onClick={() => act({ type: 'expand' })}>立即开拓</button>}</div>}
       {!site && <div className="meta-line">东湾林场、南岸梯田和远岬新城已通路</div>}

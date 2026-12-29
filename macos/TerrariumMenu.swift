@@ -7,6 +7,12 @@ struct MenuSnapshot: Decodable {
         let id, name: String
         let era: Int
     }
+    struct TribeSize: Decodable {
+        let name: String
+        let limit, grid: Int
+    }
+    let populationCap: Int
+    let tribeSizes: [TribeSize]
     struct SeaFocus: Decodable { let id, kind: String }
     struct SeaBookmark: Decodable { let id, name: String; let checked: Bool }
     let seaStay: Int
@@ -34,7 +40,7 @@ final class TerrariumMenu: NSObject, NSMenuDelegate {
     enum Web: String {
         case switchTribe, setLifePace, setWallpaperQuality, setWallpaperFraming, setArchStyle, setBiome
         case setTimeMode, setSeason, setAutoSeason, toggleRealWeather, setWallpaperCruise
-        case applySeaCamera, setSeaStay, magnify
+        case applySeaCamera, setSeaStay, magnify, setPopulationCap
         case setPaused, togglePomodoro, triggerEvent, setMuted, exportRealm, resetWorld, openPanel
 
         func script(_ args: [Any]) -> String? {
@@ -61,6 +67,7 @@ final class TerrariumMenu: NSObject, NSMenuDelegate {
     private var receivedAt = Date()
     private var snapshot: MenuSnapshot?
     var visiting: Bool { snapshot?.guest == true }
+    var populationCap: Int? { snapshot?.populationCap }
 
     init(system: @escaping () -> System, perform: @escaping (Command) -> Void) {
         self.system = system
@@ -173,6 +180,17 @@ final class TerrariumMenu: NSObject, NSMenuDelegate {
         choices(pace, w.lifePace, .setLifePace, [
             ("steady", "日常　每 6 小时一岁"), ("long", "长伴　每 36 小时一岁"), ("rapid", "快速　每个村庄日一岁")
         ])
+        let sizes = group(menu, "部落规模 · 上限 \(w.populationCap) 人")
+        let editable = !w.guest && !w.protectedSave
+        item(sizes, "仅调整当前部落，保留现有居民与土地")
+        for s in w.tribeSizes {
+            item(sizes, "\(s.name)　\(s.limit) 人 · \(s.grid) × \(s.grid)",
+                 .web(.setPopulationCap, [w.activeTribeId, s.limit]),
+                 checked: s.limit == w.populationCap, enabled: editable)
+        }
+        sizes.addItem(.separator())
+        item(sizes, "自定义人数…", .web(.openPanel, ["charts"]),
+             checked: !w.tribeSizes.contains { $0.limit == w.populationCap }, enabled: editable)
         item(menu, "部落风云 · 灾害与演化模式…", .web(.openPanel, ["crisis"]))
         item(menu, "住户与家谱…", .web(.openPanel, ["families"]))
         item(menu, "文明发展 · " + w.civilization + "…", .web(.openPanel, ["charts"]))

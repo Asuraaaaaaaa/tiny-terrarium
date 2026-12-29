@@ -1,13 +1,14 @@
 import { addChronicle } from './chronicle';
 import { isWalkable } from './pathfinding';
+import { sizeLevel, tribeSizes } from './tribeSize';
 import type { Tile, WorldState } from './types';
 
 // Append rows and columns. Reuse settled tile objects and all grid addresses,
 // including existing routes, parks, bookmarks and construction sites.
 export const extensions = [
-  { id: 'east_grove', name: '东湾林场', size: 52, x: 43, y: 26, rx: 7, ry: 12, people: 24, era: 6, wood: 38, stone: 28 },
-  { id: 'south_fields', name: '南岸梯田', size: 62, x: 24, y: 49, rx: 13, ry: 10, people: 36, era: 7, wood: 52, stone: 40 },
-  { id: 'cape_town', name: '远岬新城', size: 72, x: 51, y: 51, rx: 15, ry: 13, people: 50, era: 7, wood: 68, stone: 52 },
+  { id: 'east_grove', name: '东湾林场', size: tribeSizes[1].grid, x: 43, y: 26, rx: 7, ry: 12, people: 24, era: 6, wood: 38, stone: 28 },
+  { id: 'south_fields', name: '南岸梯田', size: tribeSizes[2].grid, x: 24, y: 49, rx: 13, ry: 10, people: 36, era: 7, wood: 52, stone: 40 },
+  { id: 'cape_town', name: '远岬新城', size: tribeSizes[3].grid, x: 51, y: 51, rx: 15, ry: 13, people: 50, era: 7, wood: 68, stone: 52 },
 ] as const;
 
 export function frontierLevel(w: Pick<WorldState, 'gridW' | 'gridH'>) {
@@ -18,6 +19,7 @@ export function frontierStatus(w: WorldState) {
   const level = frontierLevel(w);
   const site = extensions[level];
   const reason = !site ? '三处新区已全部开拓' :
+    level >= sizeLevel(w) ? '人口上限需至少 ' + (tribeSizes[level].limit + 1) + ' 人' :
     w.gridW !== w.gridH || (!level && w.gridW !== 42) ? '此地形不支持扩建' :
     w.era < site.era || !w.unlockedZones.includes('south_harbor') || !w.unlockedZones.includes('east_farmland')
       ? '需要时代 ' + site.era + '、东岸和南港' :

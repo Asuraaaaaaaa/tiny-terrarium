@@ -380,11 +380,17 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
         try await js("window.__TERRARIUM__.setRuntimeState(false,true,true)")
         try await wait("Power") { self.state?.qualities.map(\.idle) == [3, 3, 3, 1] }
         check(state?.qualities.map(\.moving) == [6, 6, 6, 6], "Low power motion targets")
+        check(row(["世界管理", "部落规模", "大城"]).state == .on, "Default settlement size")
+        try await click("世界管理", "部落规模", "小村")
+        try await wait("Compact village") { self.state?.populationCap == 30 }
+        try await expectJS("Saved cap", "workWorld().populationCap === 30 && !document.querySelector('.modal-backdrop')")
         try await click("世界管理", "切换部落", second.name)
         try await wait("Second tribe") { self.state?.activeTribeId == second.id && self.state?.lifePace == "steady" }
+        check(state?.populationCap == 72, "Independent cap")
         check(state!.miracles[0].title != festival, "Tribe festival")
         try await click("世界管理", "切换部落", first.name)
         try await wait("Return to first") { self.state?.activeTribeId == first.id && self.state?.lifePace == "long" }
+        check(row(["世界管理", "部落规模", "小村"]).state == .on, "Restored village size")
         check(row(["性能与节能", "极省"]).state == .on && state?.season == "winter", "Tribe preferences")
         try await click("开始 25")
         try await wait("Start timer") { (self.state?.focusSeconds ?? 0) > 0 }
@@ -428,8 +434,25 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
                 return result as? Bool == true
             }
         }
-        try await click("世界管理", "文明发展")
+        try await click("世界管理", "部落规模", "自定义人数")
         try await expectJS("Town prosperity", "document.querySelector('.civic-score')?.innerText.includes('繁荣度')")
+        try await js("""
+            window.enterCap = value => {
+              const el = document.querySelector('.tribe-size input');
+              Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
+              el.dispatchEvent(new Event('input', { bubbles:true }));
+            };
+            enterCap('73')
+            """)
+        try await expectJS("Reject oversized cap", "document.querySelector('.tribe-size form button').disabled && workWorld().populationCap === 30")
+        try await js("enterCap('36')")
+        try await expectJS("Custom cap preview", "document.querySelector('.tribe-size').innerText.includes('应用后最多开拓至 52')")
+        try await js("document.querySelector('.tribe-size form button').click()")
+        try await wait("Saved custom cap") { self.state?.populationCap == 36 }
+        check(row(["世界管理", "部落规模", "自定义人数"]).state == .on, "Custom checkmark")
+        try await js("document.querySelectorAll('.size-presets button')[3].click()")
+        try await wait("Return to full size") { self.state?.populationCap == 72 }
+        print("OK · per-tribe cap, native presets, custom value, bounds and reset")
         try await js("document.querySelectorAll('.civic-tabs button')[1].click()")
         try await expectJS("Projects", "document.querySelectorAll('.civic-work').length === 3")
         try await js("document.querySelectorAll('.civic-tabs button')[2].click()")
@@ -505,6 +528,7 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
               world["tribeId"] as? String == first.id && world["wallpaperQuality"] as? String == "quiet",
               "Missing owner checkpoint")
         let duringVisit = saves
+        check(!row(["世界管理", "部落规模", "小村"]).isEnabled, "Guest size setting")
         for name in ["导出全部", "恢复备份", "重置全部"] {
             check(!row(["存档与备份", name]).isEnabled, "Guest access to \(name)")
         }

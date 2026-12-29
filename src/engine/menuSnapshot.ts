@@ -1,5 +1,6 @@
 import { DEFAULT_STAY } from '../world/seaViews';
 import { townStage } from '../world/society';
+import { populationCap, tribeSizes } from '../world/tribeSize';
 import { incidentLabel } from '../world/hazards';
 import { miracleMenu } from '../world/miracles';
 import { ERA_METADATA, SEASON_LABEL, type WallpaperQuality, type WorldState } from '../world/types';
@@ -27,6 +28,8 @@ export function menuSnapshot(w: WorldState, realm: RealmState, ctx: MenuContext)
     miracles: miracleMenu(w),
     civilization: `时代 ${w.era} ${ERA_METADATA[w.era].name} · ${townStage(w.society.rating)} ${w.society.rating}`,
     activeTribeId: realm.activeTribeId,
+    populationCap: populationCap(w),
+    tribeSizes,
     tribes: realm.tribes.map(t => ({
       id: t.id, name: t.name, era: !guest && t.id === w.tribeId ? w.era : t.era,
     })),

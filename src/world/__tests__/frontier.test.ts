@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeFitCameraForUnlocked, gridToIsoLocal } from '../../render/isoCamera';
+import { computeFitCameraForUnlocked, computeWallpaperCamera, gridToIsoLocal } from '../../render/isoCamera';
 import { buildRiverBridge, placeProject, planNextCivilizationStep, unlockIslandZone } from '../civilization';
 import { invite } from '../companions';
 import { extendTerritory, extensions, frontierStatus } from '../frontier';
@@ -9,6 +9,8 @@ import { findPath } from '../pathfinding';
 import { hydrateWorldFromJson, serializeWorld } from '../persistence';
 import { spawnStrayPet } from '../pets';
 import { createShowcase } from '../showcase';
+import { populationCap, sizeLevel } from '../tribeSize';
+import { SHIFT_SECONDS, simulateOfflineProgress } from '../offlineSim';
 
 function village() {
   const w = createShowcase('xingqiong').activeWorld;
@@ -23,6 +25,67 @@ function village() {
 }
 
 describe('领土开拓', () => {
+  it('defaults old and invalid limits to the original scale', () => {
+    const raw = JSON.parse(serializeWorld(village()));
+    for (const cap of [undefined, null, 4, 73, 25.5, '30']) {
+      const loaded = hydrateWorldFromJson(JSON.stringify({ ...raw, populationCap: cap }))!;
+      expect(populationCap(loaded)).toBe(72);
+    }
+    expect([5,30,31,44,45,58,59,72].map(populationCap => sizeLevel({populationCap})))
+      .toEqual([0,0,1,1,2,2,3,3]);
+  });
+
+  it.each([[26,42],[30,42],[31,52],[44,52],[45,62],[58,62],[59,72]])(
+    'limits automatic and manual expansion at %i people to a %i grid', (cap, grid) => {
+      const w = village();
+      w.populationCap = cap;
+      for (let i = 0; i < 95; i++) {
+        w.dayCount++;
+        w.resources.wood = w.resources.stone = w.resources.food = 260;
+        planNextCivilizationStep(w);
+        for (const b of w.buildings) if (b.progress < 1) finishConstruction(w,b);
+      }
+      expect(w.gridW).toBe(grid);
+      expect(w.villagers).toHaveLength(cap);
+      if (grid === 42) expect(w.buildings.some(b => b.kind === 'bakery')).toBe(true);
+      const stock = { ...w.resources };
+      if (grid < 72) expect(frontierStatus(w).reason).toContain('人口上限');
+      expect(extendTerritory(w)).toBe(false);
+      expect(w.resources).toEqual(stock);
+      const restored = hydrateWorldFromJson(serializeWorld(w))!;
+      expect(populationCap(restored)).toBe(cap);
+      simulateOfflineProgress(restored, restored.lastSavedAt + 36 * SHIFT_SECONDS * 1000, true);
+      expect(restored.villagers.length).toBeLessThanOrEqual(cap);
+      expect(restored.gridW).toBe(grid);
+    });
+
+  it('keeps developed land and families when shrinking, refits small screens and can expand again', () => {
+    const w = village();
+    expect(extendTerritory(w)).toBe(true);
+    const t = w.tiles.find(t => t.unlocked && t.terrain === 'grass' && !t.buildingId)!;
+    for (let i = w.villagers.length; i < 36; i++) invite(w,t,'farmer');
+    expect(w.villagers).toHaveLength(36);
+    w.customWallpaperCamera = {panX:10, panY:21, zoom:1.6};
+    const large = computeWallpaperCamera(800,480,w,'overview');
+    w.populationCap = 18;
+    const restored = hydrateWorldFromJson(serializeWorld(w))!;
+    expect(restored.gridW).toBe(52);
+    expect(restored.villagers.map(v => v.id)).toEqual(w.villagers.map(v => v.id));
+    expect(restored.buildings.map(b => b.id)).toEqual(w.buildings.map(b => b.id));
+    expect(invite(restored,t,'farmer')).toContain('暂无');
+    expect(extendTerritory(restored)).toBe(false);
+    expect(computeWallpaperCamera(800,480,restored,'custom')).toEqual(w.customWallpaperCamera);
+    const fit = computeWallpaperCamera(800,480,restored,'overview');
+    expect(fit.zoom).toBeLessThan(large.zoom);
+    for (const t of restored.tiles.filter(t => t.unlocked)) {
+      const {ix,iy} = gridToIsoLocal(t.gx,t.gy,t.elevation,restored.gridW,restored.gridH);
+      if (Math.abs(ix+fit.panX)*fit.zoom>400 || Math.abs(iy+fit.panY)*fit.zoom>225) throw Error('offscreen tile');
+    }
+    restored.populationCap = 45;
+    expect(extendTerritory(restored)).toBe(true);
+    expect(restored.gridW).toBe(62);
+  });
+
   it('waits for peace, food, materials and prosperity without spending or moving anyone', () => {
     const w = village(), tiles = w.tiles, people = w.villagers;
     w.resources.food = 94;

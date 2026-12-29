@@ -1,4 +1,5 @@
 import { extensions, frontierLevel, reachableTiles } from './frontier';
+import { sizeLevel } from './tribeSize';
 import { tileAt } from './mapGen';
 import { findPath, isWalkable } from './pathfinding';
 import type { BuildingKind, Tile, Villager, WorldState } from './types';
@@ -138,9 +139,11 @@ function shopLot(w: WorldState, shop: Shop, reachable: Set<Tile>, hub: { gx: num
 }
 
 export function planTownStreet(w: WorldState) {
-  const level = frontierLevel(w);
-  if (!level || w.era < 7 || w.crisis.active || w.resources.food < 80 || w.society.rating < 55) return;
-  const next = extensions[level];
+  const target = sizeLevel(w);
+  const level = Math.min(frontierLevel(w), target);
+  // A village that stays on the original island can still grow its old street.
+  if ((!level && target > 0) || w.era < 7 || w.crisis.active || w.resources.food < 80 || w.society.rating < 55) return;
+  const next = level < target ? extensions[level] : undefined;
   const spareWood = w.resources.wood - 25 - (next?.wood ?? 0);
   const spareStone = w.resources.stone - 20 - (next?.stone ?? 0);
   const requests = quarters.filter((q, i) => !q.id || i < level)

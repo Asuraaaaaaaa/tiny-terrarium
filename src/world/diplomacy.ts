@@ -116,7 +116,7 @@ export function visit(realm: RealmState, w: WorldState, destination: string, act
     change = 15;
   } else {
     if (peaceful || w.dayCount < 5 || other.dayCount < 5 || other.villagers.length < 7) return '对方或本村处于休养期，暂缓往来。';
-    const overcrowded = w.villagers.length >= populationRoom(w).automatic || w.society.rating < 35;
+    const overcrowded = w.villagers.length >= populationRoom(w).housing || w.society.rating < 35;
     const moving = action === 'settle' || (!w.society.stayLocal && overcrowded && r.trust >= 55 && Math.random() < .38);
     const who = moving && r.trust >= 55 && resettle(realm, w, other, slot.name);
     if (who) {

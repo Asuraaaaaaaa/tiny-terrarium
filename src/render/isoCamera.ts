@@ -1,4 +1,5 @@
 import { getUnlockedBounds, tileAt } from '../world/mapGen';
+import { MAX_POPULATION, populationCap } from '../world/tribeSize';
 import type { WallpaperFraming, WorldState } from '../world/types';
 
 export const TILE_W = 54;
@@ -62,7 +63,7 @@ export function computeFitCameraForUnlocked(
 
   const fitX = (viewW * 0.94) / diamondW;
   const fitY = (viewH * 0.92) / diamondH;
-  const zoom = Math.max(0.55, Math.min(1.65, Math.min(fitX, fitY) * 1.06));
+  const zoom = Math.min(1.65, Math.min(fitX, fitY) * 1.06);
 
   return {
     panX: -isoCenterX,
@@ -74,7 +75,7 @@ export function computeFitCameraForUnlocked(
 export function computeWallpaperCamera(
   viewW: number,
   viewH: number,
-  world: Pick<WorldState, 'tiles' | 'gridW' | 'gridH' | 'buildings' | 'wallpaperFraming' | 'customWallpaperCamera'>,
+  world: Pick<WorldState, 'tiles' | 'gridW' | 'gridH' | 'buildings' | 'wallpaperFraming' | 'customWallpaperCamera' | 'populationCap'>,
   framing: WallpaperFraming = world.wallpaperFraming ?? 'overview',
 ): { panX: number; panY: number; zoom: number } {
   if (framing === 'custom' && world.customWallpaperCamera) {
@@ -88,7 +89,12 @@ export function computeWallpaperCamera(
     }
   }
   const overview = computeFitCameraForUnlocked(viewW, viewH, world);
-  if (framing === 'overview') return overview;
+  if (framing === 'overview') {
+    // Leave more desktop around smaller villages. This is reversible even
+    // when a player has already developed the entire map.
+    const scale = 1 - (MAX_POPULATION - populationCap(world)) / 200;
+    return { ...overview, zoom: overview.zoom * scale };
+  }
 
   // Immersive full-bleed framing: zoom in ~30% so the village fills the desktop warmly
   // while nudging gently toward the settlement's active building centroid.
