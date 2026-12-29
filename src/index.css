@@ -74,33 +74,35 @@ body,
   position: absolute;
   top: calc(var(--safe-top, 16px) + 12px);
   left: 18px;
-  right: 124px;
+  right: 122px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .top-bar > .glass-pill {
-  max-width: 100%;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   white-space: nowrap;
 }
 
-@media (max-width: 1500px) {
-  .top-bar > .glass-pill {
-    gap: 5px;
-  }
-  .top-bar > .glass-pill > .icon-btn {
-    padding-inline: 5px;
-  }
+.top-status-pill {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
 }
 
-@media (max-width: 1350px) {
-  .top-bar .hud-res-chip {
-    display: none;
-  }
+.top-status-pill > * {
+  flex-shrink: 0;
+}
+
+.top-status-pill .alert-pill {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 164px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pinned-wallpaper-exit {
@@ -114,6 +116,7 @@ body,
   gap: 6px;
   padding: 8px 14px;
   border-radius: 999px;
+  white-space: nowrap;
   background: linear-gradient(135deg, rgba(235, 193, 114, 0.94), rgba(212, 158, 78, 0.94));
   color: #1f170d;
   border: 1px solid rgba(255, 240, 200, 0.72);
@@ -127,6 +130,82 @@ body,
 .pinned-wallpaper-exit:hover {
   transform: translateY(-1px);
   filter: brightness(1.06);
+}
+
+/* Tier 1 (14" MacBook Pro 1512px & 13" Air 1440px): compact padding, trim verbose suffixes & resource breakdown */
+@media (max-width: 1580px) {
+  .top-bar {
+    left: 14px;
+    right: 114px;
+    gap: 6px;
+  }
+  .top-bar > .glass-pill {
+    gap: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+  .top-bar > .glass-pill > .icon-btn {
+    padding: 4px 7px;
+  }
+  .top-bar .hud-res-chip,
+  .top-bar .era-name-suffix {
+    display: none;
+  }
+  .top-status-pill .alert-pill {
+    max-width: 136px;
+  }
+}
+
+/* Tier 2 (13" scaled 1280px & compact laptop displays): collapse secondary control labels to crisp icon buttons */
+@media (max-width: 1340px) {
+  .top-controls-pill .btn-label,
+  .top-bar .sea-label-suffix,
+  .top-bar .hud-pet-part {
+    display: none;
+  }
+  .top-controls-pill {
+    gap: 3px;
+    padding: 5px 8px;
+  }
+  .top-controls-pill > .icon-btn {
+    padding: 5px 6px;
+  }
+  .top-status-pill .alert-pill {
+    max-width: 116px;
+  }
+}
+
+/* Tier 3 (split-screen / narrow desktop windows <= 1080px): keep single row cleanly */
+@media (max-width: 1080px) {
+  .top-bar {
+    left: 10px;
+    right: 104px;
+  }
+  .top-bar .hud-day-chip,
+  .top-bar .era-level-part,
+  .top-bar .stat-divider {
+    display: none;
+  }
+  .pinned-wallpaper-exit {
+    right: 10px;
+    padding: 7px 11px;
+    font-size: 12px;
+  }
+}
+
+/* Tier 4 (ultra-narrow <= 820px fallback): clean stacked two-row layout without breaking button text */
+@media (max-width: 820px) {
+  .top-bar {
+    flex-wrap: wrap;
+    right: 10px;
+    row-gap: 6px;
+  }
+  .top-status-pill {
+    max-width: calc(100% - 96px);
+  }
+  .top-controls-pill {
+    max-width: 100%;
+  }
 }
 
 .cinema-tour-exit {
@@ -162,6 +241,7 @@ body,
 
 .top-controls-pill {
   position: relative;
+  flex: 0 0 auto;
 }
 
 .studio-popover {
@@ -326,6 +406,8 @@ body,
   padding: 5px 9px;
   border-radius: 999px;
   font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: all 0.16s ease;
   font-family: inherit;
@@ -364,7 +446,10 @@ body,
   position: absolute;
   top: calc(var(--safe-top, 16px) + 68px);
   right: 18px;
-  width: 288px;
+  width: 304px;
+  max-height: calc(100vh - var(--safe-top, 16px) - var(--safe-bottom, 16px) - 110px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -373,6 +458,7 @@ body,
 
 .panel-card {
   pointer-events: auto;
+  flex-shrink: 0;
   padding: 13px 15px;
   border-radius: 16px;
   background: var(--surface-strong);
@@ -402,6 +488,7 @@ body,
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   margin-bottom: 8px;
 }
 
@@ -411,6 +498,30 @@ body,
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.panel-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.panel-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.panel-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin: -2px 0 8px;
 }
 
 .color-dot {
@@ -418,14 +529,18 @@ body,
   height: 9px;
   border-radius: 50%;
   display: inline-block;
+  flex-shrink: 0;
 }
 
 .trait-tag {
   font-size: 10.5px;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: rgba(226, 176, 98, 0.22);
   color: #f3ce8d;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.4;
 }
 
 .trait-tag.subtle {

@@ -187,13 +187,9 @@ export function Inspector({
           <div className="panel-header">
             <div className="panel-title">
               <PawPrint size={14} color="#e5b567" />
-              {selectedPet.name}
-              <span className="trait-tag">{COAT_LABEL[selectedPet.coat]}</span>
-              <span className="trait-tag subtle">
-                {selectedPet.status === 'adopted' ? '家养宝贝' : '街头流浪'}
-              </span>
+              <span className="panel-name">{selectedPet.name}</span>
             </div>
-            <div style={{ display: 'flex', gap: 2 }}>
+            <div className="panel-header-actions">
               <button
                 type="button"
                 className={`icon-btn ${isFollowingPet ? 'active' : ''}`}
@@ -206,6 +202,12 @@ export function Inspector({
                 <X size={13} />
               </button>
             </div>
+          </div>
+          <div className="panel-tags">
+            <span className="trait-tag">{COAT_LABEL[selectedPet.coat]}</span>
+            <span className="trait-tag subtle">
+              {selectedPet.status === 'adopted' ? '家养宝贝' : '街头流浪'}
+            </span>
           </div>
           <div className="meta-line">
             {petStage(selectedPet)} · {selectedPet.age} 岁 · <strong>{NEIGHBORHOOD_META[selectedPet.neighborhood].name}</strong>
@@ -251,16 +253,9 @@ export function Inspector({
           <div className="panel-header">
             <div className="panel-title">
               <span className="color-dot" style={{ background: selectedVillager.tunicColor }} />
-              {selectedVillager.name}
-              {selectedVillager.honorTitle && <span className="trait-tag master">「{selectedVillager.honorTitle}」</span>}
-              <span className="trait-tag">{roleLabel(selectedVillager.role)}</span>
-              {selectedVillager.skillXp >= 100 && (
-                <span className="trait-tag master" title="大师级工匠，建造效率 +45%">
-                  <Award size={10} /> 大师
-                </span>
-              )}
+              <span className="panel-name">{selectedVillager.name}</span>
             </div>
-            <div style={{ display: 'flex', gap: 2 }}>
+            <div className="panel-header-actions">
               <button
                 type="button"
                 className={`icon-btn ${isFollowing ? 'active' : ''}`}
@@ -274,6 +269,15 @@ export function Inspector({
                 <X size={13} />
               </button>
             </div>
+          </div>
+          <div className="panel-tags">
+            {selectedVillager.honorTitle && <span className="trait-tag master">「{selectedVillager.honorTitle}」</span>}
+            <span className="trait-tag">{roleLabel(selectedVillager.role)}</span>
+            {selectedVillager.skillXp >= 100 && (
+              <span className="trait-tag master" title="大师级工匠，建造效率 +45%">
+                <Award size={10} /> 大师
+              </span>
+            )}
           </div>
 
           <div className="meta-line">
@@ -368,8 +372,10 @@ export function Inspector({
       {selectedBuilding && (
         <div className="panel-card">
           <div className="panel-header">
-            <div className="panel-title">{buildingDisplayName(selectedBuilding)}</div>
-            <div style={{ display: 'flex', gap: 2 }}>
+            <div className="panel-title">
+              <span className="panel-name">{buildingDisplayName(selectedBuilding)}</span>
+            </div>
+            <div className="panel-header-actions">
               <button
                 type="button"
                 className="icon-btn"

@@ -209,17 +209,20 @@ export function Toolbar({
   return (
     <>
       <div className="top-bar">
-        <div className="glass-pill">
+        <div className="glass-pill top-status-pill">
           <button
             type="button"
             className="era-pill era-pill-btn"
             onClick={onOpenWorldMap}
             title="部落往来、贸易、探索与切换"
           >
-            {hud.activeTribeEmblem} {hud.activeTribeName} · 时代 {hud.activeTribeEra} {ERA_METADATA[hud.activeTribeEra].name} ▾
+            <span className="era-tribe-name">{hud.activeTribeEmblem} {hud.activeTribeName}</span>
+            <span className="era-level-part"> · 时代 {hud.activeTribeEra}</span>
+            <span className="era-name-suffix"> {ERA_METADATA[hud.activeTribeEra].name}</span>
+            {' ▾'}
           </button>
           {onOpenSea && <button type="button" className="icon-btn open-sea" onClick={onOpenSea}
-            title="在同一片海上查看所有已发现的部落">群岛全景</button>}
+            title="在同一片海上查看所有已发现的部落">群岛<span className="sea-label-suffix">全景</span></button>}
           <button
             type="button"
             className="icon-btn season-btn"
@@ -242,13 +245,13 @@ export function Toolbar({
             {hud.timeMode === 'fixed' ? <Lock size={12} color="#f5cf84" /> : <Sun size={13} color="#e5b567" />}
             <strong>{hud.clock}</strong>
           </span>
-          <span className="stat-chip muted">D{hud.dayCount}</span>
+          <span className="stat-chip muted hud-day-chip">D{hud.dayCount}</span>
           <span className="stat-divider" />
           <span
             className="stat-chip"
-            title={`已解锁 ${hud.unlockedZoneCount}/5 岛 · 木 ${hud.wood} / 石 ${hud.stone} / 粮 ${hud.food} / 药 ${hud.herbs} / 晶 ${hud.crystal}`}
+            title={`已解锁 ${hud.unlockedZoneCount}/5 岛 · ${hud.villagerCount}人 ${hud.petCount}宠 · 木 ${hud.wood} / 石 ${hud.stone} / 粮 ${hud.food} / 药 ${hud.herbs} / 晶 ${hud.crystal}`}
           >
-            {hud.villagerCount}人 · {hud.petCount}宠
+            {hud.villagerCount}人<span className="hud-pet-part"> · {hud.petCount}宠</span>
           </span>
           <span
             className="stat-chip muted hud-res-chip"
@@ -307,7 +310,7 @@ export function Toolbar({
             title="电影巡游（纯享屏保：隐藏全部 UI 慢镜巡览全岛，按 C / Esc 退出）"
           >
             <Sparkles size={13} />
-            巡游
+            <span className="btn-label">巡游</span>
           </button>
 
           <span className="stat-divider" />
@@ -319,7 +322,7 @@ export function Toolbar({
             title="《微境社区早报》：查看各小区邻里八卦、社区评比与猫狗萌宠趣闻"
           >
             <Newspaper size={13} />
-            早报
+            <span className="btn-label">早报</span>
           </button>
 
           <button
@@ -329,7 +332,7 @@ export function Toolbar({
             title={`微境邮局与藏馆：查看居民寄来的明信片并回信（已收集 ${hud.relicCount}/16 件奇物）`}
           >
             <Mail size={13} />
-            邮局
+            <span className="btn-label">邮局</span>
             {hud.unreadPostcards > 0 && <span className="unread-dot">{hud.unreadPostcards}</span>}
           </button>
 
@@ -340,7 +343,7 @@ export function Toolbar({
             title="小镇年鉴：居民花名册改名授勋、家族血脉树、兴衰曲线、部落风云与漂流瓶分享"
           >
             <Users size={13} />
-            年鉴
+            <span className="btn-label">年鉴</span>
           </button>
 
           <button
@@ -359,7 +362,7 @@ export function Toolbar({
             title={hud.pomodoroActive ? '结束本轮专注并清零计时' : '开始 25 分钟专注，居民施工加速，完成后全镇放烟花'}
           >
             <Timer size={13} />
-            {hud.pomodoroActive ? hud.pomodoroText : '专注'}
+            {hud.pomodoroActive ? hud.pomodoroText : <span className="btn-label">专注</span>}
           </button>
 
           <span className="stat-divider" />
