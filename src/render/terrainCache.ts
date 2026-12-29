@@ -44,6 +44,10 @@ export interface WaterfrontReflection {
 // terrain, roads, mature trees, and completed static buildings bake into one
 // composite layer so large Era-7 cities cost a single drawImage per frame.
 export class TerrainCache {
+  // A distant settlement flattens windmills, scaffolds and swaying trees
+  // into the same depth pass. Only its transparent composite stays resident.
+  constructor(private readonly miniature = false) {}
+
   private landscape = layer();
   private composite = layer();
   private tiles?: Tile[];
@@ -65,7 +69,7 @@ export class TerrainCache {
   private buildingIndexKey = '';
 
   public setPixelBudget(maxPixels: number, retainLandscape = true): void {
-    const next = Math.max(1_600_000, Math.min(7_200_000, maxPixels));
+    const next = Math.max(this.miniature ? 320_000 : 1_600_000, Math.min(7_200_000, maxPixels));
     this.keepLandscapeCache = retainLandscape;
     if (!retainLandscape && this.landscape.canvas.width > 0) {
       this.landscape.canvas.width = 0;
@@ -126,6 +130,9 @@ export class TerrainCache {
     this.lastPlantCheck = world.elapsed;
     this.lightStep = quarterHour;
     if (this.computeBuildingsSig(world, nightFactor) !== this.buildingsSig) return true;
+    // Miniatures intentionally include young plants and burning trees.
+    // Their mere presence is not a reason to repaint the entire coastline.
+    if (this.miniature) return false;
     for (const t of this.staticPlants) {
       if (t.buildingId || !t.resource || t.resource.burning > 0 || t.resource.growth < 1) return true;
     }
@@ -256,7 +263,7 @@ export class TerrainCache {
 
     const dynamicObstacles: Array<{ gx: number; gy: number }> = [];
     for (const b of world.buildings) {
-      if (isDynamicBuilding(b)) dynamicObstacles.push(b);
+      if (!this.miniature && isDynamicBuilding(b)) dynamicObstacles.push(b);
     }
 
     type BakeItem =
@@ -272,7 +279,7 @@ export class TerrainCache {
       }
     }
     for (const b of world.buildings) {
-      if (isDynamicBuilding(b)) continue;
+      if (!this.miniature && isDynamicBuilding(b)) continue;
       const t = tileAt(world, b.gx, b.gy);
       if (!t?.unlocked) continue;
       bakeQueue.push({ kind: 'building', depth: b.gx + b.gy + 0.35, building: b, tile: t });
@@ -293,7 +300,7 @@ export class TerrainCache {
       } else if (entry.kind === 'plant') {
         const tile = entry.tile;
         const r = tile.resource!;
-        if (r.growth < 1 || r.burning > 0 || (r.type === 'tree' && (strongWind || blocksDynamic(tile.gx, tile.gy)))) {
+        if (!this.miniature && (r.growth < 1 || r.burning > 0 || (r.type === 'tree' && (strongWind || blocksDynamic(tile.gx, tile.gy))))) {
           if (r.type === 'tree') dynamicObstacles.push(tile);
           continue;
         }

@@ -1,0 +1,80 @@
+.sea-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  color: #fff2dc;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.sea-bar, .sea-label {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  background: linear-gradient(130deg, rgba(52,47,40,.93), rgba(27,29,29,.93));
+  border: 1px solid #f3d09685;
+  box-shadow: inset 0 1px #fff1cb16, 0 5px 18px #132b3545;
+  pointer-events: auto;
+  border-radius: 24px;
+  padding: 5px;
+  gap: 4px;
+  white-space: nowrap;
+}
+.sea-hud button { font: inherit; color: inherit; cursor: pointer; }
+.sea-bar button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  min-height: 31px;
+  border-radius: 18px;
+  border: 1px solid transparent;
+  background: transparent;
+}
+.sea-bar button:hover, .sea-bar button[aria-pressed=true] {
+  border-color: #f1bc6e75;
+  background: #f5c97919;
+  color: #ffda94;
+}
+.sea-hud strong { font-family: "Songti SC", serif; font-size: 16px; color: #ffdeaa; letter-spacing: 1px; }
+.sea-heading { left: 20px; top: 18px; gap: 9px; padding-left: 15px; }
+.sea-heading > svg, .sea-actions svg { color: #e5be84; }
+.sea-heading > span { color: #d6c7ad; font-size: 12px; }
+.sea-heading button { background: #f0ddbf14; }
+.sea-actions { top: 18px; right: 20px; }
+.sea-zoom { flex-direction: column; right: 20px; bottom: 26px; }
+.sea-label {
+  top: 0;
+  left: 0;
+  padding: 5px 11px;
+  font-size: 12px;
+  gap: 6px;
+  max-width: 180px;
+  overflow: hidden;
+  opacity: .94;
+}
+.sea-label[hidden] { display: none; }
+.sea-label:hover, .sea-label[aria-pressed=true] {
+  color: #482f1b;
+  background: linear-gradient(180deg,#fff0c9,#e8be7c);
+  border-color: #fff2d3;
+  opacity: 1;
+}
+.sea-dock { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); }
+.sea-info { position: relative; gap: 12px; padding: 11px 15px; border-radius: 22px; }
+.sea-emblem { font-size: 25px; }
+.sea-info small { color: #e4c79e; margin-left: 10px; font-size: 11px; }
+.sea-info > div > div { color: #ddcdb6; font-size: 12px; margin-top: 3px; }
+.sea-info .sea-land { color: #412d18; background: #f1cb8c; font-weight: bold; min-height: 36px; padding: 0 16px; }
+.sea-info .sea-land:hover { color: #382514; background: #ffe2a6; }
+.sea-hint { text-align: center; margin-top: 8px; font-size: 12px; color: #fff8e9; text-shadow: 0 1px 4px #0c3038, 0 1px 2px #0c3038; }
+@media (max-width: 770px) {
+  .sea-heading > span, .sea-heading strong { display: none; }
+  .sea-heading { left: 6px; }
+  .sea-actions { right: 6px; }
+  .sea-bar button { padding: 0 6px; }
+  .sea-label { padding: 3px 6px; }
+  .sea-zoom { bottom: 110px; right: 8px; }
+  .sea-info { gap: 6px; padding: 8px; }
+}

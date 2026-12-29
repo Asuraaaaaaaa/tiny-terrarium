@@ -3,6 +3,13 @@
 import AppKit
 import WebKit
 
+final class MenuTestPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+    // Keep page scheduling active behind the desktop without moving the panel above it.
+    override var occlusionState: NSWindow.OcclusionState { .visible }
+}
+
 private func check(_ condition: Bool, _ message: String) {
     if !condition { print("FAIL · " + message); exit(1) }
 }
@@ -71,6 +78,17 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
             """,
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), configuration: config)
+        let rect = web.frame
+        let panel = MenuTestPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.ignoresMouseEvents = true
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.stationary, .ignoresCycle, .transient]
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+        panel.contentView = web
+        panel.setFrame(rect, display: true)
+        panel.orderBack(nil)
+        defer { panel.orderOut(nil) }
         web.load(URLRequest(url: URL(string: "terrarium://app/index.html?mode=wallpaper")!))
 
         func wait(_ what: String, until done: () async throws -> Bool) async throws {
@@ -247,6 +265,49 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
         try await expectJS("Workshop released", "!document.querySelector('.workshop, .picker-popover, .finish-clip, .top-controls-pill')")
         print("OK · six workshop sections, viewpoint, garden stroke, undo and wallpaper teardown")
         print("OK · symbols, sound toggle and two-way toolbar sync")
+        try await click("镜头与展示", "群岛全景")
+        try await wait("Sea wallpaper") { self.state?.wallpaperFraming == "sea" }
+        try await expectJS("No overlays on desktop", """
+            !document.querySelector('.sea-hud,.work-dock') &&
+                JSON.parse(window.__TERRARIUM__.snapshotForQuit()).seaView.zoom === 1
+            """)
+        try await js("window.__TERRARIUM__.setMode('interactive')")
+        try await expectJS("Five island labels", """
+            document.querySelectorAll('.sea-label').length === 5 && !document.querySelector('.work-dock')
+            """)
+        try await js("""
+            document.querySelectorAll('.sea-label')[1].click();
+            window.seaCanvas = document.querySelector('.terrarium-canvas');
+            seaCanvas.dispatchEvent(new WheelEvent('wheel', {bubbles:true, clientX:465, clientY:315, deltaY:-100}));
+            void 0
+            """)
+        try await expectJS("Selecting does not switch tribe", """
+            document.querySelectorAll('.sea-label')[1].getAttribute('aria-pressed') === 'true' &&
+            workWorld().tribeId === 'tribe_qinglan'
+            """)
+        try await js("[...document.querySelectorAll('.sea-actions button')].find(b=>b.textContent==='设为壁纸').click()")
+        try await expectJS("Sea zoom persists separately", """
+            !document.querySelector('.sea-hud') &&
+              JSON.parse(window.__TERRARIUM__.snapshotForQuit()).seaView.zoom > 1
+            """)
+        try await click("镜头与展示", "群岛巡游")
+        try await wait("Cruise") { self.state?.wallpaperFraming == "sea" && self.state?.wallpaperCruise == true }
+        try await js("window.__TERRARIUM__.setMode('interactive')")
+        try await expectJS("Re-enter chart", "!!document.querySelector('.sea-hud')")
+        try await js("""
+            document.querySelectorAll('.sea-label')[1].dispatchEvent(new MouseEvent('dblclick', {bubbles:true}));
+            void 0
+            """)
+        try await wait("Land on second island") { self.state?.activeTribeId == second.id }
+        try await expectJS("Local tools on landing", """
+            document.querySelectorAll('.work-dock button').length === 6 && !document.querySelector('.sea-hud')
+            """)
+        try await js("window.__TERRARIUM__.setMode('wallpaper')")
+        try await click("镜头与展示", "单岛全景")
+        try await click("世界管理", "切换部落", first.name)
+        try await wait("Original island") { self.state?.activeTribeId == first.id && self.state?.wallpaperFraming != "sea" }
+        try await expectJS("Local camera restored", "!JSON.parse(window.__TERRARIUM__.snapshotForQuit()).seaView")
+        print("OK · archipelago, inspection, pinned framing, cruise, landing and local workshop")
         try await js("window.__TERRARIUM__.setRuntimeState(false,false,true)")
         try await wait("Battery") { self.state?.qualities.map(\.idle) == [15, 10, 3, 1] }
         check(row(["性能与节能", "均衡"]).title.contains("10 / 15 FPS"), "Battery targets")

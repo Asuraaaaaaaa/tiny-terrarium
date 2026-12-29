@@ -41,6 +41,14 @@ class SoundEngine {
     }
   }
 
+  // Background simulation is synchronous. Suppress event cues without
+  // suspending the foreground ambience or changing the user's mixer.
+  public silently(run: () => void): void {
+    const muted = this.muted;
+    this.muted = true;
+    try { run(); } finally { this.muted = muted; }
+  }
+
   public isMuted(): boolean {
     return this.muted;
   }

@@ -117,7 +117,7 @@ export async function exportBlobFile(blob: Blob, name: string): Promise<boolean>
   return true;
 }
 
-export function serializeWorld(world: WorldState): string {
+export function serializeWorld(world: WorldState, now = Date.now()): string {
   const payload: SerializedWorldV3 = {
     crisis: world.crisis,
     society: world.society,
@@ -171,7 +171,7 @@ export function serializeWorld(world: WorldState): string {
     customWallpaperCamera: world.customWallpaperCamera ?? null,
     wallpaperCruise: world.wallpaperCruise,
     pomodoroCompleted: world.pomodoro.completedCount,
-    lastSavedAt: Date.now(),
+    lastSavedAt: now,
   };
   return JSON.stringify(payload);
 }

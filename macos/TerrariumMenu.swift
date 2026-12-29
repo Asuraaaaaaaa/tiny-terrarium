@@ -200,7 +200,12 @@ final class TerrariumMenu: NSObject, NSMenuDelegate {
 
     private func camera(_ w: MenuSnapshot, _ host: System) {
         let menu = group(root, "镜头与展示", "viewfinder")
-        item(menu, "全景群岛（含外海灯塔）", .web(.setWallpaperFraming, ["overview"]),
+        item(menu, "群岛全景 · \(w.tribes.count) 个部落", .web(.setWallpaperFraming, ["sea"]),
+             checked: !w.wallpaperCruise && w.wallpaperFraming == "sea", enabled: !w.guest && !w.protectedSave)
+        item(menu, "群岛巡游", .web(.setWallpaperFraming, ["seaTour"]),
+             checked: w.wallpaperCruise && w.wallpaperFraming == "sea", enabled: !w.guest && !w.protectedSave)
+        menu.addItem(.separator())
+        item(menu, "单岛全景（含外海灯塔）", .web(.setWallpaperFraming, ["overview"]),
              checked: !w.wallpaperCruise && w.wallpaperFraming == "overview")
         item(menu, "满屏沉浸构图", .web(.setWallpaperFraming, ["immersive"]),
              checked: !w.wallpaperCruise && w.wallpaperFraming == "immersive")
@@ -209,7 +214,7 @@ final class TerrariumMenu: NSObject, NSMenuDelegate {
              checked: !w.wallpaperCruise && w.wallpaperFraming == "custom",
              enabled: w.hasCustomCamera)
         menu.addItem(.separator())
-        item(menu, "自动航拍巡游", .web(.setWallpaperCruise, [true]), checked: w.wallpaperCruise)
+        item(menu, "自动航拍巡游 · 单岛", .web(.setWallpaperCruise, [true]), checked: w.wallpaperCruise && w.wallpaperFraming != "sea")
         menu.addItem(.separator())
         let displays = group(menu, "选择显示器")
         if host.screens.count > 1 {

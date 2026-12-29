@@ -210,7 +210,7 @@ export function Minimap({
           type="button"
           className="realm-map-btn"
           onClick={onOpenWorldMap}
-          title="打开大世界版图，查看并切换全部独立部落（每个部落独立演进！）"
+          title="查看群岛、贸易与部落关系"
         >
           <Globe2 size={12} />
           <span>大世界 ({realmTribes.length}部落)</span>

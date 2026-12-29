@@ -13,6 +13,8 @@ interface WorldMapModalProps {
   relations?: Route[];
   stayLocal: boolean;
   onStayLocal: (stay: boolean) => void;
+  initialPartner?: string;
+  onOpenSea?: () => void;
   onDiscoverTribe?: () => void;
   onClose: () => void;
 }
@@ -34,6 +36,8 @@ export function WorldMapModal({
   tribes,
   activeTribeId,
   onSwitchTribe,
+  initialPartner,
+  onOpenSea,
   onDiscoverTribe,
   onExchange,
   relations,
@@ -41,7 +45,7 @@ export function WorldMapModal({
   onStayLocal,
   onClose,
 }: WorldMapModalProps) {
-  const [partner, setPartner] = useState('');
+  const [partner, setPartner] = useState(initialPartner ?? '');
   const [notice, setNotice] = useState('');
   const routes = tribes.filter(t => t.id !== activeTribeId);
   const routeTo = (id: string) => bond({ routes: relations }, activeTribeId, id);
@@ -56,13 +60,14 @@ export function WorldMapModal({
           <div>
             <div className="newspaper-title">
               <Globe2 size={17} color="#e5b567" />
-              微境大世界版图 · 多部落星海切换
+              大世界版图 · 部落往来
             </div>
             <div className="meta-line">
-              当前已发现 {tribes.length} 个部落 · 切换时结算离线进度
+              当前已发现 {tribes.length} 个部落 · 远方部落按班次发展
             </div>
           </div>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            {onOpenSea && <button type="button" className="icon-btn" onClick={onOpenSea}>群岛全景</button>}
             {onDiscoverTribe && tribes.length < 9 && (
               <button
                 type="button"

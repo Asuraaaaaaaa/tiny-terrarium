@@ -38,7 +38,17 @@ export interface RealmTribeSlot extends RealmTribeSummary {
   worldJson: string;
 }
 
+// World-space centre and magnification relative to fitting the entire sea.
+// Keep the wallpaper independent of each settlement's local camera.
+export interface SeaView {
+  x: number;
+  y: number;
+  zoom: number;
+  cruise: boolean;
+}
+
 export interface RealmState {
+  seaView?: SeaView;
   routes?: Route[];
   version: 4;
   activeTribeId: string;
@@ -227,6 +237,7 @@ export function summarizeWorldSlot(
   world: WorldState,
   mapX: number,
   mapY: number,
+  now = Date.now(),
 ): RealmTribeSlot {
   return {
     id: world.tribeId,
@@ -244,8 +255,8 @@ export function summarizeWorldSlot(
     unlockedZoneCount: world.unlockedZones.length,
     mapX,
     mapY,
-    lastSavedAt: Date.now(),
-    worldJson: serializeWorld(world),
+    lastSavedAt: now,
+    worldJson: serializeWorld(world, now),
   };
 }
 
@@ -318,6 +329,7 @@ export function serializeRealm(realm: RealmState, currentWorld: WorldState): str
     activeTribeId: currentWorld.tribeId,
     tribes: updatedTribes,
     routes: realm.routes,
+    seaView: realm.seaView,
   };
   return JSON.stringify(payload);
 }
@@ -373,10 +385,15 @@ export function hydrateRealmFromJson(raw: string): { realm: RealmState; activeWo
         if (t === activeSlot) activeWorld = world;
       }
       if (!activeWorld) return null;
+      const view = parsed.seaView;
+      const seaView = view && [view.x, view.y, view.zoom].every(Number.isFinite) &&
+        view.zoom >= 1 && view.zoom <= 8 && typeof view.cruise === 'boolean'
+        ? { x: view.x, y: view.y, zoom: view.zoom, cruise: view.cruise } : undefined;
       return {
         realm: {
           version: 4,
           activeTribeId: activeSlot.id,
+          seaView,
           routes: restoreRoutes(parsed.routes, new Set(tribes.map(t => t.id))),
           tribes,
         },
@@ -411,6 +428,15 @@ export function loadPersistedRealm(): ReturnType<typeof hydrateRealmFromJson> | 
   }
 }
 
+// The outer timestamp also excludes time spent on global pause. The inner
+// save can be newer in older archives. Never replay time from either clock.
+export function readNeighbor(slot: RealmTribeSlot): WorldState | null {
+  const world = hydrateWorldFromJson(slot.worldJson);
+  if (!world || world.tribeId !== slot.id) return null;
+  if (Number.isFinite(slot.lastSavedAt)) world.lastSavedAt = Math.max(world.lastSavedAt, slot.lastSavedAt);
+  return world;
+}
+
 export function switchActiveTribeInRealm(
   realm: RealmState,
   currentWorld: WorldState,
@@ -425,8 +451,8 @@ export function switchActiveTribeInRealm(
   const targetSlot = realm.tribes.find((t) => t.id === targetTribeId);
   if (!targetSlot) return null;
 
-  const nextWorld = hydrateWorldFromJson(targetSlot.worldJson);
-  if (!nextWorld || nextWorld.tribeId !== targetTribeId) return null;
+  const nextWorld = readNeighbor(targetSlot);
+  if (!nextWorld) return null;
 
   // Save the outgoing tribe only after the destination is known to be valid.
   const curIdx = realm.tribes.findIndex((t) => t.id === currentWorld.tribeId);

@@ -111,6 +111,7 @@ interface ToolbarProps {
   onOpenCrisis: () => void;
   onOpenNewspaper: () => void;
   onOpenPostOffice: () => void;
+  onOpenSea?: () => void;
   onOpenWorldMap: () => void;
   onJumpToActiveEvent: () => void;
   onJumpToCeremony: () => void;
@@ -172,6 +173,7 @@ export function Toolbar({
   onOpenCrisis,
   onOpenNewspaper,
   onOpenPostOffice,
+  onOpenSea,
   onOpenWorldMap,
   onJumpToActiveEvent,
   onJumpToCeremony,
@@ -212,10 +214,12 @@ export function Toolbar({
             type="button"
             className="era-pill era-pill-btn"
             onClick={onOpenWorldMap}
-            title="点击打开「微境大世界版图」，切换查看其他完全独立的部落世界！"
+            title="部落往来、贸易、探索与切换"
           >
             {hud.activeTribeEmblem} {hud.activeTribeName} · 时代 {hud.activeTribeEra} {ERA_METADATA[hud.activeTribeEra].name} ▾
           </button>
+          {onOpenSea && <button type="button" className="icon-btn open-sea" onClick={onOpenSea}
+            title="在同一片海上查看所有已发现的部落">群岛全景</button>}
           <button
             type="button"
             className="icon-btn season-btn"
@@ -475,7 +479,7 @@ export function Toolbar({
                   onClick={() => onSetFraming('overview')}
                   title="完整呈现群岛全景与外海灯塔航线"
                 >
-                  全景群岛
+                  单岛全景
                 </button>
                 <button
                   type="button"

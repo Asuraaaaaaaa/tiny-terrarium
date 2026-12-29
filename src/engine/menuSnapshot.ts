@@ -34,9 +34,9 @@ export function menuSnapshot(w: WorldState, realm: RealmState, ctx: MenuContext)
     timeMode: w.timeMode,
     lifePace: w.lifePace,
     wallpaperQuality: w.wallpaperQuality,
-    wallpaperFraming: w.wallpaperFraming ?? 'overview',
+    wallpaperFraming: !guest && realm.seaView ? 'sea' : w.wallpaperFraming ?? 'overview',
     hasCustomCamera: Boolean(w.customWallpaperCamera),
-    wallpaperCruise: w.wallpaperCruise,
+    wallpaperCruise: !guest && realm.seaView ? realm.seaView.cruise : w.wallpaperCruise,
     syncRealWeather: w.syncRealWeather,
     power: lowPower ? '系统低电量' : onBattery ? '电池供电' : '外接电源',
     qualities: (Object.keys(qualities) as WallpaperQuality[]).map(id => {

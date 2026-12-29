@@ -7,7 +7,9 @@ import { buildingDisplayName, evaluateEraProgress, planNextCivilizationStep } fr
 import { addChronicle, advanceDayAndSeason, processLifeCycleDay, runStorytellerBeat } from './storyteller';
 import { SEASON_LABEL, type OfflineReport, type WorldState } from './types';
 
-export function simulateOfflineProgress(world: WorldState, nowMs = Date.now()): OfflineReport | null {
+export const SHIFT_SECONDS = 480;
+
+export function simulateOfflineProgress(world: WorldState, nowMs = Date.now(), background = false): OfflineReport | null {
   const diffMs = nowMs - (world.lastSavedAt || nowMs);
   const elapsedMinutes = Math.floor(diffMs / 60000);
   if (elapsedMinutes < 2) return null;
@@ -15,10 +17,10 @@ export function simulateOfflineProgress(world: WorldState, nowMs = Date.now()): 
   // Keep partial shifts between visits. One shift lasts eight minutes, six
   // shifts make a village day. Bound unattended changes to six village days.
   const seconds = diffMs / 1000;
-  const total = world.offlineSeconds + Math.min(36 * 480, seconds);
-  const firstShift = Math.floor(world.offlineSeconds / 480);
-  const ticks = Math.floor(total / 480) - firstShift;
-  world.offlineSeconds = total % (6 * 480);
+  const total = world.offlineSeconds + Math.min(36 * SHIFT_SECONDS, seconds);
+  const firstShift = Math.floor(world.offlineSeconds / SHIFT_SECONDS);
+  const ticks = Math.floor(total / SHIFT_SECONDS) - firstShift;
+  world.offlineSeconds = total % (6 * SHIFT_SECONDS);
   const startDay = world.dayCount;
   const before = { ...world.resources };
 
@@ -72,6 +74,11 @@ export function simulateOfflineProgress(world: WorldState, nowMs = Date.now()): 
     }
   }
 
+  world.lastSavedAt = nowMs;
+  // Neighbouring islands have not been visited. Do not flood the journal
+  // with a "welcome back" report for every shift in the background.
+  if (background) return null;
+
   const daysPassed = world.dayCount - startDay;
   const summaryLines: string[] = [];
   const labels = { wood: '木材', stone: '石料', food: '粮食', herbs: '草药', crystal: '水晶' };
@@ -85,7 +92,7 @@ export function simulateOfflineProgress(world: WorldState, nowMs = Date.now()): 
       : incident.phase === 'rebuilding' ? '居民仍在重建' : '居民仍在救援';
     summaryLines.push(hazards[incident.kind].name + ' · ' + progress);
   }
-  if (seconds > 36 * 480) summaryLines.push('本次离线生产与季节最多结算 6 个村庄日，日常与长伴模式的年龄最多推进 48 小时。');
+  if (seconds > 36 * SHIFT_SECONDS) summaryLines.push('本次离线生产与季节最多结算 6 个村庄日，日常与长伴模式的年龄最多推进 48 小时。');
   if (completedNames.length > 0) {
     summaryLines.push(`落成 / 升级：${Array.from(new Set(completedNames)).slice(0, 4).join('、')}`);
   }
@@ -115,6 +122,5 @@ export function simulateOfflineProgress(world: WorldState, nowMs = Date.now()): 
     summaryLines,
   };
   world.offlineReport = report;
-  world.lastSavedAt = nowMs;
   return report;
 }

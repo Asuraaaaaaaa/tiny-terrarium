@@ -578,7 +578,7 @@ function drawOuterVessel(
   ctx.restore();
 }
 
-function drawSeaGulls(
+export function drawSeaGulls(
   ctx: CanvasRenderingContext2D,
   viewW: number,
   viewH: number,
