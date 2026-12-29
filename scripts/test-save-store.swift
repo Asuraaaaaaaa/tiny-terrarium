@@ -24,6 +24,18 @@ import Foundation
         try primary!.save(a)
         try primary!.save(b)
         try primary!.save(c, checkpoint: true)
+        // A slot cache hit still validates the outer envelope and manifests.
+        let missingPort = #"{"id":"ferry","from":"tribe_qinglan","to":"lost","kind":"trade","elapsed":6,"duration":32,"cargo":{"food":4}}"#
+        let invalid = [
+            c.replacingOccurrences(of: #""era":1"#, with: #""era":9"#),
+            c.replacingOccurrences(of: #"\"gx\":0"#, with: #"\"gx\":1"#),
+            #"{"voyages":["# + missingPort + "]," + c.dropFirst()
+        ]
+        for value in invalid {
+            precondition(value != c)
+            do { try primary!.save(value); fatalError("cache skipped validation") } catch {}
+            precondition(primary!.snapshot == c)
+        }
         do { try primary!.save("invalid"); fatalError("accepted invalid save") } catch {}
         let onDisk = try String(contentsOf: file, encoding: .utf8)
         precondition(onDisk == c)

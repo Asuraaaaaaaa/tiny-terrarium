@@ -1,4 +1,4 @@
-import type { NeighborhoodId, WorldState } from './types';
+import { NEIGHBORHOOD_META, type NeighborhoodId, type WorldState } from './types';
 
 export const works = {
   canals: { name: '梯田水渠', days: 9, wood: 9, stone: 6, effect: '日常粮食产量提高两成', stages: ['勘察水源', '开凿渠道', '引水灌田'] },
@@ -64,7 +64,7 @@ export function restoreSociety(s: Society | undefined, day: number, sites: Set<s
   for (const k of ['lastVisit','lastMove','lastGift','lastDay'] as const) {
     if (valid(s[k], day, 1)) town[k] = s[k];
   }
-  if (s.quarter && ['hearth_square','riverside_lane','east_terrace','south_watertown','north_ridge'].includes(s.quarter)) {
+  if (s.quarter && Object.hasOwn(NEIGHBORHOOD_META, s.quarter)) {
     town.quarter = s.quarter;
   }
   town.pause = s.pause === true;

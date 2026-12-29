@@ -1,3 +1,4 @@
+import { voyageTitle, type Voyage } from '../world/voyages';
 import { useEffect, useRef, useState } from 'react';
 import {
   Camera, ChevronLeft, ChevronRight, Compass, Expand, Map, Minus, Monitor,
@@ -15,6 +16,7 @@ interface SeaHudProps {
   active: string;
   selected: string;
   routes?: Route[];
+  voyages?: Voyage[];
   camera: SeaCamera;
   painter: Archipelago;
   paused: boolean;
@@ -29,7 +31,7 @@ interface SeaHudProps {
   onMap: () => void;
 }
 
-export function SeaHud({ tribes, active, selected, routes, camera, painter, paused,
+export function SeaHud({ tribes, active, selected, routes, voyages, camera, painter, paused,
   stay, onStay, bookmarks, onBookmarks, onChange, onPause, onPin, onExit, onMap }: SeaHudProps) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
@@ -93,6 +95,7 @@ export function SeaHud({ tribes, active, selected, routes, camera, painter, paus
 
   if (!town) return null;
   const route = bond({ routes }, active, town.id);
+  const ship = voyages?.find(v => v.id === camera.following);
   const tourLabel = camera.cruise ? '暂停巡游' : camera.canResume ? '继续巡游' : '巡游';
   const fallback = () => {
     const here = tribes.find(t => t.id === camera.nearest()?.id);
@@ -115,9 +118,16 @@ export function SeaHud({ tribes, active, selected, routes, camera, painter, paus
       ))}
       <div className="sea-bar sea-heading">
         <Compass size={19}/><strong>群岛全景</strong>
-        <span>{tribes.length} 个部落 · {tribes.reduce((n, t) => n + t.villagerCount, 0)} 人</span>
+        <span>{tribes.length} 个部落 · {tribes.reduce((n, t) => n + t.villagerCount, 0)} 人
+          {voyages?.some(v => v.passenger) && ` · ${voyages.filter(v => v.passenger).length} 人在途`}</span>
         <button onClick={onMap}><Map size={15}/>部落往来</button>
       </div>
+      {ship && <div className="sea-bar sea-voyage">
+        <Sailboat size={16}/>
+        <span>{voyageTitle(ship, tribes)}</span>
+        <strong>{ship.waiting ? '等待靠岸' : paused ? '已暂停' : Math.ceil(ship.duration - ship.elapsed) + ' 秒'}</strong>
+        <button onClick={() => { camera.overview(); onChange(); }}>结束跟船</button>
+      </div>}
       <div className="sea-bar sea-actions">
         <button onClick={onPause} title={paused ? '继续世界时间' : '暂停世界时间'}>{paused ? <Play size={15}/> : <Pause size={15}/>}</button>
         <div className="sea-touring">

@@ -66,7 +66,10 @@ export type NeighborhoodId =
   | 'riverside_lane'
   | 'east_terrace'
   | 'south_watertown'
-  | 'north_ridge';
+  | 'north_ridge'
+  | 'east_grove'
+  | 'south_fields'
+  | 'cape_town';
 
 export const NEIGHBORHOOD_META: Record<
   NeighborhoodId,
@@ -76,6 +79,9 @@ export const NEIGHBORHOOD_META: Record<
   riverside_lane: { name: '溪畔花巷小区', tag: '文艺慢活', color: '#e898b6', vibe: '赏花遛猫、溪边发呆' },
   east_terrace: { name: '东岸风车别院', tag: '田园牧歌', color: '#8ec970', vibe: '麦田丰收、遛狗看风车' },
   south_watertown: { name: '南港水乡坊', tag: '商贸八卦', color: '#70c4df', vibe: '商船快讯、画舫听风' },
+  east_grove: { name: '东湾林场', tag: '林间作坊', color: '#77cfac', vibe: '植树、木雕和松果集市' },
+  south_fields: { name: '南岸梯田', tag: '稻浪麦香', color: '#e8c865', vibe: '开渠、插秧和丰收宴' },
+  cape_town: { name: '远岬新城', tag: '远航归来', color: '#80bdf2', vibe: '海图、远洋来信和码头夜市' },
   north_ridge: { name: '北崖松风里', tag: '工匠极客', color: '#a59ee8', vibe: '矿崖打铁、蒸汽奇想' },
 };
 
@@ -167,6 +173,7 @@ export type Garden = 'cherry' | 'maple' | 'pine' | 'ginkgo' | 'lavender' | 'sunf
 export type District = 'residential' | 'commercial' | 'agricultural';
 
 export interface Tile {
+  frontier?: 'east_grove' | 'south_fields' | 'cape_town';
   garden?: Garden;
   district?: District;
   boardwalk?: boolean;
@@ -594,6 +601,8 @@ export interface ShootingStar {
 }
 
 export interface WorldState {
+  // Derived from the shared fleet when loading a settlement, never exported in a bottle.
+  incomingResidents?: number;
   crisis: CrisisState;
   society: Society;
   version: 3;

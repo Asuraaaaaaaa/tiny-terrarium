@@ -1,3 +1,4 @@
+import { advanceVoyages } from '../voyages';
 import { exchangeGoods } from '../exchange';
 import { buildingDesign } from '../../render/villageArt';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -238,7 +239,10 @@ describe('local character and exchange', () => {
     const target = realm.tribes[1];
     const before = JSON.parse(target.worldJson);
     const food = w.resources.food, herbs = w.resources.herbs;
-    expect(exchangeGoods(realm, w, target.id)).toContain('已签收');
+    expect(exchangeGoods(realm, w, target.id)).toContain('已启航');
+    expect(w.resources.herbs).toBe(herbs);
+    expect(JSON.parse(target.worldJson).resources.food).toBe(before.resources.food);
+    expect(advanceVoyages(realm,w,120)).toBe(true);
     const after = JSON.parse(target.worldJson);
     expect(after.lastSavedAt).toBe(before.lastSavedAt);
     expect(w.resources.food).toBe(food - 6);

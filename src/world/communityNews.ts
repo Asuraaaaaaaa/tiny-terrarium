@@ -1,3 +1,4 @@
+import { extensions } from './frontier';
 import { formatClock, nextId, resolveNeighborhood } from './mapGen';
 import {
   NEIGHBORHOOD_META,
@@ -47,6 +48,9 @@ export function getActiveNeighborhoods(world: WorldState): NeighborhoodId[] {
   if (world.unlockedZones.includes('east_farmland')) active.push('east_terrace');
   if (world.unlockedZones.includes('south_harbor')) active.push('south_watertown');
   if (world.unlockedZones.includes('north_highland')) active.push('north_ridge');
+  for (const site of extensions) {
+    if (world.tiles[site.y * world.gridW + site.x]?.frontier === site.id) active.push(site.id);
+  }
   return active;
 }
 
@@ -264,6 +268,18 @@ export function generateCommunityGossip(world: WorldState): CommunityNewsItem | 
         body: `自从南港水乡坊亮起红灯笼，每到黄昏石拱桥上就站满了吹晚风的居民，连隔壁老街的邻居都专程过桥来打卡。`,
       },
     ],
+    east_grove: [{
+      headline: '东湾林场开了木雕小摊',
+      body: `${vA.name}把松枝削成一排小船，${vB.name}挑了最小的一艘，打算放进漂流瓶。`,
+    }],
+    south_fields: [{
+      headline: '梯田旁的第一顿野餐',
+      body: `${vA.name}带着饭团去田埂上等${vB.name}，回家时篮子里多了两把新摘的香草。`,
+    }],
+    cape_town: [{
+      headline: '远岬新城挂起了回航灯',
+      body: `${vA.name}和${vB.name}在窗台摆了两盏灯，希望远航的人在海面上就能认出家门。`,
+    }],
     north_ridge: [
       {
         headline: `⚙️ 北崖松风里秘闻：工坊半夜冒出七彩蒸汽`,

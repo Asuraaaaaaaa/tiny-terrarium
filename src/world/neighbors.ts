@@ -32,7 +32,7 @@ export class NeighborClock {
       const index = this.index++ % realm.tribes.length;
       const slot = realm.tribes[index];
       if (slot.id === realm.activeTribeId || now - slot.lastSavedAt < SHIFT_SECONDS * 1000) continue;
-      const world = readNeighbor(slot);
+      const world = readNeighbor(slot, realm);
       if (!world || !Number.isFinite(world.lastSavedAt) || now - world.lastSavedAt < SHIFT_SECONDS * 1000) continue;
       soundEngine.silently(() => simulateOfflineProgress(world, now, true));
       realm.tribes[index] = summarizeWorldSlot(world, slot.mapX, slot.mapY, now);

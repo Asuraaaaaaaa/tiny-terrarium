@@ -1,3 +1,4 @@
+import { frontierLevel } from './frontier';
 import { resolveNeighborhood } from './mapGen';
 import type { Building, Villager, WorldState } from './types';
 
@@ -19,10 +20,14 @@ export function populationRoom(w: WorldState) {
   const land = Math.max(0, w.unlockedZones.length - 1);
   const bonus = w.era < 6 || w.crisis.active || w.society.rating < 35 ? 0 :
     Math.max(0, Math.min(4, land, Math.floor(upgraded / 3), beds - 26, food));
-  const limit = 26 + bonus;
-  const automatic = Math.min(beds, limit);
-  // Extra spaces are for local litters only. Never remove pets if food runs low.
-  const petLimit = BASE_PET_LIMIT + Math.floor(bonus / 2);
+  const level = frontierLevel(w);
+  const ready = level && !w.crisis.active && w.society.rating >= 35 && w.resources.food >= 55;
+  const ceiling = ready ? Math.max(26 + bonus, Math.min([30, 44, 58, 72][level], beds)) : 26 + bonus;
+  const reserved = w.incomingResidents ?? 0;
+  const limit = Math.max(0, ceiling - reserved);
+  const automatic = Math.max(0, Math.min(beds, ceiling) - reserved);
+  // Preserve the pre-expansion allowance for litters. Never evict pets during a shortage.
+  const petLimit = ready ? [14, 17, 20, 24][level] : BASE_PET_LIMIT + Math.floor(bonus / 2);
   return { beds, limit, automatic, petLimit };
 }
 

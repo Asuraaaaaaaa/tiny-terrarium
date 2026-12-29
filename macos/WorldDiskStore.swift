@@ -20,6 +20,13 @@ final class WorldDiskStore {
     private let backups: [URL]
     private var lastCheckpoint: Date?
     private var known: Data?
+    // Previous validated payloads only. Unchanged neighbours need no second
+    // decoding pass over thousands of cells on each foreground autosave.
+    private struct CheckedSlot {
+        let json: String
+        let people: Set<String>
+    }
+    private var checked: [String: CheckedSlot] = [:]
     private let fm = FileManager.default
     private(set) var recovered = false
     static var directory: URL {
@@ -47,6 +54,14 @@ final class WorldDiskStore {
     private struct Header: Decodable { let version: Int }
     private struct Realm: Decodable {
         struct Slot: Decodable { let id, name, worldJson: String; let era: Int }
+        struct Voyage: Decodable {
+            let id, from, to, kind: String
+            let duration, elapsed: Double
+            let cargo: [String: Int]
+            let passenger: World.Resident?
+        }
+        let voyages: [Voyage]?
+        let version: Int
         let tribes: [Slot]
         let activeTribeId: String
     }
@@ -75,21 +90,48 @@ final class WorldDiskStore {
 
     private func validate(_ data: Data, legacy: Bool) throws {
         let decoder = JSONDecoder()
-        let version = try decoder.decode(Header.self, from: data).version
-        if legacy && version == 2 { return }
-        if legacy && version == 3 {
-            guard try decoder.decode(World.self, from: data).valid else { throw Failure.damaged }
-            return
+        if legacy {
+            let version = try decoder.decode(Header.self, from: data).version
+            if version == 2 { return }
+            if version == 3 {
+                guard try decoder.decode(World.self, from: data).valid else { throw Failure.damaged }
+                return
+            }
+            guard version == 4 else { throw Failure.incompatible }
         }
-        guard version == 4 else { throw Failure.incompatible }
         let realm = try decoder.decode(Realm.self, from: data)
+        guard realm.version == 4 else { throw Failure.incompatible }
         let ids = Set(realm.tribes.map { $0.id })
         guard ids.contains(realm.activeTribeId), ids.count == realm.tribes.count, ids.count <= 10 else { throw Failure.damaged }
+        var next: [String: CheckedSlot] = [:]
         for slot in realm.tribes where slot.id != "tribe_tongzhou" {
+            guard !slot.name.isEmpty, (1...7).contains(slot.era) else { throw Failure.damaged }
+            if let previous = checked[slot.id], previous.json.utf8.elementsEqual(slot.worldJson.utf8) {
+                next[slot.id] = previous
+                continue
+            }
             let world = try decoder.decode(World.self, from: Data(slot.worldJson.utf8))
-            guard world.valid, (world.tribeId ?? "tribe_qinglan") == slot.id, !slot.name.isEmpty,
-                  (1...7).contains(slot.era) else { throw Failure.damaged }
+            guard world.valid, (world.tribeId ?? "tribe_qinglan") == slot.id else { throw Failure.damaged }
+            next[slot.id] = CheckedSlot(json: slot.worldJson, people: Set(world.villagers.map { $0.id }))
         }
+        var ships = Set<String>(), travellers = Set<String>()
+        for ship in realm.voyages ?? [] {
+            guard !ship.id.isEmpty, ships.insert(ship.id).inserted, ship.from != ship.to,
+                  next[ship.from] != nil, next[ship.to] != nil,
+                  ship.duration > 0, ship.duration <= 120, (0...ship.duration).contains(ship.elapsed)
+            else { throw Failure.damaged }
+            if ship.kind == "move" {
+                guard let p = ship.passenger, !p.id.isEmpty, !p.name.isEmpty, ship.cargo.isEmpty,
+                      travellers.insert(p.id).inserted, !next.values.contains(where: { $0.people.contains(p.id) })
+                else { throw Failure.damaged }
+            } else {
+                let limits = ["wood":260, "stone":260, "food":260, "herbs":160, "crystal":160]
+                guard ["trade", "barter", "relief"].contains(ship.kind), ship.passenger == nil,
+                      !ship.cargo.isEmpty, ship.cargo.allSatisfy({ $0.value > 0 && $0.value <= (limits[$0.key] ?? 0) })
+                else { throw Failure.damaged }
+            }
+        }
+        checked = next
     }
 
     private func current() throws -> Data? {

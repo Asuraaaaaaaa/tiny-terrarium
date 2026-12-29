@@ -1,3 +1,5 @@
+import { frontierStatus } from '../world/frontier';
+import { populationRoom } from '../world/households';
 import { useState, type ReactNode } from 'react';
 import { BookOpen, Hammer, MapPin, Sparkles } from 'lucide-react';
 import { buildingDisplayName } from '../world/civilization';
@@ -8,13 +10,15 @@ import type { WorldState } from '../world/types';
 import './civic.css';
 
 export type CivicAction = { type: 'repair' | 'visit'; id: string } | { type: 'start'; id: Work } |
-  { type: 'pause' } | { type: 'accept'; id: Chance };
+  { type: 'pause' | 'expand' } | { type: 'accept'; id: Chance };
 
 export function CivicPanel({ world: w, act, children }: {
   world: WorldState; act?: (action: CivicAction) => void; children: ReactNode;
 }) {
   const [page, setPage] = useState(0);
   const s = w.society, p = s.project, offer = s.opportunity;
+  const { site, reason, level } = frontierStatus(w);
+  const room = populationRoom(w);
   const worn = ageingSites(w), f = prosperityFactors(w);
   const available = availableWorks(w);
   const status = workStatus(w);
@@ -32,6 +36,13 @@ export function CivicPanel({ world: w, act, children }: {
       <div>{s.unrest > 0 && `灾后不安 −${s.unrest}　`}{f.wear > 0 && `失修 −${f.wear}　`}
         {s.rating < 35 ? '减产两成，暂缓招徕旅人' : s.rating < 55 ? '优先安居，长期工程暂缓' :
           s.rating >= 78 ? '产量提高一成' : '居民生活有序'}{s.harvestUntil > w.dayCount && ' · 稻种增产中'}</div>
+    </section>
+    <section className="civic-score">
+      <div className="civic-line"><strong>领土 {w.gridW} × {w.gridH} · 新区 {level}/3</strong>
+        <span>居民 {w.villagers.length}/{Math.max(room.limit,w.villagers.length)} · 猫狗 {w.pets.length}/{Math.max(room.petLimit,w.pets.length)}</span></div>
+      {site && <div className="civic-line"><span>{site.name} · 木 {site.wood}、石 {site.stone} · {reason || '下次规划自动开拓'}</span>
+        {act && <button className="icon-btn" disabled={!!reason} onClick={() => act({ type: 'expand' })}>立即开拓</button>}</div>}
+      {!site && <div className="meta-line">东湾林场、南岸梯田和远岬新城已通路</div>}
     </section>
     {offer && <div className="civic-line civic-chance">
       <div><b><Sparkles size={13}/> {chances[offer.id].name}</b>　{chances[offer.id].benefit}

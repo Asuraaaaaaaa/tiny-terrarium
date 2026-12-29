@@ -1,3 +1,4 @@
+import { course, vesselPosition } from './voyageCourse';
 import { portsClosed } from '../world/hazards';
 import { tileAt } from '../world/mapGen';
 import { hydrateWorldFromJson } from '../world/persistence';
@@ -20,6 +21,7 @@ interface Coast {
   terrain: TerrainCache;
   image: HTMLCanvasElement;
   offset: Point;
+  scale: number;
   high: boolean;
   refreshed: number;
   night: boolean;
@@ -49,7 +51,7 @@ export class Archipelago {
       const coast = this.cache.get(island.id);
       if (!coast) continue;
       const { world, offset, terrain } = coast;
-      const x = p.x - island.x - offset.x, y = p.y - island.y - offset.y;
+      const x = (p.x - island.x) / coast.scale - offset.x, y = (p.y - island.y) / coast.scale - offset.y;
       if (Math.abs(x + offset.x) > terrain.width / 2 || Math.abs(y + offset.y) > terrain.height / 2) continue;
       // Include the canopies, rooftops and banks that extend above the tile.
       for (const tile of world.tiles) {
@@ -74,7 +76,8 @@ export class Archipelago {
     const lighting = world === active ? world : { ...world, timeOfDay: active.timeOfDay };
     const image = terrain.getCanvas(lighting);
     const offset = { x: terrain.originX - terrain.width / 2, y: terrain.originY - terrain.height / 2 };
-    const coast = { source, world, terrain, image, offset, high, night, refreshed: active.elapsed };
+    const scale = Math.min(1, 1840 / terrain.width, 1000 / terrain.height);
+    const coast = { scale, source, world, terrain, image, offset, high, night, refreshed: active.elapsed };
     this.cache.set(island.id, coast);
     return coast;
   }
@@ -114,7 +117,8 @@ export class Archipelago {
       if (label) {
         label.hidden = !show;
         if (show) {
-          const y = p.y - (this.cache.get(i.id)?.terrain.height ?? 900) * .43 * s;
+          const cached = this.cache.get(i.id);
+          const y = p.y - (cached ? cached.terrain.height * cached.scale : 900) * .43 * s;
           const transform = 'translate(' + p.x + 'px,' + y + 'px) translate(-50%,-50%)';
           if (label.style.transform !== transform) label.style.transform = transform;
         }
@@ -152,8 +156,9 @@ export class Archipelago {
       if (!coast) continue;
       const { world, terrain, offset, image } = coast;
       const p = camera.project(island);
-      const x = p.x + offset.x * s, y = p.y + offset.y * s;
-      ctx.drawImage(image, p.x - terrain.width * s / 2, p.y - terrain.height * s / 2, terrain.width * s, terrain.height * s);
+      const localScale = s * coast.scale;
+      const x = p.x + offset.x * localScale, y = p.y + offset.y * localScale;
+      ctx.drawImage(image, p.x - terrain.width * localScale / 2, p.y - terrain.height * localScale / 2, terrain.width * localScale, terrain.height * localScale);
 
       if (night > .15) {
         for (const b of world.buildings) {
@@ -162,16 +167,16 @@ export class Archipelago {
           const t = tileAt(world, b.gx, b.gy);
           if (t?.unlocked) {
             const q = project(world, t);
-            lights.push({ x: x + q.x * s, y: y + (q.y - 12) * s });
+            lights.push({ x: x + q.x * localScale, y: y + (q.y - 12) * localScale });
           }
         }
       }
-      if (world === active || s > .44) {
+      if (world === active || localScale > .44) {
         const place = ({ gx, gy }: { gx: number; gy: number }) => {
           const tile = tileAt(world, gx, gy);
           const elev = tile?.bridge ? bridgeElevation(world, tile, gx, gy) : tile?.elevation ?? 1;
           const pos = gridToIsoLocal(gx, gy, elev, world.gridW, world.gridH);
-          return { x: x + pos.ix * s, y: y + pos.iy * s };
+          return { x: x + pos.ix * localScale, y: y + pos.iy * localScale };
         };
         // Neighbours run on shifts. Animate their idle poses off the shared
         // clock, without moving them along stale paths or changing their saves.
@@ -179,12 +184,12 @@ export class Archipelago {
         for (const v of world.villagers) {
           const pos = place(v);
           const pose = visiting ? { ...v, path: [], animPhase: v.animPhase + time * 2.6 } : v;
-          drawVillager(ctx, pose, pos.x, pos.y, s, false);
+          drawVillager(ctx, pose, pos.x, pos.y, localScale, false);
         }
         for (const pet of world.pets) {
           const pos = place(pet);
           const pose = visiting ? { ...pet, targetGx: pet.gx, targetGy: pet.gy, phase: pet.phase + time * 2 } : pet;
-          drawPet(ctx, pose, pos.x, pos.y, s, false);
+          drawPet(ctx, pose, pos.x, pos.y, localScale, false);
         }
       }
     }
@@ -224,11 +229,8 @@ export class Archipelago {
     }
     ctx.stroke();
 
-    // These are visual passages. Economic transactions stay in diplomacy.ts.
-    // Draw below the coasts so vessels disappear into port, never over roofs.
     const focus = selected ?? active.tribeId;
     const routes = realm.routes ?? [];
-    let ships = 0;
     for (const route of routes) {
       const a = camera.islands.find(i => i.id === route.a), b = camera.islands.find(i => i.id === route.b);
       if (!a || !b) continue;
@@ -236,28 +238,32 @@ export class Archipelago {
         const town = i.id === active.tribeId ? active : this.cache.get(i.id)?.world;
         return town && portsClosed(town.crisis);
       });
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const mid = { x: a.x + dx / 2 - dy * .27, y: a.y + dy / 2 + dx * .19 };
       if (interactive && (a.id === focus || b.id === focus)) {
         ctx.setLineDash([4 / s, 6 / s]);
         ctx.lineWidth = 1.4 / s;
         ctx.strokeStyle = closed ? '#ff8975' : route.trust >= 75 ? '#a3ffcd' : '#ffe6a2c9';
         ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.quadraticCurveTo(mid.x, mid.y, b.x, b.y);
+        for (const p of course(camera.islands, a.id, b.id)) ctx.lineTo(p.x, p.y);
         ctx.stroke();
         ctx.setLineDash([]);
       }
-      if (closed || !route.crossings || ships >= (economy ? 2 : 6)) continue;
-      const phase = (time / (46 + 6 * ships) + .47 + ships * .37) % 2;
-      const u = 1 - Math.abs(1 - phase);
-      const x = (1 - u) ** 2 * a.x + 2 * (1 - u) * u * mid.x + u * u * b.x;
-      const y = (1 - u) ** 2 * a.y + 2 * (1 - u) * u * mid.y + u * u * b.y;
-      const sprite = getSprite('sealandmarks', 4 + ships++ % 3);
+    }
+    for (const ship of realm.voyages ?? []) {
+      const pos = vesselPosition(camera.islands, ship);
+      if (!pos) continue;
+      const { x, y, dx } = pos;
+      const sprite = getSprite('sealandmarks', ship.kind === 'move' ? 5 : ship.kind === 'relief' ? 6 : 4);
       if (!sprite) continue;
       ctx.save();
       ctx.translate(x, y + Math.sin(time * 1.9) * 2);
-      ctx.scale((dx > 0) === (phase < 1) ? 1 : -1, 1);
+      if (interactive) {
+        ctx.strokeStyle = ship.id === camera.following ? '#ffde87' : '#ffffffe0';
+        ctx.lineWidth = 1.6 / s;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 67, 33, 0, 0, Math.PI*2);
+        ctx.stroke();
+      }
+      ctx.scale(dx >= 0 ? 1 : -1, 1);
       ctx.strokeStyle = '#f1fcf999';
       ctx.lineWidth = 2;
       ctx.beginPath();

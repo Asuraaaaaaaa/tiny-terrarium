@@ -30,6 +30,21 @@ export function computeFitCameraForUnlocked(
   viewH: number,
   world: Pick<WorldState, 'tiles' | 'gridW' | 'gridH'>,
 ): { panX: number; panY: number; zoom: number } {
+  if (world.gridW > 42) {
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const t of world.tiles) {
+      if (!t.unlocked || t.terrain === 'sky_void') continue;
+      const { ix, iy } = gridToIsoLocal(t.gx, t.gy, t.elevation, world.gridW, world.gridH);
+      left = Math.min(left, ix);
+      right = Math.max(right, ix);
+      top = Math.min(top, iy);
+      bottom = Math.max(bottom, iy);
+    }
+    if (left <= right) return {
+      panX: -(left + right) / 2, panY: -(top + bottom) / 2,
+      zoom: Math.min(1.65, viewW * .94 / (right - left + 160), viewH * .91 / (bottom - top + 220)),
+    };
+  }
   const b = getUnlockedBounds(world);
   const cx = (world.gridW - 1) * 0.5;
   const cy = (world.gridH - 1) * 0.5;
@@ -66,8 +81,8 @@ export function computeWallpaperCamera(
     const c = world.customWallpaperCamera;
     if (Number.isFinite(c.panX) && Number.isFinite(c.panY) && Number.isFinite(c.zoom)) {
       return {
-        panX: Math.max(-720, Math.min(720, c.panX)),
-        panY: Math.max(-460, Math.min(460, c.panY)),
+        panX: Math.max(-1580, Math.min(1580, c.panX)),
+        panY: Math.max(-1100, Math.min(1100, c.panY)),
         zoom: Math.max(0.45, Math.min(2.8, c.zoom)),
       };
     }
@@ -95,8 +110,8 @@ export function computeWallpaperCamera(
     panY = overview.panY * 0.68 + avgY * 0.32;
   }
   return {
-    panX: Math.max(-720, Math.min(720, panX)),
-    panY: Math.max(-460, Math.min(460, panY)),
+    panX: Math.max(-1580, Math.min(1580, panX)),
+    panY: Math.max(-1100, Math.min(1100, panY)),
     zoom: Math.max(0.85, Math.min(2.15, overview.zoom * 1.24)),
   };
 }

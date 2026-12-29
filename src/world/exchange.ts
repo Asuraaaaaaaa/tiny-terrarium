@@ -1,3 +1,4 @@
+import { goods, sail, type Cargo } from './voyages';
 import { bond, updateBond } from './relations';
 import { portsClosed } from './hazards';
 import { nextId, formatClock } from './mapGen';
@@ -21,15 +22,33 @@ export const specialties: Record<string, Specialty> = {
   tribe_chitong: { name: '精切石材', key: 'stone', quantity: 5, carrier: '蒸汽船' },
   tribe_xingqiong: { name: '星辉水晶', key: 'crystal', quantity: 1, carrier: '云海飞舟' },
 };
-export const goods = { food: '粮', wood: '木', herbs: '草药', stone: '石', crystal: '水晶' };
+export { goods } from './voyages';
+
+function specialty(id: string): Specialty {
+  if (Object.hasOwn(specialties, id)) return specialties[id];
+  const all = Object.values(specialties);
+  return all[Array.from(id).reduce((n, ch) => n + ch.charCodeAt(0), 0) % all.length];
+}
+
+// A newly discovered island can share a founding speciality. In that
+// pairing the explorer offers a different local product to avoid trading like for like.
+export function tradePair(origin: string, destination: string) {
+  const give = specialty(origin), take = specialty(destination);
+  if (give.key !== take.key) return { give, take };
+  const all = Object.values(specialties);
+  const alternate = all[(all.indexOf(give) + 1) % all.length];
+  const varyOrigin = Object.hasOwn(specialties, destination) ||
+    (!Object.hasOwn(specialties, origin) && origin > destination);
+  return varyOrigin ? { give:alternate, take } : { give, take:alternate };
+}
 
 // A manual exchange is committed as one realm. Edit only the partner's ledger
 // and chronicle. Hydrating and resaving it here would reset its offline clock.
 export function exchangeGoods(realm: RealmState, w: WorldState, destination: string): string {
   const origin = w.tribeId;
   const slot = realm.tribes.find(t => t.id === destination);
-  const give = specialties[origin], take = specialties[destination];
-  if (origin !== realm.activeTribeId || !slot || !give || !take || origin === destination) return '航线不可用';
+  const { give, take } = tradePair(origin, destination);
+  if (origin !== realm.activeTribeId || !slot || origin === destination) return '航线不可用';
   if (w.lastTradeDay === w.dayCount) return '今天的商队已出发，明天再来吧。';
   let other: SerializedWorldV3;
   try { other = JSON.parse(slot.worldJson); }
@@ -43,21 +62,21 @@ export function exchangeGoods(realm: RealmState, w: WorldState, destination: str
   if (!(a[take.key] + take.quantity <= capacity[take.key] && b[give.key] + give.quantity <= capacity[give.key])) {
     return '有一方仓库已满，暂时无法收货。';
   }
-  b[give.key] += give.quantity;
+  sail(realm, origin, destination, 'trade', { [give.key]: give.quantity });
+  sail(realm, destination, origin, 'trade', { [take.key]: take.quantity });
   b[take.key] -= take.quantity;
   const sent = give.name + ' ×' + give.quantity;
   const received = take.name + ' ×' + take.quantity;
   other.chronicle.unshift({
     id: nextId('chr'), day: other.dayCount, season: other.season, clock: formatClock(other.timeOfDay),
-    tone: 'life', text: `${w.tribeName}的${give.carrier}送达${sent}，带走了${received}。`,
+    tone: 'life', text: `${w.tribeName}的${give.carrier}装载${sent}启航，我们也已送出${received}。`,
   });
   other.chronicle.length = Math.min(other.chronicle.length, 160);
   slot.worldJson = JSON.stringify(other);
   a[give.key] -= give.quantity;
-  a[take.key] += take.quantity;
   w.lastTradeDay = w.dayCount;
-  const line = `送往${slot.name}的${sent}已签收，${take.carrier}带回了${received}。`;
-  updateBond(realm, route, 8, w.tribeName + '与' + slot.name + '互换了' + sent + '和' + received + '。');
+  const line = `商船已启航，送往${slot.name}的${sent}和返航的${received}将在抵港时入库。`;
+  updateBond(realm, route, 8, w.tribeName + '与' + slot.name + '启航交换' + sent + '和' + received + '。');
   addChronicle(w, line);
   sendPostcardFromWorld(w, { title: `${slot.name}的回礼`, message: line, stamp: slot.emblem });
   return line;
@@ -69,6 +88,7 @@ export function sendRelief(realm: RealmState, w: WorldState) {
   const c = w.crisis.active;
   if (realm.activeTribeId !== w.tribeId || !c || c.phase !== 'response' || c.aidFrom ||
       portsClosed(w.crisis) || (w.resources.food > 60 && c.severity === 1)) return false;
+  if (realm.voyages?.some(v => v.kind === 'relief' && v.to === w.tribeId && v.incident === c.kind + '/' + c.day)) return false;
   const trust = (id: string) => bond(realm, w.tribeId, id).trust;
   for (const slot of [...realm.tribes].sort((a,b) => trust(b.id) - trust(a.id))) {
     if (slot.id === w.tribeId) continue;
@@ -77,6 +97,7 @@ export function sendRelief(realm: RealmState, w: WorldState) {
     if (other?.tribeId !== slot.id || !other.resources || other.crisis?.active ||
         !Array.isArray(other.chronicle) || other.dayCount < 5 || other.crisis?.mode === 'peaceful') continue;
     const gifts: string[] = [];
+    const cargo: Cargo = {};
     for (const key of ['food', 'herbs', 'wood', 'stone'] as const) {
       const stock = other.resources[key];
       const reserve = key === 'herbs' ? 30 : 65;
@@ -84,7 +105,7 @@ export function sendRelief(realm: RealmState, w: WorldState) {
       const amount = Math.floor(Math.min(stock - reserve, capacity[key] - w.resources[key], key === 'herbs' ? 4 : 10));
       if (amount <= 0) continue;
       other.resources[key] -= amount;
-      w.resources[key] += amount;
+      cargo[key] = amount;
       gifts.push(goods[key] + ' ×' + amount);
       if (gifts.length === 2) break;
     }
@@ -96,11 +117,11 @@ export function sendRelief(realm: RealmState, w: WorldState) {
     });
     other.chronicle.length = Math.min(other.chronicle.length, 160);
     slot.worldJson = JSON.stringify(other);
-    c.aidFrom = slot.name;
+    sail(realm, slot.id, w.tribeId, 'relief', cargo, undefined, c);
     const route = bond(realm, w.tribeId, slot.id);
     route.embargo = 0;
     updateBond(realm, route, 14, slot.name + '向' + w.tribeName + '送去' + manifest + '。');
-    addChronicle(w, `${slot.name}送来${manifest}，援助队加入抢险。`, 'life');
+    addChronicle(w, `${slot.name}的救援船已启航，正运来${manifest}。`, 'life');
     return true;
   }
   return false;

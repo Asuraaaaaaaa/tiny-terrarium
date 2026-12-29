@@ -1,3 +1,4 @@
+import { advanceVoyages } from '../voyages';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { menuSnapshot } from '../../engine/menuSnapshot';
 import { chart, SeaCamera } from '../../render/seaCamera';
@@ -116,7 +117,8 @@ describe('多部落存档与远方结算', () => {
     partner.worldJson = JSON.stringify(raw);
     w.resources.food = 50;
     w.resources.herbs = 10;
-    expect(exchangeGoods(realm, w, partner.id)).toContain('已签收');
+    expect(exchangeGoods(realm, w, partner.id)).toContain('已启航');
+    expect(advanceVoyages(realm,w,120)).toBe(true);
     const initial = home.worldJson;
     const clock = new NeighborClock();
     expect(clock.advance(realm, 6, now + 479999)).toBe(false);

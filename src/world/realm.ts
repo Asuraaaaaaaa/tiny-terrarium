@@ -1,3 +1,4 @@
+import { incoming, usesPort, validFleet, type Voyage } from './voyages';
 import { readBookmarks, readSeaView, STAYS, type SeaView, type SeaBookmark, type SeaStay } from './seaViews';
 import { restoreRoutes, type Route } from './relations';
 import { finishConstruction } from './houses';
@@ -46,6 +47,7 @@ export interface RealmState {
   seaBookmarks?: SeaBookmark[];
   seaStay?: SeaStay;
   routes?: Route[];
+  voyages?: Voyage[];
   version: 4;
   activeTribeId: string;
   tribes: RealmTribeSlot[];
@@ -325,6 +327,7 @@ export function serializeRealm(realm: RealmState, currentWorld: WorldState): str
     activeTribeId: currentWorld.tribeId,
     tribes: updatedTribes,
     routes: realm.routes,
+    voyages: realm.voyages,
     seaView: realm.seaView,
     seaBookmarks: realm.seaBookmarks,
     seaStay: realm.seaStay,
@@ -372,6 +375,7 @@ export function hydrateRealmFromJson(raw: string): { realm: RealmState; activeWo
       const activeSlot = tribes.find((t) => t.id === activeId);
       if (!activeSlot) return null;
       if (new Set(tribes.map(t => t.id)).size !== tribes.length || tribes.length > 9) return null;
+      const people = new Set<string>();
       let activeWorld: WorldState | null = null;
       for (const t of tribes) {
         if (typeof t.id !== 'string' || !t.id || typeof t.name !== 'string' || !t.name.trim() ||
@@ -380,10 +384,13 @@ export function hydrateRealmFromJson(raw: string): { realm: RealmState; activeWo
             !Number.isInteger(t.era) || t.era < 1 || t.era > 7) return null;
         const world = hydrateWorldFromJson(t.worldJson);
         if (!world || world.tribeId !== t.id) return null;
+        if (parsed.voyages?.length) for (const v of world.villagers) people.add(v.id);
         if (t === activeSlot) activeWorld = world;
       }
       if (!activeWorld) return null;
       const ids = new Set(tribes.map(t => t.id));
+      if (!validFleet(parsed.voyages, ids, people)) return null;
+      activeWorld.incomingResidents = incoming(parsed, activeId);
       return {
         realm: {
           version: 4,
@@ -392,6 +399,7 @@ export function hydrateRealmFromJson(raw: string): { realm: RealmState; activeWo
           seaBookmarks: readBookmarks(parsed.seaBookmarks),
           seaStay: parsed.seaStay && STAYS.includes(parsed.seaStay) ? parsed.seaStay : undefined,
           routes: restoreRoutes(parsed.routes, ids),
+          voyages: parsed.voyages,
           tribes,
         },
         activeWorld,
@@ -427,9 +435,10 @@ export function loadPersistedRealm(): ReturnType<typeof hydrateRealmFromJson> | 
 
 // The outer timestamp also excludes time spent on global pause. The inner
 // save can be newer in older archives. Never replay time from either clock.
-export function readNeighbor(slot: RealmTribeSlot): WorldState | null {
+export function readNeighbor(slot: RealmTribeSlot, realm?: RealmState): WorldState | null {
   const world = hydrateWorldFromJson(slot.worldJson);
   if (!world || world.tribeId !== slot.id) return null;
+  if (realm) world.incomingResidents = incoming(realm,slot.id);
   if (Number.isFinite(slot.lastSavedAt)) world.lastSavedAt = Math.max(world.lastSavedAt, slot.lastSavedAt);
   return world;
 }
@@ -448,7 +457,7 @@ export function switchActiveTribeInRealm(
   const targetSlot = realm.tribes.find((t) => t.id === targetTribeId);
   if (!targetSlot) return null;
 
-  const nextWorld = readNeighbor(targetSlot);
+  const nextWorld = readNeighbor(targetSlot, realm);
   if (!nextWorld) return null;
 
   // Save the outgoing tribe only after the destination is known to be valid.
@@ -498,6 +507,7 @@ export function removalDestination(tribes: RealmTribeSummary[], currentId: strin
 // successor has loaded, or mutate the original routes if the save fails.
 export function removeTribeFromRealm(realm: RealmState, current: WorldState, id: string) {
   if (realm.activeTribeId !== current.tribeId) return null;
+  if (usesPort(realm.voyages, id)) return null;
   const destination = removalDestination(realm.tribes, current.tribeId, id);
   if (!destination) return null;
   const next: RealmState = { ...realm, tribes: [...realm.tribes] };

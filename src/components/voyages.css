@@ -1,0 +1,43 @@
+.voyage-list {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #efce9b30;
+  display: grid;
+  gap: 4px;
+  color: #f5d397;
+  font-size: 12px;
+}
+.trade-route .voyage-list button {
+  margin-left: 0;
+  width: 100%;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr 20% 65px auto;
+  padding: 7px 10px;
+  gap: 10px;
+  font: inherit;
+  color: #eee5d8;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  background: #8ddfd609;
+  border: 1px solid #9cdac936;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.voyage-list button:hover { border-color: #f6cb84; background: #f6cb8412; }
+.voyage-list progress { width: 100%; height: 6px; accent-color: #83d4bb; }
+.voyage-list button span:last-child { color: #f5ce8c; }
+.atlas-remove:disabled { opacity: .45; cursor: wait; }
+.sea-voyage { left: 20px; top: calc(var(--safe-top, 6px) + 68px); padding-left: 16px; gap: 10px; }
+.sea-voyage span { white-space: normal; }
+@media (max-width: 980px) {
+  .sea-voyage { left: 6px; top: calc(var(--safe-top, 6px) + 118px); max-width: calc(100% - 12px); }
+}
+@media (max-width: 780px) {
+  .atlas-node .atlas-active-tag { display: none; }
+  .atlas-canvas .atlas-node { padding: 6px; gap: 4px; }
+}
+@media (max-width: 560px) {
+  .atlas-node .atlas-node-info span, .atlas-node .atlas-node-emblem { display: none; }
+  .atlas-node .atlas-node-info strong { font-size: 10px; }
+}

@@ -1,3 +1,4 @@
+import { extendTerritory, extensions, frontierLevel } from './frontier';
 import { workSuspended } from './hazards';
 import { expectantCouple, homes, houseFamilies, populationRoom } from './households';
 import { houseNames } from './houses';
@@ -204,6 +205,7 @@ function findBuildSite(
     preferStone?: boolean;
     preferForest?: boolean;
     nearCenter?: boolean;
+    center?: typeof extensions[number];
     minBuildingDist?: number;
   },
 ): { gx: number; gy: number } | null {
@@ -231,6 +233,7 @@ function findBuildSite(
     if (!t.unlocked || t.terrain === 'water' || t.terrain === 'sky_void' || t.buildingId) continue;
     if (t.protectedPark || t.handPaved) continue;
     if (opts.zone && t.zone !== opts.zone) continue;
+    if (opts.center && (t.roadLevel || t.frontier !== opts.center.id)) continue;
     if (!opts.zone && t.zone === 'sky_isle') continue;
 
     if (opts.preferStone && t.terrain !== 'stone') continue;
@@ -248,7 +251,7 @@ function findBuildSite(
 
     if (world.buildings.some((b) => Math.hypot(b.gx - t.gx, b.gy - t.gy) < minDist)) continue;
 
-    let score = -Math.hypot(t.gx - centerX, t.gy - centerY) * (opts.nearCenter ? 2.0 : 0.9);
+    let score = -Math.hypot(t.gx - (opts.center?.x ?? centerX), t.gy - (opts.center?.y ?? centerY)) * (opts.nearCenter ? 2.0 : 0.9);
     if (t.resource) score -= opts.preferForest && t.resource.type === 'tree' ? 0 : 3.2;
     if (t.roadLevel > 0) score -= 7;
     score += siteAffinity(world, t, kind);
@@ -350,7 +353,7 @@ function pickAdaptiveRole(world: WorldState): VillagerRole {
 
 export function maybeInviteSettler(world: WorldState): boolean {
   if (world.resources.food < 18 || world.crisis.active || (world.villagers.length >= 7 && world.society.rating < 35)) return false;
-  if (world.villagers.length >= 26 && world.lastArrivalDay && world.dayCount - world.lastArrivalDay < 3) return false;
+  if (world.villagers.length >= 26 && world.lastArrivalDay && world.dayCount - world.lastArrivalDay < (frontierLevel(world) ? 1 : 3)) return false;
   const cap = populationRoom(world).automatic;
   if (world.villagers.length >= cap) return false;
   // Let local families grow before filling the last bed with a new arrival.
@@ -374,6 +377,7 @@ export function maybeInviteSettler(world: WorldState): boolean {
 export function planNextCivilizationStep(world: WorldState): void {
   if (workSuspended(world)) return;
   evaluateEraProgress(world);
+  if (world.gridW < 72) extendTerritory(world);
   maybeInviteSettler(world);
 
   // Sync sky crafts whenever balloon_port finishes
@@ -386,6 +390,27 @@ export function planNextCivilizationStep(world: WorldState): void {
 
   const { wood, stone, food, herbs, crystal } = world.resources;
   const houses = world.buildings.filter((b) => b.kind === 'house');
+
+  // Finish the sky wonder before assigning crews to district projects.
+  const level = world.era === 7 ? frontierLevel(world) : 0;
+  if (level && !world.crisis.active && wood >= 24 && stone >= 10) {
+    const site = extensions[level - 1];
+    const local = world.buildings.filter(b => tileAt(world,b.gx,b.gy)?.frontier === site.id);
+    const homesNeeded = houses.length < 14 + 4 * level;
+    const first = level === 1 ? 'lumber_camp' : level === 2 ? 'farm' : 'market';
+    const kind = !local.some(b => b.kind === first) ? first :
+      homesNeeded ? 'house' : !local.some(b => b.kind === 'market') ? 'market' : null;
+    if (kind) {
+      const spot = findBuildSite(world, kind, { center: site, minBuildingDist: 2.5 });
+      if (spot) {
+        world.resources.wood -= 12;
+        world.resources.stone -= 4;
+        placeProject(world, kind, spot.gx, spot.gy);
+        addChronicle(world, site.name + '开始修建' + BUILDING_NAMES[kind] + '。', 'growth');
+        return;
+      }
+    }
+  }
 
   // === URGENT CRISIS-DRIVEN PRIORITIES (breaks linear PPT progression!) ===
 
@@ -422,7 +447,7 @@ export function planNextCivilizationStep(world: WorldState): void {
   }
 
   // Crisis 3: Winter food crunch -> expand farms urgently!
-  const desiredFarms = world.season === 'autumn' || food < 24 ? 4 : world.era >= 3 ? 3 : 2;
+  const desiredFarms = level ? 4 + level * 2 : world.season === 'autumn' || food < 24 ? 4 : world.era >= 3 ? 3 : 2;
   if (world.buildings.filter((b) => b.kind === 'farm').length < desiredFarms && wood >= 8) {
     const useEast = world.unlockedZones.includes('east_farmland');
     const spot = findBuildSite(world, 'farm', { zone: useEast ? 'east_farmland' : 'heartland', minBuildingDist: 2.0 });

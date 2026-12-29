@@ -1,4 +1,4 @@
-import { BASE_PET_LIMIT } from './households';
+import { BASE_PET_LIMIT, populationRoom } from './households';
 import { soundEngine } from '../engine/sound';
 import { pushCommunityNews } from './communityNews';
 import { createPet, resolveNeighborhood, tileAt } from './mapGen';
@@ -10,7 +10,7 @@ import { NEIGHBORHOOD_META, type Pet, type PetSpecies, type Villager, type World
 const FOLLOW_SPEED = 1.45;
 
 export function spawnStrayPet(world: WorldState, species?: PetSpecies, nearGx?: number, nearGy?: number): Pet | null {
-  if (world.pets.length >= BASE_PET_LIMIT) return null;
+  if (world.pets.length >= (world.gridW > 42 ? populationRoom(world).petLimit : BASE_PET_LIMIT)) return null;
 
   let sx = nearGx;
   let sy = nearGy;
@@ -379,7 +379,7 @@ export function updatePets(world: WorldState, dt: number): void {
 
   // Occasionally a new stray cat or dog wanders into town so streets stay lively
   const strayCount = world.pets.filter((p) => p.status === 'stray').length;
-  if (strayCount < 2 && world.pets.length < BASE_PET_LIMIT && Math.random() < dt * 0.008) {
+  if (strayCount < 2 && Math.random() < dt * 0.008 && world.pets.length < populationRoom(world).petLimit) {
     spawnStrayPet(world);
   }
 }

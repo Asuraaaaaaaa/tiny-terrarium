@@ -116,6 +116,7 @@ export function resolveNeighborhood(
   gy: number,
 ): NeighborhoodId {
   const t = tileAt(world, gx, gy);
+  if (t?.frontier === 'east_grove' || t?.frontier === 'south_fields' || t?.frontier === 'cape_town') return t.frontier;
   if (t?.zone === 'east_farmland') return 'east_terrace';
   if (t?.zone === 'south_harbor') return 'south_watertown';
   if (t?.zone === 'north_highland' || t?.zone === 'sky_isle') return 'north_ridge';

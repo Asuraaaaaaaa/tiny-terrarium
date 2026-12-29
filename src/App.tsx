@@ -1,3 +1,6 @@
+import { advanceVoyages, usesPort, type Voyage } from './world/voyages';
+import { pickVessel, vesselPosition } from './render/voyageCourse';
+import { extendTerritory } from './world/frontier';
 import { SeaHud } from './components/SeaHud';
 import { BOOKMARK_LIMIT, DEFAULT_STAY, STAYS, type SeaBookmark, type SeaFocus, type SeaStay } from './world/seaViews';
 import { reframeAfterRemoval, SeaCamera } from './render/seaCamera';
@@ -532,6 +535,18 @@ export function App() {
     refreshSchedule.current?.();
   }, [seaCamera, seaPainter]);
 
+  function followShip(ship: Voyage) {
+    if (!atSea.current) showSea();
+    else setPanel(null);
+    const point = vesselPosition(seaCamera.islands, ship);
+    if (!point) return;
+    seaCamera.track(ship.id, point);
+    setIsland(ship.to);
+    setSeaMode(seaCamera.mode);
+    if (worldRef.current) syncHudFromWorld(worldRef.current);
+    paintRevision.current++;
+  }
+
   const localView = useCallback(() => {
     if (realmRef.current && !ownWorldBackupRef.current) delete realmRef.current.seaView;
     showSea(null);
@@ -1030,6 +1045,7 @@ export function App() {
 
     let hudTimer = 0;
     let weatherPollTimer = 0;
+    let lastSize = world.gridW;
     let lastZoneCount = world.unlockedZones.length;
     let lastEra = world.era;
     let lastCapturedDay = world.dayCount;
@@ -1070,9 +1086,21 @@ export function App() {
 
       if (w !== lastWorld) {
         lastWorld = w;
+        lastSize = w.gridW;
         lastZoneCount = w.unlockedZones.length;
         lastEra = w.era;
         lastCapturedDay = w.dayCount;
+      }
+      if (lastSize !== w.gridW) {
+        const delta = (w.gridW - lastSize) * 13.5;
+        lastSize = w.gridW;
+        if (curMode === 'wallpaper') fitCameraToUnlocked(false);
+        else {
+          cameraRef.current.panY += delta;
+          cameraRef.current.targetPanY += delta;
+        }
+        paintRevision.current++;
+        safePersist(w);
       }
       if (w.unlockedZones.length !== lastZoneCount) {
         lastZoneCount = w.unlockedZones.length;
@@ -1095,6 +1123,12 @@ export function App() {
       const currentRealm = realmRef.current!;
       if (sea) {
         seaCamera.layout(currentRealm.tribes, width, height);
+        if (seaCamera.following) {
+          const ship = currentRealm.voyages?.find(v => v.id === seaCamera.following);
+          const point = ship && vesselPosition(seaCamera.islands, ship);
+          if (ship && point) seaCamera.track(ship.id, point);
+          else seaCamera.stop();
+        }
         const landed = seaCamera.advance(rawDt, pausedRef.current, currentRealm.seaStay);
         if (seaCamera.cruise) {
           const destination = seaCamera.destination;
@@ -1159,8 +1193,8 @@ export function App() {
             seaCamera.pan(mx * panSpd * rawDt, my * panSpd * rawDt);
             setSeaMode('free');
           } else {
-            cameraRef.current.targetPanX = Math.max(-720, Math.min(720, cameraRef.current.targetPanX + mx * panSpd * rawDt));
-            cameraRef.current.targetPanY = Math.max(-460, Math.min(460, cameraRef.current.targetPanY + my * panSpd * rawDt));
+            cameraRef.current.targetPanX = Math.max(-1580, Math.min(1580, cameraRef.current.targetPanX + mx * panSpd * rawDt));
+            cameraRef.current.targetPanY = Math.max(-1100, Math.min(1100, cameraRef.current.targetPanY + my * panSpd * rawDt));
           }
         }
       }
@@ -1189,8 +1223,13 @@ export function App() {
         // Keep simulation and focus timers running at real speed down to 1 fps.
         const steps = Math.ceil(rawDt / 0.08);
         for (let i = 0; i < steps; i++) stepWorld(w, rawDt / steps, mult, width, height);
-        if ((previousDay !== w.dayCount || previousPhase !== w.crisis.active?.phase) && realmRef.current &&
-            !ownWorldBackupRef.current && !protectedSave.current && !preview) {
+        const writable = !ownWorldBackupRef.current && !protectedSave.current && !preview && window.__DISK_STORE__ !== 'secondary';
+        const arrived = writable && advanceVoyages(currentRealm, w, rawDt * mult);
+        if (arrived && seaCamera.following && !currentRealm.voyages?.some(v => v.id === seaCamera.following)) {
+          seaCamera.focus(islandRef.current, 'island');
+          setSeaMode(seaCamera.mode);
+        }
+        if (writable && (arrived || previousDay !== w.dayCount || previousPhase !== w.crisis.active?.phase) && realmRef.current) {
           if (previousDay !== w.dayCount) advanceRelations(realmRef.current, w);
           if (previousPhase !== w.crisis.active?.phase && w.crisis.active?.phase === 'response') sendRelief(realmRef.current, w);
           safePersist(w);
@@ -1376,8 +1415,8 @@ export function App() {
       const my = e.clientY - rect.top - rect.height * 0.52;
       const isoX = mx / oldZoom - cam.targetPanX;
       const isoY = my / oldZoom - cam.targetPanY;
-      cam.targetPanX = Math.max(-720, Math.min(720, mx / nextZoom - isoX));
-      cam.targetPanY = Math.max(-460, Math.min(460, my / nextZoom - isoY));
+      cam.targetPanX = Math.max(-1580, Math.min(1580, mx / nextZoom - isoX));
+      cam.targetPanY = Math.max(-1100, Math.min(1100, my / nextZoom - isoY));
     }
     cam.targetZoom = nextZoom;
   };
@@ -1433,8 +1472,8 @@ export function App() {
       }
       if (dragStateRef.current.moved) {
         const cam = cameraRef.current;
-        cam.targetPanX = Math.max(-720, Math.min(720, dragStateRef.current.origPanX + dx / cam.zoom));
-        cam.targetPanY = Math.max(-460, Math.min(460, dragStateRef.current.origPanY + dy / cam.zoom));
+        cam.targetPanX = Math.max(-1580, Math.min(1580, dragStateRef.current.origPanX + dx / cam.zoom));
+        cam.targetPanY = Math.max(-1100, Math.min(1100, dragStateRef.current.origPanY + dy / cam.zoom));
       }
       return;
     }
@@ -1542,6 +1581,8 @@ export function App() {
     const clickX = e.clientX - rect.left;
     const clickY = e.clientY - rect.top;
     if (seaOpen) {
+      const ship = pickVessel(seaCamera, { x: clickX, y: clickY }, realmRef.current?.voyages);
+      if (ship) { followShip(ship); return; }
       const id = seaPainter.pick(seaCamera, { x: clickX, y: clickY });
       if (id) { seaCamera.stop(); setSeaMode('free'); setIsland(id); }
       return;
@@ -1666,6 +1707,11 @@ export function App() {
       showLocalWorld(parsed.world);
     } else {
       if (ownWorldBackupRef.current || protectedSave.current) return false;
+      if (usesPort(realmRef.current?.voyages, source.tribeId) ||
+          realmRef.current?.voyages?.some(s => s.passenger && parsed.world.villagers.some(v => v.id === s.passenger!.id))) {
+        setSaveNotice('有相关航船在途，请等抵港后再替换。');
+        return false;
+      }
       const { tribeId, tribeName, tribeEmblem, tribeColor, tribeMotto } = source;
       Object.assign(parsed.world, { tribeId, tribeName, tribeEmblem, tribeColor, tribeMotto });
       // A replacement village cannot inherit the former occupants' alliances.
@@ -1708,6 +1754,7 @@ export function App() {
           ...t, dayCount: hud.dayCount, era: hud.activeTribeEra, villagerCount: hud.villagerCount, petCount: hud.petCount,
         } : t)}
         active={realmRef.current!.activeTribeId} selected={island} routes={realmRef.current?.routes}
+        voyages={realmRef.current?.voyages}
         camera={seaCamera} painter={seaPainter} paused={paused}
         stay={realmRef.current?.seaStay ?? DEFAULT_STAY} onStay={setSeaStay}
         bookmarks={realmRef.current?.seaBookmarks ?? []} onBookmarks={updateSeaBookmarks}
@@ -2092,6 +2139,7 @@ export function App() {
                 jumpCameraToGrid(b.gx, b.gy, 1.9);
                 return;
               }
+              if (action.type === 'expand') extendTerritory(w);
               if (action.type === 'pause') w.society.pause = !w.society.pause;
               if (action.type === 'start') startWork(w, action.id);
               if (action.type === 'accept') takeChance(w, action.id);
@@ -2171,6 +2219,8 @@ export function App() {
             activeTribeId={realmRef.current?.activeTribeId ?? 'tribe_qinglan'}
             onSwitchTribe={handleSwitchTribe}
             relations={realmRef.current?.routes}
+            voyages={realmRef.current?.voyages}
+            onFollow={followShip}
             stayLocal={!!worldRef.current?.society.stayLocal}
             onStayLocal={stay => {
               const w = worldRef.current;
@@ -2179,7 +2229,7 @@ export function App() {
               safePersist(w);
               syncHudFromWorld(w);
             }}
-            onExchange={guestTownName || protectedSave.current ? undefined : (id, action) => {
+            onExchange={guestTownName || protectedSave.current || window.__DISK_STORE__ === 'secondary' ? undefined : (id, action) => {
               const w = worldRef.current, realm = realmRef.current;
               if (!w || !realm || ownWorldBackupRef.current || protectedSave.current) return '请先返回自己的部落。';
               const result = action ? visit(realm, w, id, action) : exchangeGoods(realm, w, id);

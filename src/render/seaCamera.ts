@@ -65,6 +65,15 @@ export class SeaCamera {
   private leg?: SeaView['leg'];
   private focused?: SeaFocus;
   cruise = false;
+  following?: string;
+
+  track(id: string, point: Point) {
+    if (this.following !== id) this.stop();
+    this.following = id;
+    if (this.target.x !== point.x || this.target.y !== point.y) {
+      this.target = this.limit({ x: point.x, y: point.y, zoom: 3.25 });
+    }
+  }
 
   layout(tribes: MapTribe[], width: number, height: number) {
     if (this.width === width && this.height === height && tribes.length === this.islands.length &&
@@ -118,6 +127,7 @@ export class SeaCamera {
   }
 
   restore(view?: SeaView) {
+    this.following = undefined;
     this.flight = undefined;
     this.focused = view?.focus;
     this.leg = view?.leg && { ...view.leg, from: copyShot(view.leg.from) };
@@ -137,6 +147,7 @@ export class SeaCamera {
   }
 
   stop() {
+    this.following = undefined;
     if (this.flight || this.cruise) this.target = this.shot;
     this.flight = undefined;
     this.leg = undefined;

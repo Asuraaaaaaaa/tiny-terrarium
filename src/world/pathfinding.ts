@@ -23,7 +23,7 @@ let closedBuf = new Uint8Array(0);
 let inOpenBuf = new Uint8Array(0);
 
 function ensureScratch(total: number): void {
-  if (scratchSize !== total) {
+  if (scratchSize < total) {
     scratchSize = total;
     gScoreBuf = new Float32Array(total);
     fScoreBuf = new Float32Array(total);
@@ -31,11 +31,11 @@ function ensureScratch(total: number): void {
     closedBuf = new Uint8Array(total);
     inOpenBuf = new Uint8Array(total);
   }
-  gScoreBuf.fill(Infinity);
-  fScoreBuf.fill(Infinity);
-  cameFromBuf.fill(-1);
-  closedBuf.fill(0);
-  inOpenBuf.fill(0);
+  gScoreBuf.fill(Infinity, 0, total);
+  fScoreBuf.fill(Infinity, 0, total);
+  cameFromBuf.fill(-1, 0, total);
+  closedBuf.fill(0, 0, total);
+  inOpenBuf.fill(0, 0, total);
 }
 
 export function findPath(
@@ -85,7 +85,7 @@ export function findPath(
   let bestDist = Math.hypot(gx - sx, gy - sy);
 
   let iterations = 0;
-  while (open.length > 0 && iterations < 520) {
+  while (open.length > 0 && iterations < (world.gridW > 42 ? total : 520)) {
     iterations += 1;
     let lowestPos = 0;
     let current = open[0];
@@ -216,7 +216,7 @@ export function findOrganicRoadPath(
   let bestDist = Math.hypot(gx - sx, gy - sy);
   let iterations = 0;
 
-  while (open.length > 0 && iterations < 640) {
+  while (open.length > 0 && iterations < (world.gridW > 42 ? total : 640)) {
     iterations += 1;
     let lowestPos = 0;
     let current = open[0];

@@ -1,6 +1,9 @@
+import { chart } from '../render/seaCamera';
+import { usesPort, voyageTitle, type Voyage } from '../world/voyages';
+import './voyages.css';
 import { bond, relationshipName, type Route } from '../world/relations';
 import { useEffect, useRef, useState } from 'react';
-import { goods, specialties } from '../world/exchange';
+import { goods, tradePair } from '../world/exchange';
 import { Compass, Globe2, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { removalDestination, type RealmTribeSummary } from '../world/realm';
 import { ERA_METADATA, type ArchStyle, type BiomeType } from '../world/types';
@@ -11,6 +14,8 @@ interface WorldMapModalProps {
   onSwitchTribe: (tribeId: string) => void;
   onExchange?: (id: string, action?: 'gift' | 'settle') => string;
   relations?: Route[];
+  voyages?: Voyage[];
+  onFollow: (ship: Voyage) => void;
   stayLocal: boolean;
   onStayLocal: (stay: boolean) => void;
   initialPartner?: string;
@@ -76,7 +81,7 @@ export function WorldMapModal({
   onDiscoverTribe,
   onRemoveTribe,
   onExchange,
-  relations,
+  relations, voyages = [], onFollow,
   stayLocal,
   onStayLocal,
   onClose,
@@ -86,12 +91,21 @@ export function WorldMapModal({
   const afterRemoval = pending && removalDestination(tribes, activeTribeId, pendingId);
   const [partner, setPartner] = useState(initialPartner ?? '');
   const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 5500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   const routes = tribes.filter(t => t.id !== activeTribeId);
   const routeTo = (id: string) => bond({ routes: relations }, activeTribeId, id);
   const destination = routes.find(t => t.id === partner) ?? routes[0];
-  const give = specialties[activeTribeId], take = destination && specialties[destination.id];
+  const { give, take } = destination ? tradePair(activeTribeId, destination.id) : {};
   const route = destination && routeTo(destination.id);
-  const origin = tribes.find(t => t.id === activeTribeId) ?? tribes[0];
+  // Use the sea chart's reserved positions so nine labels can coexist even
+  // when the active badge changes width. Keep saved discovery coordinates.
+  const sites = chart(tribes);
+  const atlas = tribes.map((t,i) => ({ ...t, mapX:50 + sites[i].x/70, mapY:52 + sites[i].y/35 }));
+  const origin = atlas.find(t => t.id === activeTribeId) ?? atlas[0];
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="worldmap-modal" onClick={(e) => e.stopPropagation()}>
@@ -129,7 +143,7 @@ export function WorldMapModal({
           <svg className="atlas-routes" viewBox="0 0 100 100" preserveAspectRatio="none">
             <circle cx="48" cy="50" r="22" fill="none" stroke="rgba(244, 218, 168, 0.08)" strokeWidth="0.35" strokeDasharray="1 1.5" />
             <circle cx="48" cy="50" r="39" fill="none" stroke="rgba(244, 218, 168, 0.06)" strokeWidth="0.35" strokeDasharray="1.2 2" />
-            {tribes.filter(t => t.id !== activeTribeId).map((tr) => {
+            {atlas.filter(t => t.id !== activeTribeId).map((tr) => {
               const hub = origin;
               const selected = !!onExchange && tr.id === destination?.id;
               const link = routeTo(tr.id);
@@ -148,7 +162,7 @@ export function WorldMapModal({
             })}
           </svg>
 
-          {tribes.map((tr) => {
+          {atlas.map((tr) => {
             const isActive = tr.id === activeTribeId;
             return (
               <button
@@ -210,6 +224,15 @@ export function WorldMapModal({
             <div className="meta-line" role="status">
               {notice || route.last || '每个村庄日各可互市、出使一次。友好度 55 开放迁居，75 结盟，盟友优先救援。'}
             </div>
+            {!!voyages.length && <div className="voyage-list">
+              <strong>在途航船 · {voyages.length}</strong>
+              {voyages.map(ship => <button key={ship.id} type="button" onClick={() => onFollow(ship)}>
+                <span>{voyageTitle(ship, tribes)}</span>
+                <progress value={ship.waiting ? 1 : ship.elapsed / ship.duration} max={1}/>
+                <span>{ship.waiting ? '等待靠岸' : Math.ceil(ship.duration - ship.elapsed) + ' 秒'}</span>
+                <span>跟船观看</span>
+              </button>)}
+            </div>}
           </section>
         )}
 
@@ -233,6 +256,7 @@ export function WorldMapModal({
                   </span>
                   {onRemoveTribe && removalDestination(tribes, activeTribeId, tr.id) && (
                     <button type="button" className="atlas-remove" aria-label={`删除${tr.name}`}
+                      disabled={usesPort(voyages, tr.id)} title={usesPort(voyages, tr.id) ? '航船在途，抵港后可删除' : undefined}
                       onClick={e => { e.stopPropagation(); setPendingId(tr.id); }}>
                       <Trash2 size={12} />删除
                     </button>

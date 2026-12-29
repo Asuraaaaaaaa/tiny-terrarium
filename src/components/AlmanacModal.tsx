@@ -285,7 +285,7 @@ export function AlmanacModal({
             </div>
             <div className="chart-box">
               <svg viewBox="0 0 520 130" className="trend-svg">
-                <polyline fill="none" stroke="#8ff5ae" strokeWidth="2.4" points={makeLine((p) => p.pop, 30)} />
+                <polyline fill="none" stroke="#8ff5ae" strokeWidth="2.4" points={makeLine((p) => p.pop, Math.max(30, ...hist.map(p => p.pop)))} />
                 <polyline fill="none" stroke="#f5cf72" strokeWidth="2.0" points={makeLine((p) => p.food, 260)} />
                 <polyline fill="none" stroke="#7cc8ff" strokeWidth="2.2" points={makeLine((p) => p.buildings, Math.max(36, ...hist.map(p => p.buildings)))} />
                 <polyline fill="none" stroke="#eaa5d2" strokeWidth="2.4" points={hist.map((h,i) =>

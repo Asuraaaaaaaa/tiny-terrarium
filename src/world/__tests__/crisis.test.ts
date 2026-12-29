@@ -1,3 +1,4 @@
+import { advanceVoyages } from '../voyages';
 import { describe, expect, it, vi } from 'vitest';
 import { planNextCivilizationStep } from '../civilization';
 import { riskWeight, setWorldMode, startIncident, tickCrisis } from '../crisis';
@@ -161,6 +162,9 @@ describe('部落风云', () => {
     const food = w.resources.food;
     expect(sendRelief(realm,w)).toBe(true);
     expect(sendRelief(realm,w)).toBe(false);
+    expect(w.resources.food).toBe(food);
+    expect(w.crisis.active!.aidFrom).toBeUndefined();
+    expect(advanceVoyages(realm,w,120)).toBe(true);
     const saved = JSON.parse(partner.worldJson);
     expect(saved.lastSavedAt).toBe(other.lastSavedAt);
     expect(w.resources.food + saved.resources.food).toBe(food + 100);

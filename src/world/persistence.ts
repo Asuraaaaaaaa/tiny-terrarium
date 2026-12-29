@@ -429,7 +429,7 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
           : 'overview',
       viewpoints: Array.isArray(v3.viewpoints) ? v3.viewpoints.slice(0, 3).map(v =>
         v && [v.panX, v.panY, v.zoom].every(Number.isFinite)
-          ? { panX: Math.max(-720, Math.min(720, v.panX)), panY: Math.max(-460, Math.min(460, v.panY)),
+          ? { panX: Math.max(-1580, Math.min(1580, v.panX)), panY: Math.max(-1100, Math.min(1100, v.panY)),
               zoom: Math.max(.45, Math.min(2.8, v.zoom)) } : null) : undefined,
       customWallpaperCamera:
         v3.customWallpaperCamera &&

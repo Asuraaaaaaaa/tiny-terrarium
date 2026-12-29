@@ -1,5 +1,5 @@
 import { addChronicle, appendDiary } from './chronicle';
-import { goods } from './exchange';
+import { goods, incoming, sail } from './voyages';
 import { portsClosed } from './hazards';
 import { homes, populationRoom, recordHome, residents } from './households';
 import { formatClock, nextId, resolveNeighborhood } from './mapGen';
@@ -18,7 +18,7 @@ const spare = (x: number, k: ResourceKey) => Math.min(8, Math.floor(x - (k === '
 
 // Ship a surplus to the side that needs it most. Automatic exchanges never
 // spend emergency stores, exceed capacity or use a player's daily manual trade.
-function barter(a: WorldState['resources'], b: WorldState['resources']) {
+function barter(realm: RealmState, to: string, a: WorldState['resources'], b: WorldState['resources']) {
   const offer = (x: typeof a, y: typeof b) => {
     const items = staples.map(k => ({ k, gap: x[k] - y[k],
       n: Math.min(spare(x[k], k), Math.floor(capacity[k] - y[k])) }));
@@ -27,18 +27,18 @@ function barter(a: WorldState['resources'], b: WorldState['resources']) {
   const give = offer(a, b), take = offer(b, a);
   if (!give || !take) return;
   a[give.k] -= give.n;
-  b[give.k] += give.n;
+  sail(realm, realm.activeTribeId, to, 'barter', { [give.k]: give.n });
   b[take.k] -= take.n;
-  a[take.k] += take.n;
-  return `${goods[give.k]} ×${give.n} 换回${goods[take.k]} ×${take.n}`;
+  sail(realm, to, realm.activeTribeId, 'barter', { [take.k]: take.n });
+  return `${goods[give.k]} ×${give.n}，预计换回${goods[take.k]} ×${take.n}`;
 }
 
 // Only unattached adults may volunteer. Never create a second resident or
 // remove anyone until the destination, address and actual landing are known.
-function resettle(w: WorldState, raw: SerializedWorldV3, destination: string) {
+function resettle(realm: RealmState, w: WorldState, raw: SerializedWorldV3, destination: string) {
   if (w.villagers.length < 12 || w.dayCount - (w.society.lastMove ?? -10) < 6) return;
   const town = hydrateWorldFromJson(JSON.stringify(raw));
-  if (!town || town.resources.food < 65 || town.society.rating < 55 ||
+  if (!town || incoming(realm, town.tribeId) || town.resources.food < 65 || town.society.rating < 55 ||
       town.villagers.length >= populationRoom(town).automatic ||
       town.dayCount - (town.society.lastMove ?? -10) < 6) return;
   const house = homes(town).find(h => !h.burning && (h.wear ?? 0) < 60 &&
@@ -54,7 +54,13 @@ function resettle(w: WorldState, raw: SerializedWorldV3, destination: string) {
     !w.ceremonies.some(c => c.participants.includes(v.name)) && !w.pets.some(p => p.ownerId === v.id) &&
     !w.villagers.some(o => o.mentorId === v.id || o.partnerId === v.id || o.parentIds?.includes(v.id)) &&
     !town.villagers.some(o => o.id === v.id || o.name === v.name || o.parents.includes(v.name) || o.children.includes(v.name)));
-  const person = eligible.sort((a,b) => a.friends.length - b.friends.length)[0];
+  // A bottle can be a copy of a different settlement in this same save.
+  // Do not launch a passenger whose identity is still present elsewhere.
+  const person = eligible.sort((a,b) => a.friends.length - b.friends.length).find(v =>
+    !realm.voyages?.some(s => s.passenger?.id === v.id) &&
+    !realm.tribes.some(t => t.id !== w.tribeId && t.id !== raw.tribeId &&
+      t.worldJson.includes(JSON.stringify(v.id)) &&
+      (JSON.parse(t.worldJson) as SerializedWorldV3).villagers.some(other => other.id === v.id)));
   if (!person) return;
   const moved = { ...person, gx: spot.gx, gy: spot.gy, path: [], homeId: house.id,
     neighborhood: resolveNeighborhood(town, house.gx, house.gy), tribeId: spot.zone, task: 'idle' as const,
@@ -63,8 +69,6 @@ function resettle(w: WorldState, raw: SerializedWorldV3, destination: string) {
     thought: '在新家安顿好，再给故乡写封信。' };
   appendDiary(moved, `从${w.tribeName}迁居${destination}。` +
     (person.friends.length ? `想念故乡的${person.friends.slice(0, 3).join('、')}。` : ''));
-  raw.villagers.push(moved);
-  recordHome(raw.buildings.find(b => b.id === house.id)!, town.dayCount, person.name + ' 从外岛迁入');
   raw.resources.food -= 10;
   raw.lastArrivalDay = town.dayCount;
   raw.society = town.society;
@@ -81,7 +85,7 @@ function resettle(w: WorldState, raw: SerializedWorldV3, destination: string) {
     }
     if (v.targetEntityId === person.id) v.targetEntityId = null;
   }
-  return person.name;
+  return moved;
 }
 
 export function visit(realm: RealmState, w: WorldState, destination: string, action: Visit): string {
@@ -114,9 +118,10 @@ export function visit(realm: RealmState, w: WorldState, destination: string, act
     if (peaceful || w.dayCount < 5 || other.dayCount < 5 || other.villagers.length < 7) return '对方或本村处于休养期，暂缓往来。';
     const overcrowded = w.villagers.length >= populationRoom(w).automatic || w.society.rating < 35;
     const moving = action === 'settle' || (!w.society.stayLocal && overcrowded && r.trust >= 55 && Math.random() < .38);
-    const who = moving && r.trust >= 55 && resettle(w, other, slot.name);
+    const who = moving && r.trust >= 55 && resettle(realm, w, other, slot.name);
     if (who) {
-      text = `${who}从${w.tribeName}迁往${slot.name}，在新家落脚。`;
+      sail(realm, w.tribeId, destination, 'move', {}, who);
+      text = `${who.name}从${w.tribeName}启航，迁往${slot.name}。`;
       change = 6;
       notable = true;
     } else if (action === 'settle') {
@@ -130,7 +135,7 @@ export function visit(realm: RealmState, w: WorldState, destination: string, act
         change = -24;
         notable = true;
       } else {
-        const line = barter(w.resources, other.resources);
+        const line = barter(realm, destination, w.resources, other.resources);
         text = line ? w.tribeName + '向' + slot.name + '送出' + line + '。' : pair + '互访，交换了耕作与造屋心得。';
         if (!line) {
           for (const v of w.villagers) if (v.stage === 'adult') v.skillXp += 2;
