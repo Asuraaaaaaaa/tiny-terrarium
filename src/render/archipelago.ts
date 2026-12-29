@@ -163,7 +163,7 @@ export class Archipelago {
       if (night > .15) {
         for (const b of world.buildings) {
           if (b.progress < 1 || (b.kind === 'house' ? !isHouseLit(world, b, night) :
-              !['campfire', 'clocktower', 'market', 'balloon_port', 'sky_wonder'].includes(b.kind))) continue;
+              !['campfire', 'clocktower', 'market', 'balloon_port', 'sky_wonder', 'town_hall', 'theatre', 'inn', 'bazaar'].includes(b.kind))) continue;
           const t = tileAt(world, b.gx, b.gy);
           if (t?.unlocked) {
             const q = project(world, t);

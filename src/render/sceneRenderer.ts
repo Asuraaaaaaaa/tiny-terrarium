@@ -1,4 +1,5 @@
 import { drawIncident } from './crisisArt';
+import { isTownKind } from '../world/town';
 import { drawMiracle } from './miracleLayer';
 import { roofLift } from './villageArt';
 import { tileAt } from '../world/mapGen';
@@ -242,7 +243,9 @@ export class SceneRenderer {
         // Only repaint it in the depth pass if a dynamic actor is immediately behind it.
         const u = b.gx - b.gy;
         const d = b.gx + b.gy + 0.35;
-        if (!overlaps(u, d, 3.8) && !overlaps(u - 1, d, 3.8) && !overlaps(u + 1, d, 3.8)) {
+        // The new spires rise up to seven projected rows above street level.
+        const span = isTownKind(b.kind) ? 7.5 : 3.8;
+        if (!overlaps(u, d, span) && !overlaps(u - 1, d, span) && !overlaps(u + 1, d, span)) {
           continue;
         }
       }

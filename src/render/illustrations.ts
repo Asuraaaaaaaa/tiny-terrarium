@@ -17,9 +17,9 @@ interface ManifestSheet {
   frames: ManifestFrame[];
 }
 
-export type Sheet = 'districts' | 'residences' | 'homes' | 'civic' | 'regions' | 'scenic' | 'props' | 'nature' | 'sealandmarks' | 'lifestyle' | 'tribe_craft';
+export type Sheet = 'town' | 'districts' | 'residences' | 'homes' | 'civic' | 'regions' | 'scenic' | 'props' | 'nature' | 'sealandmarks' | 'lifestyle' | 'tribe_craft';
 
-const CORE_SHEETS: Sheet[] = ['districts', 'residences', 'homes', 'civic', 'regions', 'scenic', 'props', 'nature', 'sealandmarks'];
+const CORE_SHEETS: Sheet[] = ['town', 'districts', 'residences', 'homes', 'civic', 'regions', 'scenic', 'props', 'nature', 'sealandmarks'];
 const OPTIONAL_SHEETS: Sheet[] = ['lifestyle', 'tribe_craft'];
 
 export interface Sprite {

@@ -347,7 +347,7 @@ export class LightingLayer {
         if (night > 0.16) {
           pushLight(b.gx, b.gy, elev + 0.8, 48, isCanal ? 'crimson' : isAstral ? 'cool' : 'warm', 0.44 * baseStrength);
         }
-      } else if (b.kind === 'market' || b.kind === 'clinic') {
+      } else if (b.kind === 'market' || b.kind === 'clinic' || b.kind === 'inn' || b.kind === 'bazaar') {
         if (night > 0.18) {
           pushLight(b.gx, b.gy, elev + 0.7, 46, isCanal ? 'crimson' : 'warm', 0.34 * baseStrength);
         }
@@ -357,7 +357,7 @@ export class LightingLayer {
         }
       } else if (b.kind === 'sky_wonder' && b.level >= 3) {
         pushLight(b.gx, b.gy, elev + 2.2, 64, 'cool', 0.42 * baseStrength);
-      } else if ((b.kind === 'clocktower' || b.kind === 'observatory' || b.kind === 'library') && night > 0.18) {
+      } else if ((b.kind === 'clocktower' || b.kind === 'observatory' || b.kind === 'library' || b.kind === 'town_hall' || b.kind === 'theatre') && night > 0.18) {
         pushLight(b.gx, b.gy, elev + 1.4, 58, isAstral ? 'cool' : 'warm', 0.28 * baseStrength);
       }
     }

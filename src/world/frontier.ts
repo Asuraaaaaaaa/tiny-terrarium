@@ -28,6 +28,26 @@ export function frontierStatus(w: WorldState) {
   return { site, level, reason };
 }
 
+function adjacent(t: Tile, land: Tile[], width: number) {
+  const i = t.gy * width + t.gx;
+  return [land[i-width], land[i+width], land[i-1], land[i+1]]
+    .filter(n => n && Math.abs(n.gx-t.gx) <= 1);
+}
+
+// Four-way connectivity also covers legal diagonals, which require both
+// side tiles to be walkable. A proposed site can be tested before building.
+export function reachableTiles(land: Tile[], width: number, hub: { gx: number; gy: number }, blocked?: Tile) {
+  const start = land[Math.round(hub.gy) * width + Math.round(hub.gx)];
+  const visited = new Set<Tile>();
+  if (start && start !== blocked) visited.add(start);
+  for (const t of visited) {
+    for (const n of adjacent(t, land, width)) {
+      if (n !== blocked && isWalkable(n)) visited.add(n);
+    }
+  }
+  return visited;
+}
+
 export function extendTerritory(w: WorldState) {
   const { site, level, reason } = frontierStatus(w);
   if (!site || reason) return false;
@@ -63,22 +83,9 @@ export function extendTerritory(w: WorldState) {
   // over existing canals, protected gardens or the player's roads.
   const hub = w.buildings.find(b => b.kind === 'campfire') ?? w.villagers[0];
   if (!hub || !(hub.gx >= 0 && hub.gy >= 0 && Math.round(hub.gx) < old && Math.round(hub.gy) < old)) return false;
-  const adjacent = (t: Tile, land: Tile[], width: number) => {
-    const i = t.gy * width + t.gx;
-    return [land[i-width], land[i+width], land[i-1], land[i+1]]
-      .filter(n => n && Math.abs(n.gx-t.gx) <= 1);
-  };
-  const reachable = (land: Tile[], width: number) => {
-    const start = land[Math.round(hub.gy) * width + Math.round(hub.gx)];
-    const visited = new Set([start]);
-    for (const t of visited) {
-      for (const n of adjacent(t, land, width)) if (isWalkable(n)) visited.add(n);
-    }
-    return visited;
-  };
   // Search backwards from the new town square. A straight causeway can
   // dead-end at a canal when an old settlement has built across a bridgehead.
-  const accessible = reachable(w.tiles, old);
+  const accessible = reachableTiles(w.tiles, old, hub);
   const square = tiles[y*size+x];
   const trail = new Map<Tile, Tile | null>([[square, null]]);
   let bank: Tile | undefined;
@@ -100,7 +107,7 @@ export function extendTerritory(w: WorldState) {
       fresh.push(n);
     }
   }
-  const connected = reachable(tiles, size);
+  const connected = reachableTiles(tiles, size, hub);
   const added = new Set(fresh.filter(t => connected.has(t)));
   for (const t of fresh) {
     if (added.has(t)) t.frontier = site.id;

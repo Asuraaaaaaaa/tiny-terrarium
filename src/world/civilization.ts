@@ -1,3 +1,4 @@
+import { planTownStreet, townNames } from './town';
 import { extendTerritory, extensions, frontierLevel } from './frontier';
 import { workSuspended } from './hazards';
 import { expectantCouple, homes, houseFamilies, populationRoom } from './households';
@@ -19,6 +20,7 @@ import {
 } from './types';
 
 export const BUILDING_NAMES: Record<BuildingKind, string> = {
+  ...townNames,
   campfire: '初生篝火',
   house: '居民住宅',
   storehouse: '物资仓库',
@@ -394,21 +396,24 @@ export function planNextCivilizationStep(world: WorldState): void {
   // Finish the sky wonder before assigning crews to district projects.
   const level = world.era === 7 ? frontierLevel(world) : 0;
   if (level && !world.crisis.active && wood >= 24 && stone >= 10) {
-    const site = extensions[level - 1];
-    const local = world.buildings.filter(b => tileAt(world,b.gx,b.gy)?.frontier === site.id);
-    const homesNeeded = houses.length < 14 + 4 * level;
-    const first = level === 1 ? 'lumber_camp' : level === 2 ? 'farm' : 'market';
-    const kind = !local.some(b => b.kind === first) ? first :
-      homesNeeded ? 'house' : !local.some(b => b.kind === 'market') ? 'market' : null;
-    if (kind) {
+    const neighborhoods = extensions.slice(0,level).map(site => {
+      const local = world.buildings.filter(b => tileAt(world,b.gx,b.gy)?.frontier === site.id);
+      const first = site.id === 'east_grove' ? 'lumber_camp' : site.id === 'south_fields' ? 'farm' : 'market';
+      const count = local.filter(b => b.kind === 'house').length;
+      const kind: BuildingKind | undefined = !local.some(b => b.kind === first) ? first :
+        houses.length < 14 + 4 * level ? 'house' : !local.some(b => b.kind === 'market') ? 'market' : undefined;
+      return { site, kind, count };
+    });
+    // New arrivals shouldn't leave the first district with all the housing.
+    for (const { site, kind } of neighborhoods.sort((a,b) => a.count-b.count)) {
+      if (!kind) continue;
       const spot = findBuildSite(world, kind, { center: site, minBuildingDist: 2.5 });
-      if (spot) {
-        world.resources.wood -= 12;
-        world.resources.stone -= 4;
-        placeProject(world, kind, spot.gx, spot.gy);
-        addChronicle(world, site.name + '开始修建' + BUILDING_NAMES[kind] + '。', 'growth');
-        return;
-      }
+      if (!spot) continue;
+      world.resources.wood -= 12;
+      world.resources.stone -= 4;
+      placeProject(world, kind, spot.gx, spot.gy);
+      addChronicle(world, site.name + '开始修建' + BUILDING_NAMES[kind] + '。', 'growth');
+      return;
     }
   }
 
@@ -467,6 +472,19 @@ export function planNextCivilizationStep(world: WorldState): void {
       world.resources.wood -= 10;
       placeProject(world, 'storehouse', spot.gx, spot.gy);
       addChronicle(world, '「物资仓库」破土动工，可以储备更多过冬粮草与木石。', 'growth');
+      return;
+    }
+  }
+
+  // Street infill uses spare supplies after homes, food and essential services.
+  if (level && activeSites.length === 0) {
+    const plan = planTownStreet(world);
+    if (plan) {
+      for (const t of plan.lane) t.roadLevel = 2;
+      world.resources.wood -= plan.wood;
+      world.resources.stone -= plan.stone;
+      placeProject(world, plan.kind, plan.lot.gx, plan.lot.gy);
+      addChronicle(world, plan.name + '开始修建「' + BUILDING_NAMES[plan.kind] + '」。', 'growth');
       return;
     }
   }

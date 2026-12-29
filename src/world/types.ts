@@ -1,4 +1,5 @@
 import type { Society } from './society';
+import type { TownKind } from './town';
 import type { CrisisState } from './hazards';
 export type BiomeType = 'meadow' | 'sakura' | 'alpine';
 export type SeasonType = 'spring' | 'summer' | 'autumn' | 'winter';
@@ -194,6 +195,7 @@ export interface Tile {
 }
 
 export type BuildingKind =
+  | TownKind
   | 'campfire'
   | 'house'
   | 'storehouse'

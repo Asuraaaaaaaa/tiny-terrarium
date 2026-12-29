@@ -1,3 +1,5 @@
+import { townPlans } from './town';
+import { reachableTiles } from './frontier';
 import { buildingDisplayName, connectWithRoad, placeProject, riverBridgeSite } from './civilization';
 import { resolveNeighborhood, tileAt } from './mapGen';
 import { recordHome } from './households';
@@ -19,6 +21,7 @@ export const zones = { residential: '居民区', commercial: '商业区', agricu
 export const brushes = { ...plants, ...paths, ...zones, erase: '橡皮擦' };
 export type BrushId = keyof typeof brushes;
 export const plans = {
+  ...townPlans,
   house: [10, 4], farm: [6, 2], storehouse: [12, 6], market: [12, 10], clinic: [14, 8],
   fountain: [6, 14], clocktower: [20, 20], library: [20, 16], observatory: [18, 24], memorial: [0, 6],
 } as const;
@@ -195,7 +198,18 @@ export function siteProblem(w: WorldState, t: Tile, project: Plan | Building) {
 export function develop(w: WorldState, t: Tile, project: Plan | Building, dedication?: string) {
   const error = siteProblem(w, t, project);
   if (error) return { error };
-  if (!w.villagers.some(v => findPath(w, v.gx, v.gy, t.gx, t.gy).length)) return { error: '居民无法抵达，请先接通道路' };
+  if (!w.villagers.some(v => {
+    const end = findPath(w, v.gx, v.gy, t.gx, t.gy).at(-1);
+    return end?.gx === t.gx && end.gy === t.gy;
+  })) return { error: '居民无法抵达，请先接通道路' };
+  // Every approach to this lot must still connect after its footprint closes.
+  const approaches = [[0,1],[1,0],[0,-1],[-1,0]]
+    .map(([dx,dy]) => tileAt(w, t.gx+dx, t.gy+dy))
+    .filter((n): n is Tile => isWalkable(n));
+  if (approaches.length > 1) {
+    const open = reachableTiles(w.tiles, w.gridW, approaches[0], t);
+    if (!approaches.every(n => open.has(n))) return { error: '这里是唯一通道，请换块空地' };
+  }
   let b: Building;
   if (typeof project === 'string') {
     const [wood, stone] = plans[project];

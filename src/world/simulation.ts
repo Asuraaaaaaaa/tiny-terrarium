@@ -1,3 +1,4 @@
+import { startTownVisit } from './town';
 import { tickCrisis } from './crisis';
 import { atBridge, hazards, production, workSuspended } from './hazards';
 import { advanceMiracle, triggerQuickMiracle } from './miracles';
@@ -767,6 +768,9 @@ function updateVillagers(world: WorldState, dt: number): void {
       }
     }
 
+    if (v.stage === 'child' && world.timeOfDay >= 8 && world.timeOfDay < 16 &&
+        !burningTile && !activeBeast && Math.random() < .3 && startTownVisit(world, v)) continue;
+
     // B. Children play joyfully around the plaza / meadow
     if (v.stage === 'child') {
       const rx = Math.max(8, Math.min(world.gridW - 8, Math.round(v.gx + (Math.random() - 0.5) * 6)));
@@ -861,6 +865,8 @@ function updateVillagers(world: WorldState, dt: number): void {
     }
 
     if (!burningTile && !activeBeast && startEvening(world, v)) continue;
+
+    if (v.stage === 'elder' && !burningTile && !activeBeast && Math.random() < .42 && startTownVisit(world, v)) continue;
 
     // E. Elders mentor around library/fountain instead of heavy manual labor
     if (v.stage === 'elder') {
@@ -992,6 +998,8 @@ function updateVillagers(world: WorldState, dt: number): void {
       }
       continue;
     }
+
+    if (!burningTile && !activeBeast && Math.random() < .32 && startTownVisit(world, v)) continue;
 
     // I2. Personal hobby session (fishing, music busking, painting, baking, stargazing, gardening)!
     if (Math.random() < (night && v.hobby === 'stargazing' ? 0.55 : 0.24)) {

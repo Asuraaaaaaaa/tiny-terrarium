@@ -1,3 +1,4 @@
+import { isTownKind } from '../world/town';
 import { populationRoom } from '../world/households';
 import { petStage } from '../world/petLife';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
@@ -349,21 +350,23 @@ export default function Workshop(props:Props) {
     </>;
   }
   function build(){
+    const availablePlans = entries(plans).filter(id => id !== 'memorial' && isTownKind(id) === (tab === 3));
     return <>
-      {tabs(['道路与桥','区域规划','建筑与地标','搬迁'])}
+      {tabs(['道路与桥','区域规划','建筑与地标','街区建筑','搬迁'])}
       {tab===0 && <><div className="work-row">{entries(paths).map(paintButton)}
         <button onClick={()=>select({kind:'removeBridge'})}>拆桥</button>{back}</div>
         <p>拆桥时，点击桥面可拆除相连的高亮部分。主桥和通行中的桥会保留。</p></>}
       {tab===1 && <><div className="work-row">{entries(zones).map(paintButton)}{back}</div>
         <p>绘制分区后，居民会优先在对应区域建设。选中分区笔刷时显示范围。</p></>}
-      {tab===2 && <div className="work-grid">{entries(plans).filter(id=>id!=='memorial').map(id=>{
+      {(tab===2 || tab===3) && <div className={tab===3 ? "work-grid town-grid" : "work-grid"}>{availablePlans.map(id=>{
         const [wood,stone]=plans[id];
         return <button key={id} disabled={w.resources.wood<wood || w.resources.stone<stone}
           onClick={()=>select({kind:'site',building:id})}>
           <PlanArt world={w} kind={id}/>
           <strong>{BUILDING_NAMES[id]}</strong><small>木 {wood}　石 {stone}</small></button>;
       })}</div>}
-      {tab===3 && <div className="work-row"><button onClick={()=>select({kind:'pick'})}>在地图上选建筑</button>
+      {tab===3 && <p>选中建筑后点空地施工。时代 7 开拓新区后，居民也会用余料沿街增建。</p>}
+      {tab===4 && <div className="work-row"><button onClick={()=>select({kind:'pick'})}>在地图上选建筑</button>
         <span>再点选空地。保留原有住户、等级和建造记录。</span></div>}
     </>;
   }

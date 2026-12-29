@@ -4,7 +4,7 @@ import type { BuildingKind, WorldState } from '../world/types';
 import { gridToIsoLocal, type CameraState } from './isoCamera';
 
 const sights = new Set<BuildingKind>(['windmill', 'market', 'fountain', 'dock', 'clocktower', 'sky_wonder',
-  'library', 'observatory', 'steam_works', 'campfire', 'balloon_port']);
+  'library', 'observatory', 'steam_works', 'campfire', 'balloon_port', 'town_hall', 'theatre', 'joinery', 'granary', 'bazaar']);
 const localLandmarks: Record<string, BuildingKind[]> = {
   tribe_qinglan: ['windmill', 'farm'],
   tribe_yingxue: ['dock', 'market'],
@@ -43,6 +43,8 @@ export function chooseShot(w: WorldState, recent: Subject[] = []) {
     if (b.progress < 1 || (!sights.has(b.kind) && !local.includes(b.kind))) continue;
     let score = local.includes(b.kind) ? 40 : 20;
     if (b.kind === 'market') score += marketOpen(w) ? 12 : -15;
+    if (b.kind === 'theatre' && night) score += 28;
+    if (b.kind === 'town_hall' || b.kind === 'joinery' || b.kind === 'granary') score += 20;
     if (b.kind === 'dock' && w.merchantShip) score += 35;
     if (night && (b.kind === 'observatory' || b.kind === 'clocktower')) score += 18;
     if (b.kind === 'campfire') score += night || w.season === 'winter' ? 15 : -18;

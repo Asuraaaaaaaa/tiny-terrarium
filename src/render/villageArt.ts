@@ -76,6 +76,15 @@ function pickCourtyardProps(w: WorldState, b: Building, seed: number): YardSlot[
     out.push({ kind: 'signpost', dx: -0.44, dy: 2 });
     return out;
   }
+  if (b.kind === 'theatre' || b.kind === 'town_hall') {
+    for (const dx of [-.44,.44]) out.push({ kind: 'stone_lantern', dx, dy: 3 });
+  } else if (b.kind === 'school' || b.kind === 'teahouse') {
+    out.push({ kind: 'bench', dx: -.44, dy: 2 });
+  } else if (b.kind === 'granary' || b.kind === 'joinery') {
+    out.push({ sheet: 'props', idx: 4, dx: .42, dy: 2, w: 19 });
+  } else if (b.kind === 'bazaar' || b.kind === 'inn' || b.kind === 'post_office') {
+    out.push({ sheet: 'props', idx: 9, dx: -.46, dy: 1, w: 12 });
+  }
   if (b.kind === 'fountain') {
     out.push({ kind: 'bench', dx: 0.48, dy: 2 });
     return out;
@@ -141,6 +150,10 @@ type Design = readonly [Sheet, number, number]; // sheet, frame, projected width
 type District = 'valley' | 'canal' | 'alpine' | 'foundry' | 'astral';
 
 const civic: Record<Exclude<BuildingKind, 'house'>, Design> = {
+  joinery: ['town', 0, 65], pottery: ['town', 1, 58], tailor: ['town', 2, 53], nursery: ['town', 3, 66],
+  granary: ['town', 4, 68], bakery: ['town', 5, 57], cider_house: ['town', 6, 59], apiary: ['town', 7, 54],
+  town_hall: ['town', 8, 84], theatre: ['town', 9, 78], post_office: ['town', 10, 51], school: ['town', 11, 63],
+  inn: ['town', 12, 62], teahouse: ['town', 13, 58], florist: ['town', 14, 52], bazaar: ['town', 15, 67],
   campfire: ['props', 8, 25], fence: ['props', 6, 42], farm: ['props', 0, 56], lantern: ['props', 9, 15],
   storehouse: ['civic', 0, 51], lumber_camp: ['civic', 1, 51], quarry: ['civic', 2, 53],
   clinic: ['civic', 3, 46], watchtower: ['civic', 4, 40], windmill: ['civic', 5, 47],
@@ -331,6 +344,11 @@ const windows = [
   [.41, .43], [.37, .43], [.33, .63], [.35, .46],
 ];
 
+const shopWindows = [
+  [.31,.54], [.80,.75], [.41,.38], [.44,.56], [.52,.56], [.30,.40], [.70,.64], [.60,.45],
+  [.51,.68], [.53,.59], [.41,.75], [.47,.53], [.34,.49], [.56,.40], [.45,.39], [.46,.65],
+];
+
 const residentialWindows = [
   [.24,.6],[.26,.48],[.31,.50],[.48,.56],[.60,.55],[.38,.54],[.46,.46],[.24,.57],
   [.36,.61],[.30,.55],[.23,.70],[.50,.55],[.74,.58],[.28,.66],[.46,.56],[.39,.63],
@@ -504,7 +522,13 @@ export function drawVillageBuilding(
     ellipse(ctx, px, py+2, 1.85, 2.65, '#c43c24');
     ellipse(ctx, px-.49, py+2, .78, 2.3, light.nightFactor > .25 ? '#ffbc54' : '#ed6740');
   }
-  if (isHouseLit(w, b, light.nightFactor)) {
+  if (sheet === 'town' && light.nightFactor > .22 && b.kind !== 'apiary') {
+    const [wx, wy] = shopWindows[index];
+    const px = width * (wx - .5), py = top + height * wy;
+    const radius = b.kind === 'theatre' || b.kind === 'town_hall' ? 23 : 15;
+    ctx.drawImage(getGlowSprite('warm'), px - radius, py - radius, radius*2, radius*2);
+    ellipse(ctx, px, py, 1.6, 2.2, '#ffe4a4');
+  } else if (isHouseLit(w, b, light.nightFactor)) {
     const [wx, wy] = sheet === 'homes' ? windows[index] : sheet === 'residences' ? residentialWindows[index] : [.36, .64];
     const px = width * (wx - .5), py = top + height * wy;
     const isAstral = w.tribeId === 'tribe_xingqiong';
