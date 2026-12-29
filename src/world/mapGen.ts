@@ -153,6 +153,8 @@ export function createPet(
 
   return {
     id: nextId('pet'),
+    age: 2 + Math.floor(Math.random() * 4),
+    lifespan: 16 + Math.floor(Math.random() * 8),
     name,
     species,
     coat: coats[Math.floor(Math.random() * coats.length)],
@@ -259,6 +261,7 @@ export function createVillager(
 
   return {
     id: nextId('vil'),
+    generation: opts?.parents?.length ? 2 : 1,
     name,
     familyName,
     tribeId: resolvedTribe,
@@ -837,6 +840,7 @@ export function createNewWorld(
 
   const world: WorldState = {
     crisis: freshCrisis(),
+    petMemories: [],
     version: 3,
     seed,
     gridW: GRID_W,

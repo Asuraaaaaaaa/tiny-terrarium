@@ -1,43 +1,23 @@
+import { addChronicle, appendDiary } from './chronicle';
+import { agePets, welcomeYoung } from './petLife';
 import { portsClosed } from './hazards';
 import { finishConstruction } from './houses';
-import { closeKin, expectantCouple, houseFamilies, passPetsToFamily, recordHome } from './households';
+import { closeKin, expectantCouple, houseFamilies, passPetsToFamily, populationRoom, recordHome } from './households';
 import { deposit } from './resources';
 import { soundEngine } from '../engine/sound';
 import { startBirthCeremony, startFuneralCeremony, startWeddingCeremony } from './ceremonies';
-import { createVillager, formatClock, nextId, tileAt } from './mapGen';
+import { createVillager, nextId, tileAt } from './mapGen';
 import { discoverRelic, sendPostcardFromWorld } from './postoffice';
 import {
   SEASON_LABEL,
   type Building,
-  type ChronicleEntry,
   type SeasonType,
   type Villager,
   type VillagerRole,
   type WorldState,
 } from './types';
 
-export function addChronicle(
-  world: WorldState,
-  text: string,
-  tone: ChronicleEntry['tone'] = 'life',
-): void {
-  world.chronicle.unshift({
-    id: nextId('chr'),
-    day: world.dayCount,
-    season: world.season,
-    clock: formatClock(world.timeOfDay),
-    text,
-    tone,
-  });
-  if (world.chronicle.length > 160) {
-    world.chronicle.length = 160;
-  }
-}
-
-export function appendDiary(v: Villager, line: string): void {
-  v.diary.unshift(line);
-  if (v.diary.length > 6) v.diary.length = 6;
-}
+export { addChronicle, appendDiary };
 
 const SEASONS_ORDER: SeasonType[] = ['spring', 'summer', 'autumn', 'winter'];
 
@@ -114,6 +94,7 @@ export function advanceDayAndSeason(world: WorldState): void {
   }
 
   processLifeCycleDay(world, world.lifePace === 'rapid');
+  welcomeYoung(world);
 }
 
 function erectMemorialFor(world: WorldState, v: Villager, cause: 'age' | 'illness' | 'disaster'): void {
@@ -195,6 +176,7 @@ export function processLifeCycleDay(world: WorldState, age = true): void {
   let needsHousing = false;
   const departed: Array<{ v: Villager; cause: 'age' | 'illness' }> = [];
 
+  if (age) agePets(world);
   for (const v of world.villagers) {
     if (age) v.ageDays += 1;
 
@@ -206,8 +188,9 @@ export function processLifeCycleDay(world: WorldState, age = true): void {
         world.villagers.find(o => o.stage === 'elder' || (o.stage === 'adult' && o.skillXp >= 100));
       v.mentorId = mentor?.id;
       v.mentorName = mentor?.name;
-      v.role = mentor?.role ?? inheritRoles[Math.floor(Math.random() * inheritRoles.length)];
+      v.role = v.talent ?? mentor?.role ?? inheritRoles[Math.floor(Math.random() * inheritRoles.length)];
       if (mentor) v.skillXp = Math.min(45, Math.floor(mentor.skillXp * 0.25));
+      if (v.talent) v.skillXp += 45;
       needsHousing = true;
       v.bubble = { text: '我长大啦!✨', ttl: 3.5 };
       appendDiary(v, `第 ${world.dayCount} 天正式成年，${mentor ? `跟随${mentor.name}学艺` : '加入小镇建设队伍'}。`);
@@ -240,7 +223,7 @@ export function processLifeCycleDay(world: WorldState, age = true): void {
 
   // Couples with a home & enough food can welcome a new child!
   if (needsHousing) houseFamilies(world);
-  if (world.villagers.length < 26 && world.resources.food >= 20) {
+  if (!world.crisis.active && world.resources.food >= 20 && world.villagers.length < populationRoom(world).automatic) {
     const couple = expectantCouple(world);
     if (couple && Math.random() < 0.35) {
       const { parent, partner, home } = couple;
@@ -253,6 +236,13 @@ export function processLifeCycleDay(world: WorldState, age = true): void {
       });
       child.homeId = home.id;
       child.parentIds = [parent.id, partner.id];
+      child.generation = 1 + Math.max(parent.generation ?? 1, partner.generation ?? 1);
+      child.trait = Math.random() < .5 ? parent.trait : partner.trait;
+      if (Math.random() < .09) {
+        const crafts = ['builder','healer','engineer','scholar'] as const;
+        child.talent = crafts[Math.floor(Math.random() * crafts.length)];
+        appendDiary(child, '家人说我从小就有过人的天赋。');
+      }
       child.neighborhood = parent.neighborhood;
       child.hairColor = partner.hairColor;
       child.skinColor = parent.skinColor;

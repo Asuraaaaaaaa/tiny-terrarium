@@ -152,7 +152,7 @@ function petFigure(c: Brush, p: Pet, t: number, moving: boolean) {
 
 export function drawPet(ctx: Brush, pet: Pet, sx: number, sy: number, scale: number, isSelected: boolean) {
   const moving = pet.state === 'bark_beast' || Math.hypot(pet.targetGx-pet.gx,pet.targetGy-pet.gy) > .2;
-  const s = scale * (pet.coat === 'golden' ? 1.14 : pet.species === 'cat' ? .88 : 1);
+  const s = scale * (pet.age < 2 ? .72 : 1) * (pet.coat === 'golden' ? 1.14 : pet.species === 'cat' ? .88 : 1);
   if (isSelected) selection(ctx,sx,sy,s,8.89);
   stamp(ctx,sx,sy,s,pet.facing,`pet|${pet.coat}|${pet.state}|${pet.status}|${moving}`,[15,17,26,21],
     pet.state === 'nap' ? 4 : 10,pet.phase*(moving ? 1.93 : .9),(c,t)=>petFigure(c,pet,t,moving),isSelected);

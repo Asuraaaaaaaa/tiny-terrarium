@@ -1,9 +1,29 @@
 import { resolveNeighborhood } from './mapGen';
 import type { Building, Villager, WorldState } from './types';
 
+export const BASE_PET_LIMIT = 12;
+
 export function homes(w: WorldState) {
   // While adding a storey the existing rooms remain habitable.
   return w.buildings.filter(b => b.kind === 'house' && (b.progress >= 1 || b.targetLevel > b.level));
+}
+
+// Keep the original manual invitation allowance in small towns. Mature
+// settlements can support a few additional families, never evicting a resident
+// because a harvest failed. Automatic arrivals also need a real vacant bed.
+export function populationRoom(w: WorldState) {
+  const houses = homes(w);
+  const beds = houses.reduce((n, h) => n + h.level + 2, 0);
+  const upgraded = houses.filter(h => h.level >= 4).length;
+  const food = Math.floor(Math.max(0, w.resources.food - 80) / 35);
+  const land = Math.max(0, w.unlockedZones.length - 1);
+  const bonus = w.era < 6 || w.crisis.active ? 0 :
+    Math.max(0, Math.min(4, land, Math.floor(upgraded / 3), beds - 26, food));
+  const limit = 26 + bonus;
+  const automatic = Math.min(beds, limit);
+  // Extra spaces are for local litters only. Never remove pets if food runs low.
+  const petLimit = BASE_PET_LIMIT + Math.floor(bonus / 2);
+  return { beds, limit, automatic, petLimit };
 }
 
 export function residents(w: WorldState, b: Building) {
@@ -26,7 +46,20 @@ export function migrateKin(w: WorldState) {
     }
     v.parentIds ??= w.villagers.filter(o => o !== v && v.parents.includes(o.name) && o.children.includes(v.name)).map(o => o.id);
   }
+  // Rebuild legacy generation numbers from surviving, identified kin.
+  // Start with a fallback so a cyclic link in a visitor save cannot recurse.
+  const ancestors = new Map(w.villagers.map(v => [v.id, v]));
+  function generation(v: Villager): number {
+    if (v.generation) return v.generation;
+    v.generation = v.parents.length ? 2 : 1;
+    for (const id of v.parentIds ?? []) {
+      const parent = ancestors.get(id);
+      if (parent && parent !== v) v.generation = Math.max(v.generation, generation(parent) + 1);
+    }
+    return v.generation;
+  }
   for (const v of w.villagers) {
+    generation(v);
     const partner = partnerOf(w, v);
     v.partnerId = partner?.id;
     v.partnerName = partner?.name ?? null;

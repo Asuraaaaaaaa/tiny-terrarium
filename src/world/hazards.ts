@@ -1,7 +1,7 @@
 import type { BuildingKind, ResourceKey, WorldState } from './types';
 
 export const modes = {
-  peaceful: { name: '世外桃源', detail: '保留原来的四季与日常小插曲。停发大灾，正在发生的危机也会结束。' },
+  peaceful: { name: '世外桃源', detail: '保留四季与日常小插曲，猫狗老去后会长伴左右。停止大灾并结束当前危机。' },
   natural: { name: '自然演化', detail: '居民会预警、抢险和重建。受灾会减产、消耗库存，重建后能抵御同类风险。' },
   harsh: { name: '命运无常', detail: '危机更频繁，灾情更重。严重事故中若未能及时救援，可能失去居民。' },
 };

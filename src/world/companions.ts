@@ -1,6 +1,6 @@
 export { canMarry, wedding } from './ceremonies';
 import { roleLabel } from './civilization';
-import { closeKin, houseFamilies, partnerOf } from './households';
+import { closeKin, houseFamilies, partnerOf, populationRoom } from './households';
 import { createVillager, nextId } from './mapGen';
 import { adoptStrayPet, petAnimalByUser } from './pets';
 import { addChronicle, appendDiary } from './storyteller';
@@ -48,9 +48,11 @@ export function appoint(w: WorldState, v: Villager, role: VillagerRole) {
 }
 
 export function invite(w: WorldState, t: Tile, role: VillagerRole) {
-  if (w.villagers.length >= 26) return '居民已满 26 人，可以为现有居民转职';
+  const cap = populationRoom(w).limit;
+  if (w.villagers.length >= cap) return '暂无新名额，可以为现有居民转职';
   if (!t.unlocked || t.buildingId || t.terrain === 'water' || t.terrain === 'sky_void') return '请在空地迎接旅人';
   const v = createVillager(w,t.gx,t.gy,role,new Set(w.villagers.map(v=>v.name)),{stage:'adult'});
+  v.settledDay = w.dayCount;
   w.villagers.push(v);
   houseFamilies(w);
   const note = roleLabel(role) + '「' + v.name + '」来到村里';

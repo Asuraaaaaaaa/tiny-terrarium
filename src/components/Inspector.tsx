@@ -1,3 +1,4 @@
+import { petStage } from '../world/petLife';
 import { Award, Crosshair, Heart, PawPrint, ScrollText, Sparkles, X } from 'lucide-react';
 import { buildingDisplayName, roleLabel } from '../world/civilization';
 import {
@@ -207,7 +208,8 @@ export function Inspector({
             </div>
           </div>
           <div className="meta-line">
-            常驻小区：<strong>{NEIGHBORHOOD_META[selectedPet.neighborhood].name}</strong>
+            {petStage(selectedPet)} · {selectedPet.age} 岁 · <strong>{NEIGHBORHOOD_META[selectedPet.neighborhood].name}</strong>
+            {selectedPet.parentName && ' · 亲代 ' + selectedPet.parentName}
           </div>
           <div className="meta-line">
             {selectedPet.ownerName ? (
@@ -275,7 +277,8 @@ export function Inspector({
           </div>
 
           <div className="meta-line">
-            {NEIGHBORHOOD_META[selectedVillager.neighborhood].name} · {STAGE_LABEL[selectedVillager.stage]} · {selectedVillager.ageDays}/{selectedVillager.maxAgeDays} 岁
+            {NEIGHBORHOOD_META[selectedVillager.neighborhood].name} · {STAGE_LABEL[selectedVillager.stage]} · 第 {selectedVillager.generation ?? 1} 代 · {selectedVillager.ageDays}/{selectedVillager.maxAgeDays} 岁
+            {selectedVillager.talent && ' · 天赋 ' + roleLabel(selectedVillager.talent)}
           </div>
           <div className="meta-line">
             爱好：

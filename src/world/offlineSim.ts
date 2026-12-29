@@ -25,6 +25,7 @@ export function simulateOfflineProgress(world: WorldState, nowMs = Date.now()): 
   const startEra = world.era;
   const startPop = world.villagers.length;
   const startDead = world.deceasedCount;
+  const oldPets = new Set(world.pets.map(p => p.id));
   const startZones = world.unlockedZones.length;
 
   const incident = world.crisis.active;
@@ -93,6 +94,10 @@ export function simulateOfflineProgress(world: WorldState, nowMs = Date.now()): 
   }
   const popDelta = world.villagers.length - startPop;
   if (popDelta > 0) summaryLines.push(`人口净增 ${popDelta} 位（含新生与旅人定居）`);
+  const babies = world.pets.filter(p => !oldPets.has(p.id));
+  const lost = oldPets.size + babies.length - world.pets.length;
+  if (babies.length) summaryLines.push(`新添幼崽 ${babies.map(p => p.name).join('、')}`);
+  if (lost) summaryLines.push(`有 ${lost} 只猫狗安静离世，故事记在住户与家谱里`);
   const deadDelta = world.deceasedCount - startDead;
   if (deadDelta > 0) summaryLines.push(`有 ${deadDelta} 位老居民安详离世，已立碑纪念`);
   if (world.era > startEra) summaryLines.push(`文明跃迁至时代 ${world.era}！`);

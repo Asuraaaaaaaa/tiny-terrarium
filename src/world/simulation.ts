@@ -2,7 +2,7 @@ import { tickCrisis } from './crisis';
 import { atBridge, hazards, production, workSuspended } from './hazards';
 import { advanceMiracle, triggerQuickMiracle } from './miracles';
 import { lifeTicks } from './lifeClock';
-import { houseFamilies } from './households';
+import { houseFamilies, populationRoom } from './households';
 import { capacity, deposit } from './resources';
 import { fishingSide, startEvening } from './rituals';
 import { finishConstruction } from './houses';
@@ -1827,13 +1827,15 @@ export function applyWorldTool(world: WorldState, tool: ToolType, gx: number, gy
   }
 
   if (tool === 'invite') {
-    if (world.villagers.length >= 26) {
-      addChronicle(world, '群岛已很繁华（达 26 位居民上限）。', 'life');
+    const limit = populationRoom(world).limit;
+    if (world.villagers.length >= limit) {
+      addChronicle(world, '暂无新名额，可以在住户与家谱查看定居条件。', 'life');
       return;
     }
     if (tile.terrain === 'water') return;
     const used = new Set(world.villagers.map((v) => v.name));
     const v = createVillager(world, gx, gy, 'builder', used);
+    v.settledDay = world.dayCount;
     world.villagers.push(v);
     houseFamilies(world);
     soundEngine.playBuildDone();

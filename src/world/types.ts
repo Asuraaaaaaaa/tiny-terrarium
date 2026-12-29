@@ -91,7 +91,18 @@ export type PetCoat =
 
 export type PetState = 'wander' | 'follow' | 'nap' | 'play' | 'beg' | 'bark_beast';
 
+export interface PetMemory {
+  name: string;
+  species: PetSpecies;
+  day: number;
+  age: number;
+  owner: string | null;
+}
+
 export interface Pet {
+  age: number;
+  lifespan: number;
+  parentName?: string;
   id: string;
   name: string;
   species: PetSpecies;
@@ -363,6 +374,9 @@ export interface Villager {
   partnerName: string | null;
   partnerId?: string;
   parentIds?: string[];
+  generation?: number;
+  talent?: VillagerRole;
+  settledDay?: number;
   mentorId?: string;
   mentorName?: string;
   favorite?: boolean;
@@ -613,6 +627,8 @@ export interface WorldState {
   buildings: Building[];
   villagers: Villager[];
   pets: Pet[];
+  petMemories: PetMemory[];
+  lastArrivalDay?: number;
   deceasedCount: number;
   beasts: WildBeast[];
   merchantShip: MerchantShip | null;
@@ -686,6 +702,8 @@ export interface SerializedWorldV3 {
   buildings: Building[];
   villagers: Villager[];
   pets?: Pet[];
+  petMemories?: PetMemory[];
+  lastArrivalDay?: number;
   deceasedCount: number;
   chronicle: ChronicleEntry[];
   communityNews?: CommunityNewsItem[];

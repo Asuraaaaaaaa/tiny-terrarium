@@ -1,3 +1,5 @@
+import { populationRoom } from '../world/households';
+import { petStage } from '../world/petLife';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { recordScene } from '../engine/capture';
 import { screenToGrid, type CameraState } from '../render/isoCamera';
@@ -67,6 +69,7 @@ export default function Workshop(props:Props) {
   const timer=useRef(0), clip=useRef<ReturnType<typeof recordScene>|null>(null);
   const history=useMemo(()=>new GardenHistory(w),[w]);
   const gesture=useRef(newGesture());
+  const limit = populationRoom(w).limit;
   const animalList=w.wildlife.filter(a=>a.kind!=='boat');
   const animal=animalList.find(a=>a.id===animalId)??animalList[0];
   const v=w.villagers.find(o=>o.id===who)??w.villagers.find(o=>o.id===w.selectedVillagerId)??w.villagers[0];
@@ -261,7 +264,7 @@ export default function Workshop(props:Props) {
         if (e.repeat) return true;
         if (e.key==='7') quick('fireworks');
         else if (e.key==='8') {
-          if (w.villagers.length>=26) notify('居民已满 26 人');
+          if (w.villagers.length>=limit) notify('暂无新名额');
           else select({kind:'invite'});
         }
         else if (e.key==='9') quick('meteor');
@@ -376,7 +379,7 @@ export default function Workshop(props:Props) {
           <span>{v.stage==='adult'?'手头事务完成后转入新工作':'成年居民可以转职'}</span></div>
       </> : <p>还没有居民。</p>)}
       {tab===1 && (pet ? <>
-        <div className="work-row">{petSelect}<span>亲密 {Math.floor(pet.affection)}</span>
+        <div className="work-row">{petSelect}<span>{petStage(pet)} · {pet.age} 岁 · 亲密 {Math.floor(pet.affection)}</span>
           <button onClick={()=>commit(tendPet(w,pet,'stroke'))}>摸摸头</button>
           <button disabled={w.resources.food<1} onClick={()=>commit(tendPet(w,pet,'feed'))}>喂食 · 粮 1</button>
         </div>
@@ -385,8 +388,8 @@ export default function Workshop(props:Props) {
           : <p>{pet.name} 与 {pet.ownerName} 一起生活，最喜欢{pet.favoriteThing}。</p>}
       </> : <p>还没有来访的猫狗。</p>)}
       {tab===2 && <div className="work-row">{roleSelect}
-        <button disabled={w.villagers.length>=26} onClick={()=>select({kind:'invite'})}>邀请旅人</button>
-        <span>{w.villagers.length}/26 人{w.villagers.length>=26?' · 已满员，可为居民转职':' · 在空地迎接新住户'}</span>
+        <button disabled={w.villagers.length>=limit} onClick={()=>select({kind:'invite'})}>邀请旅人</button>
+        <span>{w.villagers.length} 人 · 可再邀请 {Math.max(0,limit-w.villagers.length)} 人{w.villagers.length>=limit?' · 可为居民转职':' · 在空地迎接新住户'}</span>
       </div>}
       {tab===3 && v && <>
         <div className="work-row">{personSelect}

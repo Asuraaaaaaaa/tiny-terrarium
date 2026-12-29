@@ -1,7 +1,7 @@
 import { CrisisPanel, type CrisisActions } from './CrisisPanel';
 import { useRef, useState } from 'react';
 import { Award, Crosshair, Download, Edit3, Heart, Share2, Upload, Users, X } from 'lucide-react';
-import { homes, residents } from '../world/households';
+import { homes, residents, populationRoom } from '../world/households';
 import { buildingDisplayName, roleLabel } from '../world/civilization';
 import type { WorldState } from '../world/types';
 
@@ -53,6 +53,7 @@ export function AlmanacModal({
   const backupInput = useRef<HTMLInputElement | null>(null);
   const families = homes(world).map(home => ({ home, members: residents(world, home) })).filter(f => f.members.length);
   const unassigned = world.villagers.filter(v => !v.homeId);
+  const room = populationRoom(world);
   const memorials = world.buildings.filter((b) => b.kind === 'memorial');
 
   const applyFile = (text: string, kind: 'guest' | 'replace' | 'realm') => {
@@ -214,6 +215,12 @@ export function AlmanacModal({
 
         {tab === 'families' && (
           <div className="almanac-body">
+            <div className="meta-line">
+              现有 {world.villagers.length} 人 · 床位 {room.beds} 个 · {world.crisis.active ? '暂缓安家' : `还可自然定居 ${Math.max(0, room.automatic - world.villagers.length)} 人`}
+              <br/>猫狗 {world.pets.length} 只 · {world.crisis.active ? '暂缓迎接幼崽' : `幼崽空位 ${Math.max(0, room.petLimit - world.pets.length)} 个`}
+              {world.crisis.mode === 'peaceful' ? ' · 老年猫狗会一直陪伴你' : ' · 猫狗离世后会在这里留下纪念'}
+              <br/>时代 6 起，粮食、高级住宅和已开发岛屿可增加定居名额。灾中暂停安家，已有住户保留。
+            </div>
             {families.map(({ home, members }) => (
               <div key={home.id} className="family-card">
                 <div className="family-card-title">{buildingDisplayName(home)} · {home.gx}, {home.gy}　{members.length}/{home.level + 2} 人</div>
@@ -221,6 +228,9 @@ export function AlmanacModal({
                   {members.map((m) => (
                     <div key={m.id} className="meta-line">
                       <strong>{m.name}</strong>（{m.stage === 'child' ? '幼童' : m.stage === 'elder' ? '银发长者' : '青壮年'}）
+                      <span> · 第 {m.generation ?? 1} 代</span>
+                      {m.settledDay && <span> · 第 {m.settledDay} 天迁入</span>}
+                      {m.talent && <span> · 天赋 {roleLabel(m.talent)}</span>}
                       {m.partnerName && (
                         <span>
                           {' '}
@@ -237,6 +247,15 @@ export function AlmanacModal({
             ))}
             {unassigned.length > 0 && (
               <div className="meta-line">暂居营地 · {unassigned.map(v => v.name).join('、')}</div>
+            )}
+            {world.petMemories.length > 0 && (
+              <div className="family-card">
+                <div className="family-card-title">陪伴过我们的猫狗</div>
+                {world.petMemories.map((p, i) => <div className="meta-line" key={i}>
+                  第 {p.day} 天 · {p.species === 'cat' ? '猫咪' : '小狗'} {p.name} · {p.age} 岁
+                  {p.owner && ' · ' + p.owner + ' 的伙伴'}
+                </div>)}
+              </div>
             )}
             {memorials.length > 0 && (
               <div className="family-card">
@@ -261,7 +280,7 @@ export function AlmanacModal({
             </div>
             <div className="chart-box">
               <svg viewBox="0 0 520 130" className="trend-svg">
-                <polyline fill="none" stroke="#8ff5ae" strokeWidth="2.4" points={makeLine((p) => p.pop, 28)} />
+                <polyline fill="none" stroke="#8ff5ae" strokeWidth="2.4" points={makeLine((p) => p.pop, 30)} />
                 <polyline fill="none" stroke="#f5cf72" strokeWidth="2.0" points={makeLine((p) => p.food, 260)} />
                 <polyline fill="none" stroke="#7cc8ff" strokeWidth="2.2" points={makeLine((p) => p.buildings, Math.max(36, ...hist.map(p => p.buildings)))} />
               </svg>

@@ -1,5 +1,5 @@
 import { workSuspended } from './hazards';
-import { expectantCouple, homes, houseFamilies } from './households';
+import { expectantCouple, homes, houseFamilies, populationRoom } from './households';
 import { houseNames } from './houses';
 import { siteAffinity } from './streets';
 import { createVillager, nextId, tileAt } from './mapGen';
@@ -349,9 +349,9 @@ function pickAdaptiveRole(world: WorldState): VillagerRole {
 }
 
 export function maybeInviteSettler(world: WorldState): boolean {
-  if (world.villagers.length >= 26 || world.resources.food < 18) return false;
-  const houses = homes(world);
-  const cap = Math.min(26, houses.reduce((s, h) => s + h.level + 2, 0));
+  if (world.resources.food < 18 || world.crisis.active) return false;
+  if (world.villagers.length >= 26 && world.lastArrivalDay && world.dayCount - world.lastArrivalDay < 3) return false;
+  const cap = populationRoom(world).automatic;
   if (world.villagers.length >= cap) return false;
   // Let local families grow before filling the last bed with a new arrival.
   if (world.villagers.length === cap - 1 && world.resources.food >= 20 && expectantCouple(world)) return false;
@@ -359,8 +359,10 @@ export function maybeInviteSettler(world: WorldState): boolean {
   world.resources.food -= 10;
   const used = new Set(world.villagers.map((v) => v.name));
   const role = pickAdaptiveRole(world);
-  const hub = world.buildings.find((b) => b.kind === 'campfire') ?? houses[0];
+  const hub = world.buildings.find((b) => b.kind === 'campfire') ?? homes(world)[0];
   const v = createVillager(world, hub ? hub.gx : 17, hub ? hub.gy + 1 : 20, role, used);
+  world.lastArrivalDay = world.dayCount;
+  v.settledDay = world.dayCount;
   v.bubble = { text: '慕名而来!', ttl: 3.6 };
   world.villagers.push(v);
   houseFamilies(world);

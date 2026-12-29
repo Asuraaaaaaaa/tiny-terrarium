@@ -119,6 +119,8 @@ export async function exportBlobFile(blob: Blob, name: string): Promise<boolean>
 export function serializeWorld(world: WorldState): string {
   const payload: SerializedWorldV3 = {
     crisis: world.crisis,
+    petMemories: world.petMemories,
+    lastArrivalDay: world.lastArrivalDay,
     version: 3,
     seed: world.seed,
     gridW: world.gridW,
@@ -276,7 +278,12 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
     const v3 = parsed as SerializedWorldV3;
     const timeMode = v3.timeMode ?? 'realtime';
     const gridView = { tiles: v3.tiles, gridW: v3.gridW, gridH: v3.gridH };
+    const dayStamp = (day?: number) => day && Number.isSafeInteger(day) && day > 0 && day <= v3.dayCount ? day : undefined;
     const world: WorldState = {
+      lastArrivalDay: dayStamp(v3.lastArrivalDay),
+      petMemories: Array.isArray(v3.petMemories) ? v3.petMemories.filter(p => p && dayStamp(p.day) &&
+        typeof p.name === 'string' && (p.owner === null || typeof p.owner === 'string') &&
+        Number.isSafeInteger(p.age) && p.age > 0 && p.age <= 23 && (p.species === 'cat' || p.species === 'dog')).slice(0, 24) : [],
       crisis: restoreCrisis(v3.crisis, { ...gridView, dayCount: v3.dayCount || 1, buildings: v3.buildings }),
       version: 3,
       seed: v3.seed,
@@ -330,6 +337,9 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
       villagers: (v3.villagers ?? []).map((v) => ({
         ...v,
         tribeId: v.tribeId ?? tileAt(gridView, v.gx, v.gy)?.zone ?? 'heartland',
+        generation: Number.isSafeInteger(v.generation) && (v.generation ?? 0) > 0 ? v.generation : undefined,
+        talent: v.talent && ['builder','healer','engineer','scholar'].includes(v.talent) ? v.talent : undefined,
+        settledDay: dayStamp(v.settledDay),
         hobby: v.hobby ?? pickHobbyByName(v.name),
         appearance: v.appearance ?? generateAppearance(v.name, v.role, v.stage),
         neighborhood: v.neighborhood ?? resolveNeighborhood(gridView, v.gx, v.gy),
@@ -338,8 +348,15 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
         task: v.task === 'respond' || v.task === 'flee' || v.task === 'angling' ? 'idle' : v.task,
       })),
       pets:
-        v3.pets && v3.pets.length > 0
-          ? v3.pets
+        Array.isArray(v3.pets)
+          ? v3.pets.map((p, i) => ({
+              ...p,
+              // Deterministic on every read of the same legacy save. Even after
+              // the maximum offline catch-up a legacy pet will still be alive.
+              age: Number.isInteger(p.age) && p.age >= 0 && p.age < 24 ? p.age : 2 + i % 4,
+              lifespan: Number.isInteger(p.lifespan) && p.lifespan >= 16 && p.lifespan <= 23 ? p.lifespan : 17 + i % 7,
+              parentName: typeof p.parentName === 'string' ? p.parentName : undefined,
+            }))
           : [
               createPet({ tiles: v3.tiles, gridW: v3.gridW, gridH: v3.gridH }, 17, 20, { species: 'cat', status: 'stray' }),
               createPet({ tiles: v3.tiles, gridW: v3.gridW, gridH: v3.gridH }, 15.5, 19.5, { species: 'dog', status: 'stray' }),
