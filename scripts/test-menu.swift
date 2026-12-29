@@ -263,6 +263,15 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
                     .some(b => b.textContent.trim() === '极省')
                 """) as? Bool == true
         }
+        try await click("镜头与展示", "单岛全景")
+        try await expectJS("Whole island framing", """
+            workWorld().wallpaperFraming === 'fit' &&
+              [...document.querySelectorAll('.studio-popover button[aria-pressed=true]')]
+                .some(b => b.textContent.trim() === '单岛全景')
+            """)
+        try await js("[...document.querySelectorAll('.studio-popover button')].find(b => b.textContent.trim() === '固定比例').click()")
+        try await wait("Fixed framing") { self.state?.wallpaperFraming == "overview" }
+        check(row(["镜头与展示", "固定比例"]).state == .on, "Fixed framing checkmark")
         try await js("window.__TERRARIUM__.setMode('wallpaper')")
         try await expectJS("Workshop released", "!document.querySelector('.workshop, .picker-popover, .finish-clip, .top-controls-pill')")
         print("OK · six workshop sections, viewpoint, garden stroke, undo and wallpaper teardown")
@@ -381,9 +390,26 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
         try await wait("Power") { self.state?.qualities.map(\.idle) == [3, 3, 3, 1] }
         check(state?.qualities.map(\.moving) == [6, 6, 6, 6], "Low power motion targets")
         check(row(["世界管理", "部落规模", "大城"]).state == .on, "Default settlement size")
+        try await click("镜头与展示", "固定比例")
+        try await js("window.__TERRARIUM__.setMode('interactive')")
+        try await expectJS("Local workshop", "document.querySelectorAll('.work-dock button').length === 6")
+        try await js("workClick('时光留影')")
+        try await expectJS("Camera controls", "!!document.querySelector('.viewpoint')")
+        try await js("""
+            document.querySelector('.terrarium-canvas').dispatchEvent(new WheelEvent('wheel',
+                {bubbles:true, clientX:465, clientY:315, deltaY:-100}));
+            workClick('存机位 2')
+            """)
         try await click("世界管理", "部落规模", "小村")
         try await wait("Compact village") { self.state?.populationCap == 30 }
         try await expectJS("Saved cap", "workWorld().populationCap === 30 && !document.querySelector('.modal-backdrop')")
+        try await js("workClick('存机位 3')")
+        try await expectJS("Population cap preserves manual zoom and pan", """
+            !!workWorld().viewpoints?.[1]?.zoom &&
+              JSON.stringify(workWorld().viewpoints[1]) === JSON.stringify(workWorld().viewpoints[2])
+            """)
+        try await js("window.__TERRARIUM__.setMode('wallpaper')")
+        print("OK · fixed scale, whole-island fit and manual framing across cap changes")
         try await click("世界管理", "切换部落", second.name)
         try await wait("Second tribe") { self.state?.activeTribeId == second.id && self.state?.lifePace == "steady" }
         check(state?.populationCap == 72, "Independent cap")

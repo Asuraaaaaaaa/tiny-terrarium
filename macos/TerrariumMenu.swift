@@ -182,7 +182,7 @@ final class TerrariumMenu: NSObject, NSMenuDelegate {
         ])
         let sizes = group(menu, "部落规模 · 上限 \(w.populationCap) 人")
         let editable = !w.guest && !w.protectedSave
-        item(sizes, "仅调整当前部落，保留现有居民与土地")
+        item(sizes, "保留当前部落的居民、土地和镜头")
         for s in w.tribeSizes {
             item(sizes, "\(s.name)　\(s.limit) 人 · \(s.grid) × \(s.grid)",
                  .web(.setPopulationCap, [w.activeTribeId, s.limit]),
@@ -254,8 +254,10 @@ final class TerrariumMenu: NSObject, NSMenuDelegate {
             }
         }
         menu.addItem(.separator())
-        item(menu, "单岛全景（含外海灯塔）", .web(.setWallpaperFraming, ["overview"]),
+        item(menu, "固定比例（扩建时保持大小）", .web(.setWallpaperFraming, ["overview"]),
              checked: !w.wallpaperCruise && w.wallpaperFraming == "overview")
+        item(menu, "单岛全景（自动适应屏幕）", .web(.setWallpaperFraming, ["fit"]),
+             checked: !w.wallpaperCruise && w.wallpaperFraming == "fit")
         item(menu, "满屏沉浸构图", .web(.setWallpaperFraming, ["immersive"]),
              checked: !w.wallpaperCruise && w.wallpaperFraming == "immersive")
         item(menu, w.hasCustomCamera ? "自定义桌面机位" : "自定义机位（请在互动模式设定）",

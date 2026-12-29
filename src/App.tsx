@@ -28,10 +28,12 @@ import { Toolbar, type HudSnapshot } from './components/Toolbar';
 import { WorldMapModal } from './components/WorldMapModal';
 import { soundEngine, type SoundscapeLevels } from './engine/sound';
 import {
+  computeFitCameraForUnlocked,
   computeWallpaperCamera,
   createCamera,
   gridToIsoLocal,
   screenToGrid,
+  TILE_H,
   updateCamera,
   type CameraState,
 } from './render/isoCamera';
@@ -486,13 +488,11 @@ export function App() {
     if (!w || w.tribeId !== tribeId || ownWorldBackupRef.current || protectedSave.current ||
         !validPopulationCap(limit) || populationCap(w) === limit) return;
     w.populationCap = limit;
-    if (!atSea.current && w.wallpaperFraming === 'overview' && !w.wallpaperCruise && !cinemaRef.current &&
-        !followRef.current && !followPetRef.current) fitCameraToUnlocked(false);
     if (window.__DISK_STORE__ === 'secondary') return;
     safePersist(w);
     syncHudFromWorld(w);
     syncNativeSummary(w);
-  }, [fitCameraToUnlocked, safePersist, syncHudFromWorld, syncNativeSummary]);
+  }, [safePersist, syncHudFromWorld, syncNativeSummary]);
 
   const handleSetTimeMode = useCallback(
     (timeMode: TimeMode, fixedHour?: number) => {
@@ -846,7 +846,7 @@ export function App() {
       world.wallpaperCruise = true;
     }
     const framingParam = new URLSearchParams(window.location.search).get('framing');
-    if (preview && (framingParam === 'overview' || framingParam === 'immersive')) {
+    if (preview && (framingParam === 'overview' || framingParam === 'fit' || framingParam === 'immersive')) {
       world.wallpaperFraming = framingParam;
     }
     const hourParam = new URLSearchParams(window.location.search).get('hour');
@@ -1107,17 +1107,6 @@ export function App() {
         lastEra = w.era;
         lastCapturedDay = w.dayCount;
       }
-      if (lastSize !== w.gridW) {
-        const delta = (w.gridW - lastSize) * 13.5;
-        lastSize = w.gridW;
-        if (curMode === 'wallpaper') fitCameraToUnlocked(false);
-        else {
-          cameraRef.current.panY += delta;
-          cameraRef.current.targetPanY += delta;
-        }
-        paintRevision.current++;
-        safePersist(w);
-      }
       if (w.unlockedZones.length !== lastZoneCount) {
         lastZoneCount = w.unlockedZones.length;
         if (modeRef.current === 'wallpaper' && !followRef.current) fitCameraToUnlocked(false);
@@ -1254,6 +1243,20 @@ export function App() {
             previousWeather !== w.weather || previousEra !== w.era || previousCount !== w.villagers.length) syncNativeSummary(w);
       } else if (w.miracle) {
         advanceMiracle(w, rawDt);
+      }
+
+      // A district can open during stepWorld. Compensate for the shifted
+      // grid origin before painting its first frame, then ease to the new center.
+      if (lastSize !== w.gridW) {
+        const delta = (w.gridW - lastSize) * TILE_H / 2;
+        lastSize = w.gridW;
+        cam.panY += delta;
+        cam.targetPanY += delta;
+        if (curMode === 'wallpaper' && !touring && !followRef.current && !followPetRef.current) {
+          fitCameraToUnlocked(false);
+        }
+        paintRevision.current++;
+        safePersist(w);
       }
 
       const ratio = backingRatio(profile, window.devicePixelRatio || 1, width, height);
@@ -1425,7 +1428,7 @@ export function App() {
     const oldZoom = cam.targetZoom;
     const factor = e.deltaY > 0 ? 0.9 : 1.11;
     const floor = oldZoom * factor < .45 && canvas && worldRef.current
-      ? Math.min(.45, computeWallpaperCamera(canvas.clientWidth, canvas.clientHeight, worldRef.current, 'overview').zoom)
+      ? Math.min(.45, computeFitCameraForUnlocked(canvas.clientWidth, canvas.clientHeight, worldRef.current).zoom)
       : .45;
     const nextZoom = Math.max(floor, Math.min(2.8, oldZoom * factor));
     if (canvas && nextZoom !== oldZoom) {
@@ -1833,7 +1836,7 @@ export function App() {
               }
               syncHudFromWorld(w);
             }}
-            overview={() => fitCameraToUnlocked(false,'overview')}
+            overview={() => fitCameraToUnlocked(false,'fit')}
             lock={handleSaveCustomWallpaperCamera} photo={takePhoto}
             frames={timelapseFrames.length} open={setPanel}
           />
@@ -1926,7 +1929,7 @@ export function App() {
           onResetCamera={() => {
             setFollowingVillagerId(null);
             setFollowingPetId(null);
-            fitCameraToUnlocked(false, 'overview');
+            fitCameraToUnlocked(false, 'fit');
           }}
           onResetWorld={handleResetButtonClick}
           onEnterWallpaperMode={handleEnterWallpaperMode}

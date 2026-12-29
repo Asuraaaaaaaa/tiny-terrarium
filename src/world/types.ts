@@ -7,7 +7,7 @@ export type ArchStyle = 'mixed' | 'euro' | 'oriental' | 'nordic';
 export type AppMode = 'wallpaper' | 'interactive';
 export type LifePace = 'rapid' | 'steady' | 'long';
 export type WallpaperQuality = 'high' | 'balanced' | 'economy' | 'quiet';
-export type WallpaperFraming = 'overview' | 'immersive' | 'custom';
+export type WallpaperFraming = 'overview' | 'fit' | 'immersive' | 'custom';
 export interface SavedCameraBookmark {
   panX: number;
   panY: number;

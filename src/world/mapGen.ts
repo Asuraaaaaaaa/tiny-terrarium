@@ -502,27 +502,6 @@ export function createWildlife(tiles: Tile[], gridW: number, gridH: number, biom
   return list;
 }
 
-export function getUnlockedBounds(world: Pick<WorldState, 'tiles' | 'gridW' | 'gridH'>): {
-  minGx: number;
-  maxGx: number;
-  minGy: number;
-  maxGy: number;
-} {
-  let minGx = world.gridW;
-  let maxGx = 0;
-  let minGy = world.gridH;
-  let maxGy = 0;
-  for (const t of world.tiles) {
-    if (!t.unlocked || t.terrain === 'sky_void') continue;
-    if (t.gx < minGx) minGx = t.gx;
-    if (t.gx > maxGx) maxGx = t.gx;
-    if (t.gy < minGy) minGy = t.gy;
-    if (t.gy > maxGy) maxGy = t.gy;
-  }
-  if (minGx > maxGx) return { minGx: 8, maxGx: 32, minGy: 8, maxGy: 32 };
-  return { minGx, maxGx, minGy, maxGy };
-}
-
 export interface CreateWorldOptions {
   tribeId?: string;
   tribeName?: string;

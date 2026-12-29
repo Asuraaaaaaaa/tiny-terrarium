@@ -477,7 +477,16 @@ export function Toolbar({
                   aria-pressed={!wallpaperCruise && hud.wallpaperFraming === 'overview'}
                   className={`icon-btn ${!wallpaperCruise && hud.wallpaperFraming === 'overview' ? 'active' : ''}`}
                   onClick={() => onSetFraming('overview')}
-                  title="完整呈现群岛全景与外海灯塔航线"
+                  title="扩建时只移动画面中心，人物、建筑和树木保持原来的大小"
+                >
+                  固定比例
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!wallpaperCruise && hud.wallpaperFraming === 'fit'}
+                  className={`icon-btn ${!wallpaperCruise && hud.wallpaperFraming === 'fit' ? 'active' : ''}`}
+                  onClick={() => onSetFraming('fit')}
+                  title="按已开拓的范围自动缩放，让整座岛都能看见"
                 >
                   单岛全景
                 </button>
@@ -486,7 +495,7 @@ export function Toolbar({
                   aria-pressed={!wallpaperCruise && hud.wallpaperFraming === 'immersive'}
                   className={`icon-btn ${!wallpaperCruise && hud.wallpaperFraming === 'immersive' ? 'active' : ''}`}
                   onClick={() => onSetFraming('immersive')}
-                  title="放大主岛铺满屏幕约 85%，减少四周留白，建筑与居民细节更清晰"
+                  title="拉近镜头看村落中心，扩建时保持近景比例"
                 >
                   满屏沉浸
                 </button>

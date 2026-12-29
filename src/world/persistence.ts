@@ -427,7 +427,7 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
       wallpaperQuality: v3.wallpaperQuality === 'high' || v3.wallpaperQuality === 'economy' || v3.wallpaperQuality === 'quiet'
         ? v3.wallpaperQuality : 'balanced',
       wallpaperFraming:
-        v3.wallpaperFraming === 'immersive' || v3.wallpaperFraming === 'custom'
+        v3.wallpaperFraming === 'fit' || v3.wallpaperFraming === 'immersive' || v3.wallpaperFraming === 'custom'
           ? v3.wallpaperFraming
           : 'overview',
       viewpoints: Array.isArray(v3.viewpoints) ? v3.viewpoints.slice(0, 3).map(v =>

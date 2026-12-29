@@ -43,7 +43,7 @@ function TribeSizeSettings({ w, act }: { w: WorldState; act?: (action: CivicActi
         <>{value !== cap ? '应用后' : ''}{w.gridW > grid
           ? <>保留现有 {w.gridW} × {w.gridH} 领土和居民，停止开拓新区。</>
           : <>最多开拓至 {grid} × {grid}，保留已有居民。</>}
-          上限越低，单岛全景占屏越小。</>}
+          调整上限不会改变镜头。</>}
       {reserved > 0 && <div>已为在途的 {reserved} 人保留名额。</div>}
       {w.villagers.length + reserved >= cap &&
         <div className="size-warning">已达到人口上限，暂停出生、招募和新迁入。</div>}

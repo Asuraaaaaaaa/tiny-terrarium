@@ -1,10 +1,10 @@
-import { getUnlockedBounds, tileAt } from '../world/mapGen';
-import { MAX_POPULATION, populationCap } from '../world/tribeSize';
+import { GRID_H, GRID_W, tileAt } from '../world/mapGen';
 import type { WallpaperFraming, WorldState } from '../world/types';
 
 export const TILE_W = 54;
 export const TILE_H = 27;
 export const ELEV_STEP = 14;
+const VERTICAL_MARGIN = 220; // tree tops, roofs and the underside of floating islands
 
 export interface CameraState {
   panX: number;
@@ -31,51 +31,28 @@ export function computeFitCameraForUnlocked(
   viewH: number,
   world: Pick<WorldState, 'tiles' | 'gridW' | 'gridH'>,
 ): { panX: number; panY: number; zoom: number } {
-  if (world.gridW > 42) {
-    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-    for (const t of world.tiles) {
-      if (!t.unlocked || t.terrain === 'sky_void') continue;
-      const { ix, iy } = gridToIsoLocal(t.gx, t.gy, t.elevation, world.gridW, world.gridH);
-      left = Math.min(left, ix);
-      right = Math.max(right, ix);
-      top = Math.min(top, iy);
-      bottom = Math.max(bottom, iy);
-    }
-    if (left <= right) return {
-      panX: -(left + right) / 2, panY: -(top + bottom) / 2,
-      zoom: Math.min(1.65, viewW * .94 / (right - left + 160), viewH * .91 / (bottom - top + 220)),
-    };
+  // Center on the projected shoreline. Grid dimensions include empty sea,
+  // especially when districts extend in just one direction.
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const t of world.tiles) {
+    if (!t.unlocked || t.terrain === 'sky_void') continue;
+    const { ix, iy } = gridToIsoLocal(t.gx, t.gy, t.elevation, world.gridW, world.gridH);
+    left = Math.min(left, ix);
+    right = Math.max(right, ix);
+    top = Math.min(top, iy);
+    bottom = Math.max(bottom, iy);
   }
-  const b = getUnlockedBounds(world);
-  const cx = (world.gridW - 1) * 0.5;
-  const cy = (world.gridH - 1) * 0.5;
-
-  const midGx = (b.minGx + b.maxGx) * 0.5;
-  const midGy = (b.minGy + b.maxGy) * 0.5;
-  const spanX = Math.max(12, b.maxGx - b.minGx + 3);
-  const spanY = Math.max(12, b.maxGy - b.minGy + 3);
-
-  const isoCenterX = ((midGx - cx) - (midGy - cy)) * (TILE_W * 0.5);
-  const isoCenterY = ((midGx - cx) + (midGy - cy)) * (TILE_H * 0.5);
-
-  const diamondW = (spanX + spanY) * (TILE_W * 0.5);
-  const diamondH = (spanX + spanY) * (TILE_H * 0.5) + 110;
-
-  const fitX = (viewW * 0.94) / diamondW;
-  const fitY = (viewH * 0.92) / diamondH;
-  const zoom = Math.min(1.65, Math.min(fitX, fitY) * 1.06);
-
+  if (left > right) return { panX: 0, panY: 0, zoom: 1 };
   return {
-    panX: -isoCenterX,
-    panY: -isoCenterY + 18,
-    zoom,
+    panX: -(left + right) / 2, panY: -(top + bottom) / 2,
+    zoom: Math.min(1.65, viewW * .94 / (right - left + 160), viewH * .91 / (bottom - top + VERTICAL_MARGIN)),
   };
 }
 
 export function computeWallpaperCamera(
   viewW: number,
   viewH: number,
-  world: Pick<WorldState, 'tiles' | 'gridW' | 'gridH' | 'buildings' | 'wallpaperFraming' | 'customWallpaperCamera' | 'populationCap'>,
+  world: Pick<WorldState, 'tiles' | 'gridW' | 'gridH' | 'buildings' | 'wallpaperFraming' | 'customWallpaperCamera'>,
   framing: WallpaperFraming = world.wallpaperFraming ?? 'overview',
 ): { panX: number; panY: number; zoom: number } {
   if (framing === 'custom' && world.customWallpaperCamera) {
@@ -88,18 +65,18 @@ export function computeWallpaperCamera(
       };
     }
   }
-  const overview = computeFitCameraForUnlocked(viewW, viewH, world);
-  if (framing === 'overview') {
-    // Leave more desktop around smaller villages. This is reversible even
-    // when a player has already developed the entire map.
-    const scale = 1 - (MAX_POPULATION - populationCap(world)) / 200;
-    return { ...overview, zoom: overview.zoom * scale };
-  }
+  const fit = computeFitCameraForUnlocked(viewW, viewH, world);
+  if (framing === 'fit') return fit;
 
-  // Immersive full-bleed framing: zoom in ~30% so the village fills the desktop warmly
-  // while nudging gently toward the settlement's active building centroid.
-  let panX = overview.panX;
-  let panY = overview.panY;
+  // Use the original 42 × 42 grid as a fixed reference on this display.
+  // The saved 'overview' key now means fixed scale. Only 'fit' tracks land size.
+  const zoom = Math.max(.45, Math.min(1.65,
+    viewW / (GRID_W * TILE_W), viewH / (GRID_H * TILE_H + VERTICAL_MARGIN)));
+  if (framing !== 'immersive') return { ...fit, zoom };
+
+  // In close-up, nudge the center toward the settlement's buildings.
+  let panX = fit.panX;
+  let panY = fit.panY;
   if (world.buildings && world.buildings.length > 0) {
     let sx = 0;
     let sy = 0;
@@ -111,14 +88,13 @@ export function computeWallpaperCamera(
     }
     const avgX = sx / world.buildings.length;
     const avgY = sy / world.buildings.length;
-    // Blend gently toward settlement heart while keeping the eastern floating sky-isle in frame
-    panX = overview.panX * 0.76 + avgX * 0.24;
-    panY = overview.panY * 0.68 + avgY * 0.32;
+    panX = fit.panX * 0.76 + avgX * 0.24;
+    panY = fit.panY * 0.68 + avgY * 0.32;
   }
   return {
     panX: Math.max(-1580, Math.min(1580, panX)),
     panY: Math.max(-1100, Math.min(1100, panY)),
-    zoom: Math.max(0.85, Math.min(2.15, overview.zoom * 1.24)),
+    zoom: Math.max(0.85, Math.min(2.15, zoom * 1.24)),
   };
 }
 

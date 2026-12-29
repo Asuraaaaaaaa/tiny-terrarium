@@ -5,6 +5,7 @@ import { invite } from '../companions';
 import { extendTerritory, extensions, frontierStatus } from '../frontier';
 import { homes, populationRoom } from '../households';
 import { finishConstruction } from '../houses';
+import { createNewWorld } from '../mapGen';
 import { findPath } from '../pathfinding';
 import { hydrateWorldFromJson, serializeWorld } from '../persistence';
 import { spawnStrayPet } from '../pets';
@@ -59,14 +60,14 @@ describe('领土开拓', () => {
       expect(restored.gridW).toBe(grid);
     });
 
-  it('keeps developed land and families when shrinking, refits small screens and can expand again', () => {
+  it('keeps existing land, families and framing when lowering the cap, and can expand again', () => {
     const w = village();
     expect(extendTerritory(w)).toBe(true);
     const t = w.tiles.find(t => t.unlocked && t.terrain === 'grass' && !t.buildingId)!;
     for (let i = w.villagers.length; i < 36; i++) invite(w,t,'farmer');
     expect(w.villagers).toHaveLength(36);
     w.customWallpaperCamera = {panX:10, panY:21, zoom:1.6};
-    const large = computeWallpaperCamera(800,480,w,'overview');
+    const before = computeWallpaperCamera(800,480,w,'overview');
     w.populationCap = 18;
     const restored = hydrateWorldFromJson(serializeWorld(w))!;
     expect(restored.gridW).toBe(52);
@@ -75,15 +76,32 @@ describe('领土开拓', () => {
     expect(invite(restored,t,'farmer')).toContain('暂无');
     expect(extendTerritory(restored)).toBe(false);
     expect(computeWallpaperCamera(800,480,restored,'custom')).toEqual(w.customWallpaperCamera);
-    const fit = computeWallpaperCamera(800,480,restored,'overview');
-    expect(fit.zoom).toBeLessThan(large.zoom);
-    for (const t of restored.tiles.filter(t => t.unlocked)) {
-      const {ix,iy} = gridToIsoLocal(t.gx,t.gy,t.elevation,restored.gridW,restored.gridH);
-      if (Math.abs(ix+fit.panX)*fit.zoom>400 || Math.abs(iy+fit.panY)*fit.zoom>225) throw Error('offscreen tile');
-    }
+    expect(computeWallpaperCamera(800,480,restored,'overview')).toEqual(before);
     restored.populationCap = 45;
     expect(extendTerritory(restored)).toBe(true);
     expect(restored.gridW).toBe(62);
+  });
+
+  it('keeps the same framing for all population presets and remembers an explicit whole-island fit', () => {
+    const w = village();
+    expect(extendTerritory(w)).toBe(true);
+    for (const framing of ['overview', 'immersive', 'fit'] as const) {
+      w.wallpaperFraming = framing;
+      const before = computeWallpaperCamera(800,480,w);
+      for (const cap of [5,30,36,44,58,72]) {
+        w.populationCap = cap;
+        expect(computeWallpaperCamera(800,480,w)).toEqual(before);
+      }
+      const restored = hydrateWorldFromJson(serializeWorld(w))!;
+      expect(restored.wallpaperFraming).toBe(framing);
+      expect(computeWallpaperCamera(800,480,restored)).toEqual(before);
+    }
+    const fit = computeWallpaperCamera(800,480,w,'fit');
+    expect(fit).toEqual(computeFitCameraForUnlocked(800,480,w));
+    for (const t of w.tiles.filter(t => t.unlocked)) {
+      const {ix,iy} = gridToIsoLocal(t.gx,t.gy,t.elevation,w.gridW,w.gridH);
+      if (Math.abs(ix+fit.panX)*fit.zoom>400 || Math.abs(iy+fit.panY)*fit.zoom>225) throw Error('offscreen tile');
+    }
   });
 
   it('waits for peace, food, materials and prosperity without spending or moving anyone', () => {
@@ -105,12 +123,22 @@ describe('领土开拓', () => {
     expect(w.resources.wood).toBe(63);
   });
 
-  it('retains old addresses and the camera anchor, connects each district and reloads it', () => {
+  it('keeps the scale and camera anchor as each district connects and reloads', () => {
     let w = village();
     w.customWallpaperCamera = { panX:18, panY:21, zoom:1.4 };
     const anchor = w.villagers[0];
     const y = () => gridToIsoLocal(anchor.gx,anchor.gy,1,w.gridW,w.gridH).iy + w.customWallpaperCamera!.panY;
     const initial = y();
+    const first = createNewWorld('meadow', 'cycle', 123);
+    function checkScale() {
+      for (const [width, height] of [[800,480], [1280,800], [1800,1169]]) {
+        for (const framing of ['overview','immersive'] as const) {
+          const expected = computeWallpaperCamera(width, height, first, framing);
+          expect(computeWallpaperCamera(width, height, w, framing).zoom).toBe(expected.zoom);
+        }
+      }
+    }
+    checkScale();
     for (const site of extensions) {
       const old = w.tiles.filter(t => t.terrain !== 'sky_void');
       const cost = w.resources.wood;
@@ -129,6 +157,7 @@ describe('领土开拓', () => {
       finishConstruction(w,home);
       for (let i = w.villagers.length; i < Math.min(50,site.people+14); i++) invite(w,t,'builder');
       w = hydrateWorldFromJson(serializeWorld(w))!;
+      checkScale();
     }
     const fit = computeFitCameraForUnlocked(1280,800,w);
     for (const t of w.tiles.filter(t => t.unlocked)) {
