@@ -5,7 +5,7 @@ import { bond, relationshipName, type Route } from '../world/relations';
 import { useEffect, useRef, useState } from 'react';
 import { goods, tradePair } from '../world/exchange';
 import { Compass, Globe2, Plus, Sparkles, Trash2, X } from 'lucide-react';
-import { removalDestination, type RealmTribeSummary } from '../world/realm';
+import { removalDestination, type DiscoveryStartMode, type RealmTribeSummary } from '../world/realm';
 import { ERA_METADATA, type ArchStyle, type BiomeType } from '../world/types';
 
 interface WorldMapModalProps {
@@ -20,7 +20,7 @@ interface WorldMapModalProps {
   onStayLocal: (stay: boolean) => void;
   initialPartner?: string;
   onOpenSea?: () => void;
-  onDiscoverTribe?: () => void;
+  onDiscoverTribe?: (startMode: DiscoveryStartMode) => void;
   onRemoveTribe?: (id: string) => boolean;
   onClose: () => void;
 }
@@ -90,6 +90,7 @@ export function WorldMapModal({
   const pending = tribes.find(t => t.id === pendingId);
   const afterRemoval = pending && removalDestination(tribes, activeTribeId, pendingId);
   const [partner, setPartner] = useState(initialPartner ?? '');
+  const [discoverMode, setDiscoverMode] = useState<DiscoveryStartMode>('era1');
   const [notice, setNotice] = useState('');
   useEffect(() => {
     if (!notice) return;
@@ -119,18 +120,44 @@ export function WorldMapModal({
               当前已发现 {tribes.length} 个部落 · 远方部落按班次发展
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <div className="atlas-header-actions">
             {onOpenSea && <button type="button" className="icon-btn" onClick={onOpenSea}>群岛全景</button>}
             {onDiscoverTribe && tribes.length < 9 && (
-              <button
-                type="button"
-                className="icon-btn active"
-                onClick={onDiscoverTribe}
-                title="向外探索海雾之外，发现一座全新随机进度与风格的独立部落！"
-              >
-                <Plus size={13} />
-                探索新部落
-              </button>
+              <>
+                <div className="discover-mode-toggle" role="group" aria-label="新部落起点">
+                  <button
+                    type="button"
+                    className={discoverMode === 'era1' ? 'active' : ''}
+                    aria-pressed={discoverMode === 'era1'}
+                    title="从时代 1 荒野营地白手起家，完整见证文明成长"
+                    onClick={() => setDiscoverMode('era1')}
+                  >
+                    时代1开荒
+                  </button>
+                  <button
+                    type="button"
+                    className={discoverMode === 'random' ? 'active' : ''}
+                    aria-pressed={discoverMode === 'random'}
+                    title="发现远方已独立发展至随机时代的既有部落"
+                    onClick={() => setDiscoverMode('random')}
+                  >
+                    随机文明
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn active"
+                  onClick={() => onDiscoverTribe(discoverMode)}
+                  title={
+                    discoverMode === 'era1'
+                      ? '在海雾之外开拓一座全新荒岛，从时代 1 荒野营地起步！'
+                      : '向外探索海雾之外，发现一座随机进度与风格的既有部落！'
+                  }
+                >
+                  <Plus size={13} />
+                  探索新部落
+                </button>
+              </>
             )}
             <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭大世界版图">
               <X size={14} />

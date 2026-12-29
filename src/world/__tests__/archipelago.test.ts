@@ -166,4 +166,25 @@ describe('多部落存档与远方结算', () => {
     expect(realm.tribes[1].worldJson).toBe('{bad');
     expect(realm.tribes[2].dayCount).toBe(next.dayCount + 6);
   });
+
+  it('supports discovering a fresh era-1 frontier tribe or a randomly evolved tribe', () => {
+    const { realm } = createShowcase('qinglan');
+    // Exhaust all 4 discovery slots in era1 mode: every discovered tribe must start at era 1 day 1
+    for (let i = 0; i < 4; i++) {
+      const fresh = discoverNewTribeInRealm(realm, 'fixed', 'era1')!;
+      expect(fresh).toBeTruthy();
+      expect(fresh.era).toBe(1);
+      expect(fresh.dayCount).toBe(1);
+      const world = hydrateWorldFromJson(fresh.worldJson)!;
+      expect(world.era).toBe(1);
+      expect(world.dayCount).toBe(1);
+    }
+
+    // Random mode keeps organic evolution within blueprint era bounds
+    const { realm: randomRealm } = createShowcase('qinglan');
+    const evolved = discoverNewTribeInRealm(randomRealm, 'fixed', 'random')!;
+    expect(evolved).toBeTruthy();
+    expect(evolved.era).toBeGreaterThanOrEqual(1);
+    expect(evolved.era).toBeLessThanOrEqual(6);
+  });
 });

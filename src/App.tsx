@@ -64,6 +64,7 @@ import {
   loadPersistedRealm,
   persistRealm as writeRealm,
   switchActiveTribeInRealm,
+  type DiscoveryStartMode,
   type RealmState,
   type SeaView,
   type RealmTribeSummary,
@@ -752,11 +753,11 @@ export function App() {
     [fitCameraToUnlocked, localView, neighbors, safePersist, showSea, syncHudFromWorld, syncNativeSummary],
   );
 
-  const handleDiscoverTribe = useCallback(() => {
+  const handleDiscoverTribe = useCallback((startMode: DiscoveryStartMode = 'era1') => {
     const realm = realmRef.current;
     const curWorld = worldRef.current;
     if (!realm || !curWorld || ownWorldBackupRef.current || protectedSave.current) return;
-    const slot = discoverNewTribeInRealm(realm, curWorld.timeMode);
+    const slot = discoverNewTribeInRealm(realm, curWorld.timeMode, startMode);
     if (!slot) return;
     handleSwitchTribe(slot.id);
   }, [handleSwitchTribe]);

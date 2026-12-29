@@ -18,6 +18,8 @@ export type { SeaView } from './seaViews';
 const REALM_STORAGE_KEY = 'tiny_terrarium_realm_v4';
 const LEGACY_V3_KEY = 'tiny_terrarium_living_world_v3';
 
+export type DiscoveryStartMode = 'era1' | 'random';
+
 export interface RealmTribeSummary {
   id: string;
   name: string;
@@ -258,7 +260,12 @@ export function summarizeWorldSlot(
   };
 }
 
-function createTribeFromBlueprint(bp: TribeSeedBlueprint, timeMode: TimeMode, neighbors: RealmTribeSlot[]): RealmTribeSlot {
+function createTribeFromBlueprint(
+  bp: TribeSeedBlueprint,
+  timeMode: TimeMode,
+  neighbors: RealmTribeSlot[],
+  startMode: DiscoveryStartMode = 'random',
+): RealmTribeSlot {
   const seed = Math.floor(Math.random() * 999999);
   const w = createNewWorld(bp.biome, timeMode, seed, {
     tribeId: bp.id,
@@ -268,10 +275,12 @@ function createTribeFromBlueprint(bp: TribeSeedBlueprint, timeMode: TimeMode, ne
     tribeMotto: bp.motto,
     archStyle: bp.archStyle,
   });
-  const eras = Array.from({ length: bp.maxEra - bp.minEra + 1 }, (_, i) => (bp.minEra + i) as EraId);
-  const distinct = eras.filter(era => !neighbors.some(t => t.era === era));
-  const pool = distinct.length ? distinct : eras;
-  evolveTribeToRandomEra(w, pool[Math.floor(Math.random() * pool.length)]);
+  if (startMode !== 'era1') {
+    const eras = Array.from({ length: bp.maxEra - bp.minEra + 1 }, (_, i) => (bp.minEra + i) as EraId);
+    const distinct = eras.filter(era => !neighbors.some(t => t.era === era));
+    const pool = distinct.length ? distinct : eras;
+    evolveTribeToRandomEra(w, pool[Math.floor(Math.random() * pool.length)]);
+  }
   return summarizeWorldSlot(w, bp.mapX, bp.mapY);
 }
 
@@ -525,6 +534,7 @@ export const DISCOVERY_SITES = [[22, 22], [82, 66], [28, 78], [72, 16]] as const
 export function discoverNewTribeInRealm(
   realm: RealmState,
   timeMode: TimeMode,
+  startMode: DiscoveryStartMode = 'random',
 ): RealmTribeSlot | null {
   if (realm.tribes.length >= 9) return null;
   const existingNames = new Set(realm.tribes.map((t) => t.name));
@@ -545,7 +555,7 @@ export function discoverNewTribeInRealm(
     mapX: mx,
     mapY: my,
   };
-  const slot = createTribeFromBlueprint(bp, timeMode, realm.tribes);
+  const slot = createTribeFromBlueprint(bp, timeMode, realm.tribes, startMode);
   realm.tribes.push(slot);
   return slot;
 }
