@@ -109,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private var hotKeyRef: EventHotKeyRef?
 
     private var isInteractive = false
+    private var showingModalPanel = false
     private var selectedScreenIndex = 0
     private var selectedScreenNumber: NSNumber?
     private func screenNumber(_ screen: NSScreen) -> NSNumber? {
@@ -213,6 +214,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     func toggleInteractiveFromHotKey() {
+        if isInteractive && !NSApp.isActive {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
         applyInteractiveMode(!isInteractive)
     }
 
@@ -260,6 +266,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             self,
             selector: #selector(handleScreensDidWake),
             name: NSWorkspace.screensDidWakeNotification,
+            object: nil
+        )
+        wsCenter.addObserver(
+            self,
+            selector: #selector(handleAnotherAppActivated(_:)),
+            name: NSWorkspace.didActivateApplicationNotification,
             object: nil
         )
         NotificationCenter.default.addObserver(
@@ -512,14 +524,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
     }
 
+    func applicationDidResignActive(_ notification: Notification) {
+        yieldInteractiveWindowIfNeeded()
+    }
+
+    @objc private func handleAnotherAppActivated(_ notification: Notification) {
+        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        yieldInteractiveWindowIfNeeded()
+    }
+
+    private func yieldInteractiveWindowIfNeeded() {
+        guard isInteractive, !showingModalPanel, let win = window else { return }
+        win.orderBack(nil)
+    }
+
     private func applyInteractiveMode(_ interactive: Bool) {
         isInteractive = interactive
         window.allowsInteraction = interactive
         window.ignoresMouseEvents = !interactive
 
         if interactive {
-            window.level = .floating
-            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            window.hidesOnDeactivate = false
+            window.level = .normal
+            window.collectionBehavior = [.moveToActiveSpace]
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
             evalJS("window.__TERRARIUM__?.setMode('interactive')")
@@ -606,10 +634,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
         guard webView === self.webView, frame.isMainFrame else { completionHandler(nil); return }
+        NSApp.activate(ignoringOtherApps: true)
         let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = false
+        panel.title = "选择微境备份或漂流瓶文件"
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
         panel.canChooseDirectories = false
-        panel.begin { result in completionHandler(result == .OK ? panel.urls : nil) }
+        panel.canChooseFiles = true
+        panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
+        let finish: (NSApplication.ModalResponse) -> Void = { [weak self] result in
+            self?.showingModalPanel = false
+            completionHandler(result == .OK ? panel.urls : nil)
+        }
+        showingModalPanel = true
+        if isInteractive, let hostWindow = window {
+            panel.beginSheetModal(for: hostWindow, completionHandler: finish)
+        } else {
+            panel.level = .modalPanel
+            panel.begin(completionHandler: finish)
+        }
     }
 
     private func exportFile(_ payload: String, name: String, encoding: String? = nil) {
@@ -650,7 +692,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             break
         }
 
-        let handleSave: (NSApplication.ModalResponse) -> Void = { result in
+        let handleSave: (NSApplication.ModalResponse) -> Void = { [weak self] result in
+            self?.showingModalPanel = false
             guard result == .OK, let url = panel.url else { return }
             do {
                 guard url.deletingLastPathComponent().resolvingSymlinksInPath().path != WorldDiskStore.directory.resolvingSymlinksInPath().path else {
@@ -659,6 +702,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                 try fileData.write(to: url, options: .atomic)
             } catch { NSAlert(error: error).runModal() }
         }
+        showingModalPanel = true
         if isInteractive, let hostWindow = window {
             panel.beginSheetModal(for: hostWindow, completionHandler: handleSave)
         } else {
