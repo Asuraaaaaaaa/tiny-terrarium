@@ -284,13 +284,19 @@ function getOrBuildSnowCanvas(sheet: Sheet, index: number, sprite: Sprite, mode:
 
     if (overlayCache.size >= MAX_CACHE_ENTRIES) {
       const oldest = overlayCache.keys().next().value;
-      if (oldest !== undefined) overlayCache.delete(oldest);
+      if (oldest !== undefined) {
+        const evicted = overlayCache.get(oldest);
+        if (evicted) evicted.width = evicted.height = 0;
+        overlayCache.delete(oldest);
+      }
     }
     overlayCache.set(key, outCanvas);
     return outCanvas;
   } catch {
     overlayCache.set(key, null);
     return null;
+  } finally {
+    scratch.width = scratch.height = 0;
   }
 }
 
@@ -315,5 +321,8 @@ export function drawSpriteSnowOverlay(
 }
 
 export function clearWinterSnowCache(): void {
+  for (const canvas of overlayCache.values()) {
+    if (canvas) canvas.width = canvas.height = 0;
+  }
   overlayCache.clear();
 }

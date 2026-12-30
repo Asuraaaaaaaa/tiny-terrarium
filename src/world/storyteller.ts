@@ -115,9 +115,9 @@ function erectMemorialFor(world: WorldState, v: Villager, cause: 'age' | 'illnes
   const cer = startFuneralCeremony(world, v, cause, epitaph);
 
   // Also ensure a permanent memorial is erected cleanly for immediate chronicle/state consistency
-  const bestTile = tileAt(world, cer.gx, cer.gy);
+  const bestTile = cer && tileAt(world, cer.gx, cer.gy);
   if (
-    bestTile &&
+    cer && bestTile &&
     bestTile.unlocked &&
     bestTile.terrain !== 'water' &&
     !bestTile.buildingId && !bestTile.garden && !bestTile.handPaved &&
@@ -494,7 +494,7 @@ export function runStorytellerBeat(world: WorldState): void {
         world.villagers.find(
           (o) => !closeKin(single, o) && o.stage === 'adult' && !o.partnerName && o.tribeId === single.tribeId,
         );
-      if (match) {
+      if (match && match !== single && startWeddingCeremony(world, single, match)) {
         single.partnerName = match.name;
         match.partnerName = single.name;
         single.partnerId = match.id;
@@ -502,7 +502,6 @@ export function runStorytellerBeat(world: WorldState): void {
         houseFamilies(world);
         appendDiary(single, `第 ${world.dayCount} 天与 ${match.name} 在花门下举行婚礼，结为伴侣。`);
         appendDiary(match, `第 ${world.dayCount} 天与 ${single.name} 在亲友祝福下步入婚姻殿堂。`);
-        startWeddingCeremony(world, single, match);
         addChronicle(world, `💒 喜讯！${single.name} 与 ${match.name} 在鲜花拱门下举行浪漫婚礼！`, 'wonder');
       }
     }

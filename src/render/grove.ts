@@ -1,3 +1,4 @@
+import { stamp } from './actorPaint';
 import { localEra } from '../world/evolution';
 import type { Tile, WorldState } from '../world/types';
 import { getSprite, groundShadow, paint, variation } from './illustrations';
@@ -72,29 +73,53 @@ export function drawGrove(ctx: CanvasRenderingContext2D, w: WorldState, tile: Ti
       (tile.protectedPark || (tile.terrain === 'grass' && seed % 5 === 0))) {
     const era = localEra(w,1);
     if (era >= 2 && w.season!=='winter') {
-      ctx.save();
-      const blossom=w.season==='spring';
-      const fruit = blossom ? '#fff0df' : era === 7 ? '#b8ffff' : w.season === 'autumn' ? '#eb6936' : '#ffd681';
-      for (let i=0; i<5; i++) {
-        const u = x+Math.cos(seed+i*2.34)*width*.24;
-        const v = y-height*(.48+.21*Math.sin(i*4.2+seed));
-        ctx.fillStyle = era === 7 ? '#4fcae79a' : '#82392782';
-        ctx.beginPath(); ctx.arc(u,v,2.08*s,0,Math.PI*2); ctx.fill();
-        if (blossom) {
-          ctx.fillStyle='#ffa9af';
-          for (let j=0;j<5;j++) {
-            ctx.beginPath();
-            ctx.arc(u+Math.cos(j*1.257)*1.55*s,v+Math.sin(j*1.257)*1.55*s,1.25*s,0,Math.PI*2);
-            ctx.fill();
+      const spring = w.season === 'spring';
+      const autumn = w.season === 'autumn';
+      const paintFruit = (c: CanvasRenderingContext2D) => {
+        const fruit = spring ? '#fff0df' : era === 7 ? '#b8ffff' : autumn ? '#eb6936' : '#ffd681';
+        for (let i = 0; i < 5; i++) {
+          const u = Math.cos(seed + i * 2.34) * art.width * .24;
+          const v = -art.height * (.48 + .21 * Math.sin(i * 4.2 + seed));
+          c.fillStyle = era === 7 ? '#4fcae79a' : '#82392782';
+          c.beginPath();
+          c.arc(u, v, 2.08, 0, Math.PI * 2);
+          c.fill();
+          if (spring) {
+            c.fillStyle = '#ffa9af';
+            c.beginPath();
+            for (let j = 0; j < 5; j++) {
+              const px = u + Math.cos(j * 1.257) * 1.55;
+              const py = v + Math.sin(j * 1.257) * 1.55;
+              c.moveTo(px + 1.25, py);
+              c.arc(px, py, 1.25, 0, Math.PI * 2);
+            }
+            c.fill();
+          } else if (autumn && !canopyOnly) {
+            c.fillStyle = i % 2 ? '#df7234' : '#ffb932';
+            c.beginPath();
+            c.ellipse(u, Math.cos(seed + i) * 3, 2, .85, i, 0, Math.PI * 2);
+            c.fill();
           }
-        } else if (w.season==='autumn' && !canopyOnly) {
-          ctx.fillStyle=i%2?'#df7234':'#ffb932';
-          ctx.beginPath(); ctx.ellipse(u,y+Math.cos(seed+i)*3*s,2*s,.85*s,i,0,Math.PI*2); ctx.fill();
+          c.fillStyle = fruit;
+          c.beginPath();
+          c.arc(u, v - .55, 1.42, 0, Math.PI * 2);
+          c.fill();
         }
-        ctx.fillStyle = fruit;
-        ctx.beginPath(); ctx.arc(u,v-.55*s,1.42*s,0,Math.PI*2); ctx.fill();
+      };
+      // Stable mature crowns reuse the same bounded LRU as the moving cast.
+      // Growing trees and close-ups keep exact vector coordinates.
+      if (r.growth === 1 && s <= 1.5) {
+        const left = Math.ceil(art.width * .24) + 4;
+        const top = Math.ceil(art.height * .69) + 4;
+        const key = ['fruit', seed, art.width, art.height, w.season, era === 7, autumn && canopyOnly].join('/');
+        stamp(ctx, x, y, s, 1, key, [left, top, left * 2, top + 6], 1, 0, paintFruit, true);
+      } else {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(s, s);
+        paintFruit(ctx);
+        ctx.restore();
       }
-      ctx.restore();
     }
   }
   if (r.burning > 0) {

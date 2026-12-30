@@ -1,4 +1,5 @@
-import { shelterCat, restWithOwner, playDogs, wetWeather } from './outings';
+import { restoreFooting } from './footing';
+import { advancePetTrip, petTrip, shelterCat, restWithOwner, playDogs, wetWeather } from './outings';
 import { BASE_PET_LIMIT, populationRoom } from './households';
 import { soundEngine } from '../engine/sound';
 import { pushCommunityNews } from './communityNews';
@@ -218,6 +219,11 @@ export function updatePets(world: WorldState, dt: number): void {
   const activeBeast = world.beasts.find((b) => b.state !== 'flee');
 
   for (const p of world.pets) {
+    if (restoreFooting(world, p)) {
+      detours.delete(p);
+      tracking.delete(p);
+      trips.delete(p);
+    }
     p.phase += dt * (p.state === 'bark_beast' ? 9 : p.state === 'nap' ? 1.5 : 4.5);
     p.stateTimer -= dt;
     if (p.bubble) {
@@ -250,7 +256,7 @@ export function updatePets(world: WorldState, dt: number): void {
         const nx = p.gx + (dx / dist) * 2.1 * dt;
         const ny = p.gy + (dy / dist) * 2.1 * dt;
         const nt = tileAt(world, nx, ny);
-        if (nt && nt.unlocked && (nt.terrain !== 'water' || nt.bridge)) {
+        if (isWalkable(nt)) {
           p.gx = nx;
           p.gy = ny;
         }
@@ -342,13 +348,13 @@ export function updatePets(world: WorldState, dt: number): void {
       );
       if (butterfly) {
         p.state = 'play';
-        p.stateTimer = 2.6;
-        p.targetGx = butterfly.gx;
-        p.targetGy = butterfly.gy;
-        if (!p.bubble) p.bubble = { text: '追蝴蝶🦋', ttl: 2.0 };
+        if (!petTrip(world, p, butterfly, 5)) p.state = 'wander';
+        else p.stateTimer = 2.6;
+        if (p.state === 'play' && !p.bubble) p.bubble = { text: '追蝴蝶🦋', ttl: 2.0 };
       }
     }
 
+    advancePetTrip(world, p);
     // State movement
     if (p.state === 'nap') {
       if (p.stateTimer <= 0) {
@@ -396,10 +402,7 @@ export function updatePets(world: WorldState, dt: number): void {
         const rx = Math.max(6, Math.min(world.gridW - 6, Math.round(p.gx + (Math.random() - 0.5) * 6)));
         const ry = Math.max(6, Math.min(world.gridH - 6, Math.round(p.gy + (Math.random() - 0.5) * 6)));
         const dest = tileAt(world, rx, ry);
-        if (isWalkable(dest)) {
-          p.targetGx = rx;
-          p.targetGy = ry;
-        }
+        if (dest && isWalkable(dest)) petTrip(world, p, dest, 8);
       }
     }
 

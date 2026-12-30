@@ -91,12 +91,19 @@ export class TerrainCache {
       this.landscape.canvas.height = 0;
       this.geography = '';
     }
-    if (full && this.composite.canvas.width > 0) {
+    if (full) {
       this.composite.canvas.width = 0;
       this.composite.canvas.height = 0;
       this.key = '';
       this.version = -1;
       this.buildingsSig = '';
+      this.tiles = undefined;
+      this.resourceTiles = [];
+      this.roadTiles = [];
+      this.waterShimmerTiles = [];
+      this.sandReedTiles = [];
+      this.waterfrontReflections = [];
+      this.buildingIndexKey = '';
       this.staticPlants.clear();
       this.staticBuildings.clear();
     }
@@ -349,8 +356,13 @@ export class TerrainCache {
     // and foliage stay crisp on Retina wallpapers without double-downsampling blur.
     const scale = Math.min(1.85, Math.sqrt(this.pixelBudget / Math.max(1, this.width * this.height)));
     for (const ctx of [this.landscape, this.composite]) {
-      ctx.canvas.width = Math.ceil(this.width * scale);
-      ctx.canvas.height = Math.ceil(this.height * scale);
+      // A released landscape must not force a second allocation of the
+      // retained composite at exactly the same size after every uncover.
+      const width = Math.ceil(this.width * scale), height = Math.ceil(this.height * scale);
+      if (ctx.canvas.width !== width) ctx.canvas.width = width;
+      if (ctx.canvas.height !== height) ctx.canvas.height = height;
+      ctx.resetTransform();
+      ctx.clearRect(0, 0, width, height);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       ctx.scale(ctx.canvas.width / this.width, ctx.canvas.height / this.height);

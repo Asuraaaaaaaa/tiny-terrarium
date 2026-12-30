@@ -1,7 +1,7 @@
 import { advanceVoyages } from '../voyages';
 import { exchangeGoods } from '../exchange';
 import { buildingDesign } from '../../render/villageArt';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { assert, afterEach, describe, expect, it, vi } from 'vitest';
 import { cadence, playbackFps } from '../../engine/cadence';
 import { chooseShot } from '../../render/scenicTour';
 import { parseBottleText, renameVillagerAndLinks } from '../bottle';
@@ -204,6 +204,7 @@ describe('wallpaper direction', () => {
     c.task = 'angling';
     c.taskTimer = 11;
     const wedding = startWeddingCeremony(w, a, b);
+    assert(wedding);
     expect(chooseShot(w).id).toBe(wedding.id);
     expect(chooseShot(w, [wedding]).id).toBe(c.id);
     wedding.timer = 2;

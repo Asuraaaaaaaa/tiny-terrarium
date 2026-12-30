@@ -943,13 +943,17 @@ export function App() {
     };
     const settleHiddenWorld = (w: WorldState, now: number) => {
       if (suspendedAt === null) return;
+      const elapsed = now - suspendedAt;
+      const focusRunning = w.pomodoro.active && !pausedRef.current;
       settleHiddenFocus(w, now);
       if (!pausedRef.current) {
         if (now - suspendedAt >= 120_000) simulateOfflineProgress(w, now);
         if (w.timeMode === 'realtime') w.timeOfDay = getRealtimeHours();
       }
       suspendedAt = now;
-      safePersist(w);
+      // Cover already saved the world. A brief reveal with no offline
+      // settlement needs no second multi-island write just for the clock.
+      if (focusRunning || elapsed >= 120_000) safePersist(w);
     };
     const updateVisibility = () => {
       if (disposed) return;
@@ -961,7 +965,7 @@ export function App() {
         hiddenFocusAt.current = suspendedAt;
         setSuspended(true);
         clearSchedule();
-        trimActorCache(1 * 1024 * 1024);
+        trimActorCache(0);
         // A window can uncover the desktop again within seconds. Keep the
         // validated terrain composite, but release transient drawing buffers.
         rendererRef.current?.onSuspend(true);
@@ -1115,6 +1119,8 @@ export function App() {
       const width = cvs.clientWidth, height = cvs.clientHeight;
 
       if (w !== lastWorld) {
+        renderer.onSuspend();
+        trimActorCache(0);
         lastWorld = w;
         lastSize = w.gridW;
         lastZoneCount = w.unlockedZones.length;
@@ -1163,7 +1169,7 @@ export function App() {
       }
       const touring = !sea && (cinema || (curMode === 'wallpaper' && w.wallpaperCruise));
       if (!touring) tour.reset();
-      const travelling = touring && !pausedRef.current && !w.miracle && tour.advance(w, cameraRef.current, rawDt, cinema,width,height);
+      const travelling = touring && !pausedRef.current && !w.miracle && tour.advance(w, cameraRef.current, rawDt, cinema, width, height, 1 / profile.fps);
       const day = followDay.current;
       if (day && day.id !== followRef.current) followDay.current = null;
       if (day && day.id === followRef.current && w.elapsed - day.start >= day.duration) {
@@ -1306,7 +1312,7 @@ export function App() {
         else if (photoLabel) captureTimelapseSnapshot(photoLabel);
         if (!initialSnapTaken && history.ready) {
           initialSnapTaken=true;
-          if (!history.frames.length) captureTimelapseSnapshot('初见微境');
+          if (history.firstVisit && !history.frames.length) captureTimelapseSnapshot('初见微境');
         }
       }
       priorStage=w.transition?.from;
@@ -1357,6 +1363,8 @@ export function App() {
 
     return () => {
       disposed = true;
+      rendererRef.current?.onSuspend();
+      trimActorCache(0);
       seaPainter.release();
       refreshSchedule.current = null;
       document.removeEventListener('visibilitychange', updateVisibility);

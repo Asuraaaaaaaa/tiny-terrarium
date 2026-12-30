@@ -1,25 +1,34 @@
+import { reachableTiles } from './frontier';
+import { isWalkable } from './pathfinding';
 import { recordHome, closeKin, houseFamilies } from './households';
 import { soundEngine } from '../engine/sound';
 import { pushCommunityNews } from './communityNews';
 import { nextId, resolveNeighborhood, tileAt } from './mapGen';
 import { addChronicle, appendDiary } from './storyteller';
-import type { Building, TribeId, Villager, WorldCeremony, WorldState } from './types';
+import type { Building, Tile, Villager, WorldCeremony, WorldState } from './types';
 
-function findCeremonySpot(world: WorldState, nearGx: number, nearGy: number, tribeId: TribeId): { gx: number; gy: number } {
-  let best: { gx: number; gy: number; dist: number } | null = null;
-  for (const t of world.tiles) {
-    if (!t.unlocked || t.terrain === 'water' || t.terrain === 'sky_void' || t.buildingId) continue;
-    if (t.zone !== tribeId || t.garden || t.handPaved) continue;
-    const d = Math.hypot(t.gx - nearGx, t.gy - nearGy);
-    if (d >= 1.2 && d <= 8 && (!best || d < best.dist)) {
-      best = { gx: t.gx, gy: t.gy, dist: d };
-    }
+// The midpoint is only a preference. An expanded district may be separated
+// from the original zone by a gap, even when both residents live there.
+function findCeremonySpot(world: WorldState, a: Villager, b?: Villager) {
+  const area = reachableTiles(world.tiles, world.gridW, a);
+  const other = b && tileAt(world, b.gx, b.gy);
+  if (b && (!other || !area.has(other))) return;
+  const x = b ? (a.gx + b.gx) / 2 : a.gx;
+  const y = b ? (a.gy + b.gy) / 2 : a.gy;
+  let spot: Tile | undefined;
+  let best = Infinity;
+  for (const t of area) {
+    if (!isWalkable(t) || t.terrain === 'water' || t.bridge || t.garden || t.handPaved) continue;
+    const d = Math.hypot(t.gx - x, t.gy - y);
+    const score = d + (d < 1.2 ? 3 : 0) + (t.zone === a.tribeId ? 0 : 2) + (t.resource?.type === 'tree' ? 5 : 0);
+    if (score < best) { best = score; spot = t; }
   }
-  if (best) return { gx: best.gx, gy: best.gy };
-  return { gx: Math.round(nearGx), gy: Math.round(nearGy) };
+  return spot;
 }
 
-export function startWeddingCeremony(world: WorldState, a: Villager, b: Villager): WorldCeremony {
+export function startWeddingCeremony(world: WorldState, a: Villager, b: Villager): WorldCeremony | null {
+  const spot = findCeremonySpot(world, a, b);
+  if (!spot) return null;
   const home = world.buildings.find(h => h.kind === 'house' && h.id === a.homeId)
     ?? world.buildings.find(h => h.kind === 'house' && h.id === b.homeId);
   if (home) {
@@ -27,7 +36,6 @@ export function startWeddingCeremony(world: WorldState, a: Villager, b: Villager
     recordHome(home, world.dayCount, a.name + ' 与 ' + b.name + ' 成婚');
     world.terrainVersion++;
   }
-  const spot = findCeremonySpot(world, (a.gx + b.gx) * 0.5, (a.gy + b.gy) * 0.5, a.tribeId);
   const ceremony: WorldCeremony = {
     id: nextId('cer'),
     kind: 'wedding',
@@ -46,6 +54,7 @@ export function startWeddingCeremony(world: WorldState, a: Villager, b: Villager
   // Bring the happy couple directly to the floral arch!
   a.gx = spot.gx - 0.35;
   a.gy = spot.gy + 0.25;
+  a.neighborhood = resolveNeighborhood(world, a.gx, a.gy);
   a.path = [];
   a.task = 'attend_ceremony';
   a.taskTimer = 26;
@@ -53,6 +62,7 @@ export function startWeddingCeremony(world: WorldState, a: Villager, b: Villager
 
   b.gx = spot.gx + 0.35;
   b.gy = spot.gy + 0.25;
+  b.neighborhood = resolveNeighborhood(world, b.gx, b.gy);
   b.path = [];
   b.task = 'attend_ceremony';
   b.taskTimer = 26;
@@ -73,8 +83,9 @@ export function startFuneralCeremony(
   departed: Villager,
   cause: 'age' | 'illness' | 'disaster',
   epitaph: string,
-): WorldCeremony {
-  const spot = findCeremonySpot(world, departed.gx, departed.gy, departed.tribeId);
+): WorldCeremony | null {
+  const spot = findCeremonySpot(world, departed);
+  if (!spot) return null;
   const ceremony: WorldCeremony = {
     id: nextId('cer'),
     kind: 'funeral',
@@ -104,8 +115,9 @@ export function startFuneralCeremony(
   return ceremony;
 }
 
-export function startBirthCeremony(world: WorldState, parent: Villager, child: Villager): WorldCeremony {
-  const spot = findCeremonySpot(world, parent.gx, parent.gy, parent.tribeId);
+export function startBirthCeremony(world: WorldState, parent: Villager, child: Villager): WorldCeremony | null {
+  const spot = findCeremonySpot(world, parent);
+  if (!spot) return null;
   const ceremony: WorldCeremony = {
     id: nextId('cer'),
     kind: 'birth',
@@ -139,9 +151,10 @@ export function canMarry(a: Villager, b: Villager) {
 export function wedding(w: WorldState, a: Villager, b: Villager) {
   if (!canMarry(a,b) || !w.villagers.includes(a) || !w.villagers.includes(b)) return null;
   if ([a,b].some(v => v.illness !== 'none' || v.carrying || v.task === 'attend_ceremony')) return null;
+  const event = startWeddingCeremony(w,a,b);
+  if (!event) return null;
   a.partnerName = b.name; b.partnerName = a.name; a.partnerId = b.id; b.partnerId = a.id;
   houseFamilies(w);
-  const event = startWeddingCeremony(w,a,b);
   const line = a.name + ' 与 ' + b.name + ' 在花门下结为伴侣。';
   for (const v of [a,b]) appendDiary(v, '第 ' + w.dayCount + ' 天，' + line);
   addChronicle(w,line,'wonder');

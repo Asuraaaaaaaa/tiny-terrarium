@@ -19,7 +19,7 @@ final class WorldDiskStore {
     private let file: URL
     private let backups: [URL]
     private var lastCheckpoint: Date?
-    private var known: Data?
+    fileprivate private(set) var known: Data?
     // Previous validated payloads only. Unchanged neighbours need no second
     // decoding pass over thousands of cells on each foreground autosave.
     private struct CheckedSlot {
@@ -180,5 +180,75 @@ final class WorldDiskStore {
         }
         try next.write(to: file, options: .atomic)
         known = next
+    }
+}
+
+/// AppKit owns the pending list and the last *committed* snapshot. The serial
+/// worker alone accesses the disk store after this handoff, including validation.
+@MainActor
+final class WorldSaveQueue {
+    private struct Request {
+        let json: String
+        let checkpoint: Bool
+    }
+    private actor Writer {
+        private let store: WorldDiskStore
+        init(_ store: sending WorldDiskStore) { self.store = store }
+
+        func write(_ request: Request) throws -> Data? {
+            try store.save(request.json, checkpoint: request.checkpoint)
+            return store.known
+        }
+    }
+    private let worker: Writer
+    private var published: Data?
+    private var pending: [Request] = []
+    private var writing = false
+    private var waiters: [() -> Void] = []
+    var didWrite: ((Bool, Error?) -> Void)?
+    var snapshot: String? { published.map { String(decoding: $0, as: UTF8.self) } }
+
+    init(store: sending WorldDiskStore) {
+        published = store.known
+        worker = Writer(store)
+    }
+
+    func submit(_ json: String, checkpoint: Bool = false) {
+        let request = Request(json: json, checkpoint: checkpoint)
+        // Keep both sides of a replacement. Its backup must reflect the last
+        // ordinary save *before* the checkpoint, never a later world.
+        if !checkpoint && pending.last?.checkpoint == false {
+            pending[pending.count - 1] = request
+        } else {
+            pending.append(request)
+        }
+        pump()
+    }
+
+    func whenDrained(_ action: @escaping () -> Void) {
+        if writing || !pending.isEmpty { waiters.append(action) }
+        else { action() }
+    }
+
+    private func pump() {
+        guard !writing else { return }
+        guard !pending.isEmpty else {
+            let callbacks = waiters
+            waiters.removeAll()
+            callbacks.forEach { $0() }
+            return
+        }
+        writing = true
+        let request = pending.removeFirst()
+        Task(priority: .utility) {
+            do {
+                published = try await worker.write(request)
+                didWrite?(request.checkpoint, nil)
+            } catch {
+                didWrite?(request.checkpoint, error)
+            }
+            writing = false
+            pump()
+        }
     }
 }

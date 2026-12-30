@@ -2,7 +2,7 @@
 import Foundation
 
 @main struct SaveStoreChecks {
-    static func main() throws {
+    @MainActor static func main() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appendingPathComponent("world_save.json")
@@ -59,6 +59,38 @@ import Foundation
         catch WorldDiskStore.Failure.damaged {}
         let preserved = try String(contentsOf: file, encoding: .utf8)
         precondition(preserved == "broken")
+        let isolated = root.appendingPathComponent("queued")
+        let queue = WorldSaveQueue(store: try WorldDiskStore(directory: isolated))
+        var writes: [Bool] = []
+        var failures = 0
+        queue.didWrite = { checkpoint, error in
+            if error != nil { failures += 1 } else { writes.append(checkpoint) }
+        }
+        queue.submit(a)
+        queue.submit(c)
+        queue.submit(b)
+        queue.submit(c, checkpoint: true)
+        queue.submit(b)
+        queue.submit(a)
+        precondition(queue.snapshot == nil)
+        await withCheckedContinuation { continuation in
+            queue.whenDrained { continuation.resume() }
+        }
+        precondition(writes == [false, false, true, false] && queue.snapshot == a)
+        let checkpoint = try String(contentsOf: isolated.appendingPathComponent("world_backup_1.json"), encoding: .utf8)
+        precondition(checkpoint == b)
+        queue.submit("invalid", checkpoint: true)
+        await withCheckedContinuation { continuation in
+            queue.whenDrained { continuation.resume() }
+        }
+        precondition(failures == 1 && queue.snapshot == a)
+        queue.submit(b)
+        await withCheckedContinuation { continuation in
+            queue.whenDrained { continuation.resume() }
+        }
+        let final = try String(contentsOf: isolated.appendingPathComponent("world_save.json"), encoding: .utf8)
+        precondition(final == b && queue.snapshot == final)
+        print("OK · coalescing, ordered checkpoint, failure isolation and quit drain")
         print("OK · writer exclusion, checkpoints, two-stage recovery, conflicts, version and damage protection")
     }
 }

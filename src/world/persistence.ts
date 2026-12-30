@@ -1,3 +1,4 @@
+import { restoreFooting } from './footing';
 import { duties } from './eraLife';
 import { restoreTransition } from './evolution';
 import { validPopulationCap } from './tribeSize';
@@ -466,6 +467,7 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
       offlineReport: null,
     };
     world.skyCrafts = rebuildSkyCrafts(world);
+    for (const actor of [...world.villagers, ...world.pets]) restoreFooting(world, actor);
     migrateKin(world);
     houseFamilies(world);
     settleTown(world);

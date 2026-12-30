@@ -58,6 +58,8 @@ export class SceneRenderer {
   private terrainCache = new TerrainCache();
   private lighting = new LightingLayer();
   private stars: Array<{ x: number; y: number; r: number; phase: number }> = [];
+  private readonly rainBands: number[][] = Array.from({ length: 16 }, () => []);
+  private sky?: { canvas: HTMLCanvasElement; key: string };
   private trackWorld?:WorldState;
   private snowTracks: SnowTrack[] = [];
   private lastTrackElapsed = -1;
@@ -75,6 +77,14 @@ export class SceneRenderer {
 
   public onSuspend(keepComposite = false): void {
     this.lighting.releaseBuffer();
+    if (this.sky) {
+      this.sky.canvas.width = this.sky.canvas.height = 0;
+      this.sky = undefined;
+    }
+    if (!keepComposite) {
+      this.trackWorld = undefined;
+      this.snowTracks.length = 0;
+    }
     this.terrainCache.releaseTransientLayers(!keepComposite);
     trimSeaCache();
     clearWinterSnowCache();
@@ -418,7 +428,6 @@ export class SceneRenderer {
     for (const craft of world.skyCrafts) {
       const pos = gridToScreen(craft.gx, craft.gy, craft.z, cam, viewW, viewH, world.gridW, world.gridH);
       if (!inView(pos.x, pos.y)) continue;
-      if (!inView(pos.x,pos.y)) continue;
       items.push({
         depth: 130 + craft.gy,
         draw: () => drawSkyCraft(ctx, craft, pos.x, pos.y, s, world.elapsed),
@@ -487,16 +496,33 @@ export class SceneRenderer {
       const pal = getSeasonalPalette(world.biome, world.season, world.tribeId);
       paintSea(ctx, viewW, viewH, pal.waterDeep, pal.waterShallow, atmo.nightFactor > .5);
     } else {
-      const grad = ctx.createLinearGradient(0, 0, 0, viewH);
-      grad.addColorStop(0, rgbCss(atmo.bgTop));
-      grad.addColorStop(1, rgbCss(atmo.bgBottom));
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, viewW, viewH);
-      const rad = ctx.createRadialGradient(viewW * 0.5, viewH * 0.48, 20, viewW * 0.5, viewH * 0.48, viewW * 0.55);
-      rad.addColorStop(0, atmo.nightFactor > 0.5 ? 'rgba(92, 130, 198, 0.14)' : 'rgba(255, 248, 224, 0.24)');
-      rad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.fillStyle = rad;
-      ctx.fillRect(0, 0, viewW, viewH);
+      // This layer contains only the smooth sky colours. Clouds, stars and
+      // actors retain their original resolution and independent animation.
+      const key = [viewW, viewH, rgbCss(atmo.bgTop), rgbCss(atmo.bgBottom), atmo.nightFactor > .5].join('/');
+      if (this.sky?.key !== key) {
+        const canvas = this.sky?.canvas ?? document.createElement('canvas');
+        const scale = Math.min(1, 800 / Math.max(viewW, viewH));
+        const width = Math.ceil(viewW * scale), height = Math.ceil(viewH * scale);
+        if (canvas.width !== width || canvas.height !== height) {
+          canvas.width = width;
+          canvas.height = height;
+        }
+        const sky = canvas.getContext('2d', { alpha: false });
+        if (!sky) return;
+        sky.setTransform(width / viewW, 0, 0, height / viewH, 0, 0);
+        const grad = sky.createLinearGradient(0, 0, 0, viewH);
+        grad.addColorStop(0, rgbCss(atmo.bgTop));
+        grad.addColorStop(1, rgbCss(atmo.bgBottom));
+        sky.fillStyle = grad;
+        sky.fillRect(0, 0, viewW, viewH);
+        const rad = sky.createRadialGradient(viewW * 0.5, viewH * 0.48, 20, viewW * 0.5, viewH * 0.48, viewW * 0.55);
+        rad.addColorStop(0, atmo.nightFactor > 0.5 ? 'rgba(92, 130, 198, 0.14)' : 'rgba(255, 248, 224, 0.24)');
+        rad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        sky.fillStyle = rad;
+        sky.fillRect(0, 0, viewW, viewH);
+        this.sky = { canvas, key };
+      }
+      ctx.drawImage(this.sky.canvas, 0, 0, viewW, viewH);
     }
 
     if (atmo.nightFactor > 0.2) {
@@ -1326,14 +1352,7 @@ export class SceneRenderer {
       const alpha = Math.max(0, Math.min(1, p.life / p.maxLife));
       if (p.kind === 'rain') {
         if (p.x < 0 || p.x > viewW+4 || p.y < -14 || p.y > viewH) continue;
-        ctx.strokeStyle = '#c3e4ff';
-        ctx.globalAlpha = alpha * .65;
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - 4, p.y + 14);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
+        this.rainBands[Math.min(15, Math.floor(alpha * 16))].push(p.x, p.y);
       } else if (p.kind === 'snow' || p.kind === 'petal' || p.kind === 'leaf_autumn') {
         if (p.x < -p.size || p.x > viewW+p.size || p.y < -p.size || p.y > viewH+p.size) continue;
         ctx.fillStyle = p.color;
@@ -1365,6 +1384,23 @@ export class SceneRenderer {
         }
         ctx.globalAlpha = 1;
       }
+    }
+
+    // Batch visible raindrops by opacity without allocating a path per drop.
+    for (let i = 0; i < this.rainBands.length; i++) {
+      const points = this.rainBands[i];
+      if (!points.length) continue;
+      ctx.strokeStyle = '#c3e4ff';
+      ctx.globalAlpha = (i + .5) / 16 * .65;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      for (let j = 0; j < points.length; j += 2) {
+        ctx.moveTo(points[j], points[j + 1]);
+        ctx.lineTo(points[j] - 4, points[j + 1] + 14);
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      points.length = 0;
     }
 
     for (const fw of world.fireworks) {

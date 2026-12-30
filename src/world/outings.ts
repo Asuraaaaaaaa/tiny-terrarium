@@ -28,6 +28,18 @@ export function activity(v: Villager) {
   return v.task === 'socialize' ? visits.get(v)?.kind : undefined;
 }
 
+// Walk at the slower partner's pace on a shared stretch. A resident
+// trailing by several steps keeps their own speed until they catch up.
+export function pairedPace(v: Villager, speed: number) {
+  const friend = visits.get(v)?.friend;
+  if (!friend?.path.length || friend.task !== 'socialize' || visits.get(friend)?.friend !== v) return speed;
+  const remaining = (p: Villager) => p.path.length - 1 + distance(p, p.path[0]);
+  const lead = remaining(friend) - remaining(v);
+  if (lead < -1) return speed;
+  const pace = friend.stage === 'elder' ? .95 : friend.stage === 'child' ? 1.55 : 1.38;
+  return Math.min(speed, pace) * Math.max(.55, 1 - Math.max(0, lead - 1) * .2);
+}
+
 // Both participants must have complete routes before either one leaves.
 // Keep paired visits transient, so a reload simply finishes two ordinary social tasks.
 function invite(w: WorldState, kind: Activity, spot: GridPoint, a: Villager, b?: Villager) {
@@ -244,20 +256,64 @@ export function restWithOwner(p: Pet, v: Villager) {
   return true;
 }
 
+// The saved target is always the next safe step, never a point across a wall.
+const playRoutes = new WeakMap<Pet, { state: Pet['state']; steps: GridPoint[] }>();
+export function petTrip(w: WorldState, p: Pet, goal: GridPoint, limit: number) {
+  const path = routeTo(w, p, { gx: Math.round(goal.gx), gy: Math.round(goal.gy) });
+  if (!path?.length || path.length > limit) return false;
+  playRoutes.set(p, { state: p.state, steps: path });
+  p.targetGx = path[0].gx;
+  p.targetGy = path[0].gy;
+  return true;
+}
+
+export function advancePetTrip(w: WorldState, p: Pet) {
+  const plan = playRoutes.get(p);
+  if (!plan) return;
+  const step = plan.steps[0];
+  if (p.state !== plan.state || p.targetGx !== step.gx || p.targetGy !== step.gy) {
+    playRoutes.delete(p);
+    return;
+  }
+  if (Math.hypot(step.gx - p.gx, step.gy - p.gy) <= .2 && isWalkable(tileAt(w, step.gx, step.gy))) {
+    p.gx = step.gx;
+    p.gy = step.gy;
+    plan.steps.shift();
+  }
+  const next = plan.steps[0];
+  if (!next) { playRoutes.delete(p); return; }
+  if (!isWalkable(tileAt(w, next.gx, next.gy))) {
+    playRoutes.delete(p);
+    if (petTrip(w, p, plan.steps.at(-1)!, 8)) return;
+    p.stateTimer = 0;
+    p.targetGx = p.gx;
+    p.targetGy = p.gy;
+    return;
+  }
+  p.targetGx = next.gx;
+  p.targetGy = next.gy;
+}
+
 export function playDogs(w: WorldState, p: Pet) {
   if (p.species !== 'dog' || p.state !== 'wander' || wetWeather(w)) return false;
   const friend = w.pets.find((q) => q !== p && q.species === 'dog' && q.state === 'wander' && distance(p, q) < 3);
   if (!friend) return false;
+  const start = tileAt(w, p.gx, p.gy);
+  if (!start || !isWalkable(start)) return false;
   const path = routeTo(w, p, { gx: Math.round(friend.gx), gy: Math.round(friend.gy) });
-  if (!path || path.length > 3 || !path.length) return false;
+  if (!path?.length || path.length > 3) return false;
+  // The reverse route uses exactly the same legal corners.
+  const back = path.slice(0, -1).reverse().concat({ gx: start.gx, gy: start.gy });
   for (const [dog, target] of [
     [p, friend],
     [friend, p],
   ] as const) {
     dog.state = 'play';
     dog.stateTimer = 2.5;
-    dog.targetGx = target.gx;
-    dog.targetGy = target.gy;
+    const steps = dog === p ? path : back;
+    playRoutes.set(dog, { state: 'play', steps });
+    dog.targetGx = steps[0].gx;
+    dog.targetGy = steps[0].gy;
     dog.facing = target.gx - target.gy > dog.gx - dog.gy ? 1 : -1;
     dog.bubble = { text: '汪！', ttl: 1.4 };
   }

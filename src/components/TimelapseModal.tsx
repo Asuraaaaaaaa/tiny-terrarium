@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Download, Film, Pause, Play, Trash2, X } from 'lucide-react';
 import { exportBlobFile, exportDataUrlFile } from '../world/persistence';
-import { comparison, legacyFrames, exportTimelapseVideo, type TimelapseFrame } from '../world/timelapse';
+import { comparison, photoIndex, legacyFrames, exportTimelapseVideo, type TimelapseFrame } from '../world/timelapse';
 import { SEASON_LABEL } from '../world/types';
 
 interface TimelapseModalProps {
@@ -28,7 +28,8 @@ export function TimelapseModal({
   const [compare, setCompare] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const frames = legacy ? archive : photos;
-  const [index, setIndex] = useState(() => Math.max(0, frames.length - 1));
+  const [selected, setSelected] = useState<string>();
+  const index = photoIndex(frames, selected);
   const [playing, setPlaying] = useState(false);
   const closed = useRef(false);
   const [exportError, setExportError] = useState('');
@@ -41,24 +42,25 @@ export function TimelapseModal({
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
-    if (index >= frames.length) {
-      setIndex(Math.max(0, frames.length - 1));
-    }
-  }, [frames.length, index]);
+    if (!frames.length) {
+      setPlaying(false);
+      setCompare(false);
+      setSelected(undefined);
+    } else if (selected && selected !== frames[index]?.id) setSelected(frames[index].id);
+  }, [frames, index, selected]);
 
   useEffect(() => {
     if (!playing || frames.length <= 1) return;
     const timer = window.setInterval(() => {
-      setIndex((prev) => (prev + 1) % frames.length);
+      setSelected(prev => frames[(photoIndex(frames, prev) + 1) % frames.length].id);
     }, 550);
     return () => window.clearInterval(timer);
-  }, [playing, frames.length]);
+  }, [playing, frames]);
 
   const current = frames[index] ?? null;
   const together = comparison(frames, current ?? undefined);
   const comparing = compare && together.length === 2;
   useEffect(() => {
-    if (!playing && !compare) setIndex(Math.max(0, frames.length - 1));
     setConfirmClear(false);
   }, [frames]);
   useEffect(() => {
@@ -113,7 +115,7 @@ export function TimelapseModal({
               onClick={() => {
                 setCompare(!compare);
                 setPlaying(false);
-                if (!compare) setIndex(frames.indexOf(together[1]));
+                if (!compare) setSelected(together[1].id);
               }}
             >
               {comparing ? '单帧浏览' : '时代对比'}
@@ -124,6 +126,7 @@ export function TimelapseModal({
               type="button"
               className="icon-btn"
               onClick={() => {
+                setSelected(undefined);
                 setLegacy(!legacy);
                 setPlaying(false);
                 setCompare(false);
@@ -171,7 +174,7 @@ export function TimelapseModal({
             value={index}
             onChange={(e) => {
               setPlaying(false);
-              setIndex(Number(e.target.value));
+              setSelected(frames[Number(e.target.value)]?.id);
               setCompare(false);
             }}
             className="timelapse-slider"
@@ -200,6 +203,7 @@ export function TimelapseModal({
               onClick={() => {
                 setCompare(false);
                 setPlaying(false);
+                setSelected(undefined);
                 onCaptureNow();
               }}
             >

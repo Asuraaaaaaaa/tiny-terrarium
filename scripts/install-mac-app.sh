@@ -33,13 +33,7 @@ trap 'rm -rf "$stage"' EXIT
 candidate="$stage/$name.app"
 ditto "$source_app" "$candidate"
 if is_running "$target"; then
-  # WebKit loads the workshop lazily, using the hashed URLs of the running page.
-  assets=Contents/Resources/web/assets
-  for file in "$target/$assets/"*.js "$target/$assets/"*.css; do
-    if [[ -f "$file" && ! -L "$file" && ! -e "$candidate/$assets/${file##*/}" ]]; then
-      cp "$file" "$candidate/$assets/"
-    fi
-  done
+  node "$(dirname "$0")/live-assets.mjs" "$candidate" "$target"
   codesign --force --deep --sign - "$candidate"
 fi
 codesign --verify --deep --strict "$candidate"

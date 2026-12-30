@@ -77,7 +77,7 @@ export class ScenicTour {
     this.recent.length = 0;
   }
 
-  advance(w: WorldState, cam: CameraState, seconds: number, cinema: boolean, width=1440, height=900): boolean {
+  advance(w: WorldState, cam: CameraState, seconds: number, cinema: boolean, width=1440, height=900, firstStepMax=Infinity): boolean {
     const duration = cinema ? 4.8 : 4;
     const interval = cinema ? 15 : 27;
     const milestone = this.era!==w.era || w.ceremonies.some(c=>
@@ -97,6 +97,9 @@ export class ScenicTour {
       const p = gridToIsoLocal(target.gx, target.gy, tile?.elevation ?? 1, w.gridW, w.gridH);
       this.world = w;
       this.cinema = cinema;
+      // The previous frame may have spent a full second in quiet mode.
+      // Only charge one moving-frame interval to the new composition.
+      seconds = Math.min(seconds, firstStepMax);
       this.elapsed = 0;
       this.start = { x: cam.panX, y: cam.panY, zoom: cam.zoom };
       this.end = { x: -p.ix, y: target.lift - p.iy, zoom: (target.zoom + (cinema ? .24 : 0))*Math.min(1.2,Math.max(.65,Math.min(width/1100,height/700))) };

@@ -3,7 +3,7 @@ import { createNewWorld, createPet, tileAt } from '../mapGen';
 import { activity, checkVisit, planOuting, playDogs, restWithOwner, shelterCat } from '../outings';
 import { advanceConditions, conditions, cropStage, scarStage } from '../seasons';
 import { hydrateWorldFromJson, serializeWorld } from '../persistence';
-import { albumKey, appendPhotos, comparison, legacyFrames, TribeAlbum, type TimelapseFrame } from '../timelapse';
+import { photoIndex, albumKey, appendPhotos, comparison, legacyFrames, TribeAlbum, type TimelapseFrame } from '../timelapse';
 import { eraGoals, evaluateEraProgress } from '../civilization';
 import { chooseShot, ScenicTour } from '../../render/scenicTour';
 import { createCamera } from '../../render/isoCamera';
@@ -254,6 +254,13 @@ describe('分岛影集', () => {
     expect(comparison(history.frames).map((f) => f.id)).toEqual(['1', '4']);
     expect(history.frames).toHaveLength(4);
   });
+  it('keeps an older selected photo across appends and eviction, including comparison pairs', () => {
+    const photos = [frame(1),frame(2,'2'),frame(3,'2'),frame(4)];
+    expect(photoIndex(photos,'3')).toBe(2);
+    expect(photoIndex(photos.slice(1),'3')).toBe(1);
+    expect(photoIndex(photos)).toBe(3);
+    expect(photoIndex([], '3')).toBe(0);
+  });
   it('isolates album reads, new worlds with reused ids, deletion and legacy photos', async () => {
     const disk = new Map([['tiny_terrarium_timelapse_v1', JSON.stringify([frame(1)])]]);
     vi.stubGlobal('localStorage', {
@@ -271,11 +278,13 @@ describe('分岛影集', () => {
             if (album.ready) resolve(album);
           }),
       );
+    expect((await open(a)).firstVisit).toBe(true);
     (await open(a)).add(frame(2));
     (await open(b)).add(frame(3));
     expect((await open(a)).frames[0].id).toBe('2');
     (await open(b)).clear();
     expect((await open(b)).frames).toHaveLength(0);
+    expect((await open(b)).firstVisit).toBe(false);
     expect((await open(a)).frames).toHaveLength(1);
     expect(legacyFrames()[0].id).toBe('1');
   });

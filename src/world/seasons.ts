@@ -26,9 +26,18 @@ export function advanceConditions(w: WorldState, dt: number) {
   s.stalls = Math.max(0, Math.min(1, s.stalls + (marketOpen(w) ? dt : -dt) / 4));
 }
 
-// Plots show the village-day crop rotation, independently of household deliveries.
+// A farmer's final strokes and harvest override the background rotation
+// briefly. Food is still credited only by the normal delivery system.
+const worked = new WeakMap<Building, { cut: boolean; until: number; season: WorldState['season'] }>();
+export function tendPlot(w: WorldState, farm: Building, cut: boolean) {
+  const last = worked.get(farm);
+  if (!cut && last && last.season === w.season && !last.cut && last.until > w.elapsed + 1) return;
+  worked.set(farm, { cut, until: w.elapsed + (cut ? 12 : 4), season: w.season });
+}
 export function cropStage(w: WorldState, b: Building) {
   if (w.season === 'winter') return 'fallow';
+  const recent = worked.get(b);
+  if (recent && recent.season === w.season && recent.until > w.elapsed) return recent.cut ? 'cut' : 'ripe';
   const phase = w.timeMode === 'cycle' ? w.timeOfDay / 24 : w.ecologySeconds / 240;
   const quarter = (Math.floor(phase * 4) + b.gx * 3 + b.gy) % 4;
   return (['seed', 'sprout', 'ripe', 'cut'] as const)[quarter];

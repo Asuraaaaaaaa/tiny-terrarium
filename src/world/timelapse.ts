@@ -91,41 +91,72 @@ function access<T>(operation: () => Promise<T>) {
   );
   return result;
 }
+// The original array is read in place. The next edit migrates it atomically
+// to a short ordered index and immutable per-photo records in the same store.
+// An empty index distinguishes "cleared" from "never opened".
 function storage(key: string, write?: TimelapseFrame[]) {
   return access(async () => {
     const db = await openAlbums();
     const fallback = 'tiny_terrarium_' + key;
-    if (!db) {
-      if (write) {
-        if (write.length) localStorage.setItem(fallback, JSON.stringify(write));
-        else localStorage.removeItem(fallback);
-        return write;
-      }
-      return validFrames(JSON.parse(localStorage.getItem(fallback) ?? '[]'));
+    function readLegacy() {
+      const raw = localStorage.getItem(fallback);
+      return raw == null ? undefined : validFrames(JSON.parse(raw));
     }
-    return new Promise<TimelapseFrame[]>((resolve, reject) => {
+    if (!db) {
+      if (!write) return readLegacy();
+      localStorage.setItem(fallback, JSON.stringify(write));
+      return write;
+    }
+    return new Promise<TimelapseFrame[] | undefined>((resolve, reject) => {
       const tx = db.transaction('albums', write ? 'readwrite' : 'readonly');
       const store = tx.objectStore('albums');
-      const request = write ? store.put(write, key) : store.get(key);
-      tx.onabort = () => reject(tx.error);
-      tx.oncomplete = () => {
-        if (write) resolve(write);
-        else if (request.result !== undefined) resolve(validFrames(request.result));
+      const request = store.get(key);
+      let frames: TimelapseFrame[] | undefined;
+      request.onsuccess = () => {
+        const record = request.result;
+        const ids: string[] | undefined = record?.ids;
+        if (ids !== undefined && (!Array.isArray(ids) || ids.length > MAX_FRAMES ||
+            !ids.every(id => typeof id === 'string'))) {
+          tx.abort();
+          return;
+        }
+        if (write) {
+          const next = write.map(f => f.id);
+          for (const id of ids ?? []) if (!next.includes(id)) store.delete([key, id]);
+          for (const frame of write) if (!ids?.includes(frame.id)) store.put(frame, [key, frame.id]);
+          store.put({ ids: next }, key);
+        } else if (ids) {
+          const photos: TimelapseFrame[] = [];
+          frames = photos;
+          ids.forEach((id, index) => {
+            const photo = store.get([key, id]);
+            photo.onsuccess = () => {
+              const [valid] = validFrames([photo.result]);
+              if (valid?.id !== id) tx.abort();
+              else photos[index] = valid;
+            };
+          });
+        } else if (record !== undefined) frames = validFrames(record);
         else {
-          try {
-            resolve(validFrames(JSON.parse(localStorage.getItem(fallback) ?? '[]')));
-          } catch {
-            resolve([]);
-          }
+          try { frames = readLegacy(); } catch { frames = []; }
         }
       };
+      tx.onabort = () => reject(tx.error);
+      tx.oncomplete = () => resolve(write ?? frames);
     });
   });
+}
+
+// A rolling album can evict a photo before the one the user is reading.
+export function photoIndex(frames: TimelapseFrame[], id?: string) {
+  if (!id) return Math.max(0, frames.length - 1);
+  return Math.max(0, frames.findIndex(f => f.id === id));
 }
 
 export class TribeAlbum {
   frames: TimelapseFrame[] = [];
   ready = false;
+  firstVisit = false;
   warning = '';
   private readonly key: string;
   constructor(
@@ -141,7 +172,8 @@ export class TribeAlbum {
     void storage(this.key).then(
       (previous) => {
         const pending = this.frames;
-        this.frames = appendPhotos(previous, pending);
+        this.firstVisit = previous === undefined && !pending.length;
+        this.frames = appendPhotos(previous ?? [], pending);
         this.ready = true;
         if (pending.length) this.save();
         this.change(this);
@@ -155,6 +187,7 @@ export class TribeAlbum {
     );
   }
   add(...photos: TimelapseFrame[]) {
+    this.firstVisit = false;
     this.frames = appendPhotos(this.frames, photos);
     this.save();
     this.change(this);
@@ -168,6 +201,7 @@ export class TribeAlbum {
   }
   clear() {
     if (!this.ready) return;
+    this.firstVisit = false;
     this.frames = [];
     this.save();
     this.change(this);
@@ -197,8 +231,9 @@ export function captureCanvasFrame(
   meta: { day: number; era: EraId; season: SeasonType; label: string },
 ): TimelapseFrame | null {
   if (!sourceCanvas.width || !sourceCanvas.height) return null;
+  let thumb: HTMLCanvasElement | undefined;
   try {
-    const thumb = document.createElement('canvas');
+    thumb = document.createElement('canvas');
     thumb.width = 512;
     thumb.height = 288;
     const tctx = thumb.getContext('2d');
@@ -221,6 +256,8 @@ export function captureCanvasFrame(
     };
   } catch {
     return null;
+  } finally {
+    if (thumb) thumb.width = thumb.height = 0;
   }
 }
 

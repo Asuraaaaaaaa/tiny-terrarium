@@ -1,5 +1,6 @@
-import { advanceConditions } from './seasons';
-import { scheduleOuting, checkVisit, wetWeather } from './outings';
+import { restoreFooting } from './footing';
+import { advanceConditions, cropStage, tendPlot } from './seasons';
+import { pairedPace, scheduleOuting, checkVisit, wetWeather } from './outings';
 import { entrance, finishDuty, returnForDusk, startDuty } from './eraLife';
 import { localEra, toolSpeed } from './evolution';
 import { extensions, frontierLevel } from './frontier';
@@ -151,12 +152,27 @@ function assignWalkTo(world: WorldState, v: Villager, goalGx: number, goalGy: nu
   v.path = findPath(world, v.gx, v.gy, goalGx, goalGy, null);
 }
 
+// Only monitor active trips. A worker standing at a job or a social visit
+// must not be treated as a stuck walker.
+const walking = new WeakMap<Villager, { x: number; y: number; since: number }>();
+function stalledWalker(w: WorldState, v: Villager) {
+  const last = walking.get(v);
+  if (!last || Math.abs(last.x - v.gx) + Math.abs(last.y - v.gy) > .7) {
+    walking.set(v, { x: v.gx, y: v.gy, since: w.elapsed });
+    return false;
+  }
+  if (w.elapsed - last.since < 6) return false;
+  walking.delete(v);
+  return true;
+}
+
 // A new building or a removed crossing can invalidate a route after assignment.
 // Never treat the blocked bank as arrival, especially for deliveries and duties.
 function stepVillagerMovement(world: WorldState, v: Villager, dt: number): boolean {
-  if (v.path.length === 0) return true;
+  if (restoreFooting(world, v)) return false;
+  if (v.path.length === 0) { walking.delete(v); return true; }
   let next = v.path[0];
-  if (!isWalkable(tileAt(world,next.gx,next.gy))) {
+  if (!isWalkable(tileAt(world,next.gx,next.gy)) || stalledWalker(world, v)) {
     const route = routeTo(world,v,v.path.at(-1)!);
     if (!route) {
       if (v.task === 'duty') finishDuty(world,v,true);
@@ -192,6 +208,7 @@ function stepVillagerMovement(world: WorldState, v: Villager, dt: number): boole
     else if (curTile.roadLevel === 1) speed *= 1.15;
   }
 
+  if (v.task === 'socialize') speed = pairedPace(v, speed);
   const c = world.crisis.active;
   if (c && c.phase !== 'warning') {
     if (curTile?.bridge && atBridge(c, curTile)) speed *= .36;
@@ -668,6 +685,15 @@ function updateVillagers(world: WorldState, dt: number): void {
 
     // 7. Farming (paused in harsh winter!)
     if (v.task === 'farm') {
+      const plot = completedFarms.find(f => f.id === v.targetBuildingId);
+      if (!plot || Math.abs(plot.gx - v.gx) + Math.abs(plot.gy - v.gy) > 1.5) {
+        // Reloaded paths and demolished fields cannot yield food from afar.
+        v.task = 'idle';
+        v.taskTimer = 0;
+        v.targetBuildingId = null;
+        continue;
+      }
+      tendPlot(world, plot, v.taskTimer <= 0);
       if (Math.random() < dt * 2.1) {
         spawnParticle(world, {
           kind: 'dust',
@@ -898,7 +924,8 @@ function updateVillagers(world: WorldState, dt: number): void {
       const ox = Math.max(4, Math.min(world.gridW - 5, Math.round(tribeCeremony.gx + Math.cos(ang) * 1.8)));
       const oy = Math.max(4, Math.min(world.gridH - 5, Math.round(tribeCeremony.gy + Math.sin(ang) * 1.8)));
       const ot = tileAt(world, ox, oy);
-      if (ot && ot.unlocked && ot.terrain !== 'water' && !ot.buildingId) {
+      const route = ot && ot.terrain !== 'water' && routeTo(world, v, ot);
+      if (route) {
         v.task = 'attend_ceremony';
         v.taskTimer = 10;
         v.bubble = {
@@ -910,7 +937,7 @@ function updateVillagers(world: WorldState, dt: number): void {
                 : tribeCeremony.kind === 'birthday' ? '生日快乐！' : '恭喜添丁👶',
           ttl: 3.6,
         };
-        assignWalkTo(world, v, ox, oy);
+        v.path = route;
         continue;
       }
     }
@@ -1006,12 +1033,18 @@ function updateVillagers(world: WorldState, dt: number): void {
 
     // H. Role-driven economy gathering
     if (world.resources.food < capacity.food && v.role === 'farmer' && completedFarms.length > 0 && world.season !== 'winter' && Math.random() < 0.72) {
-      const farm = completedFarms[Math.floor(Math.random() * completedFarms.length)];
-      const adj = findAdjacentWalkable(world, farm.gx, farm.gy);
-      v.task = 'farm';
-      v.taskTimer = 3.2;
-      assignWalkTo(world, v, adj.gx, adj.gy);
-      continue;
+      const ripe = completedFarms.filter(f => cropStage(world, f) === 'ripe' &&
+        !world.villagers.some(other => other.task === 'farm' && other.targetBuildingId === f.id));
+      const fields = ripe.length ? ripe : completedFarms;
+      const farm = fields[Math.floor(Math.random() * fields.length)];
+      const path = entrance(world, v, farm, 'delivery');
+      if (path) {
+        v.task = 'farm';
+        v.targetBuildingId = farm.id;
+        v.taskTimer = 3.2;
+        v.path = path;
+        continue;
+      }
     }
 
     if (v.role === 'healer' && world.resources.herbs < 16) {

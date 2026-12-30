@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 import { createBottleBlob, parseBottleText, renameVillagerAndLinks } from '../bottle';
 import { startFuneralCeremony, startWeddingCeremony, updateCeremonies } from '../ceremonies';
 import { buildRiverBridge, evaluateEraProgress, planNextCivilizationStep } from '../civilization';
@@ -371,6 +371,7 @@ describe('Tiny Terrarium v3.0 — Living Archipelago, Crisis & 7-Era Evolution',
     // 2. Romantic wedding ceremony spawns floral arch & moves couple into attend_ceremony
     const [a, b] = world.villagers;
     const wed = startWeddingCeremony(world, a, b);
+    assert(wed);
     expect(wed.kind).toBe('wedding');
     expect(world.ceremonies.some((c) => c.id === wed.id)).toBe(true);
     expect(a.task).toBe('attend_ceremony');
@@ -379,6 +380,7 @@ describe('Tiny Terrarium v3.0 — Living Archipelago, Crisis & 7-Era Evolution',
     // 3. Funeral farewell ceremony completes and erects a permanent memorial stone
     const memorialsBefore = world.buildings.filter((bld) => bld.kind === 'memorial').length;
     const fun = startFuneralCeremony(world, world.villagers[2], 'age', '测试墓志铭');
+    assert(fun);
     expect(fun.kind).toBe('funeral');
     updateCeremonies(world, 30);
     expect(world.ceremonies.some((c) => c.id === fun.id)).toBe(false);

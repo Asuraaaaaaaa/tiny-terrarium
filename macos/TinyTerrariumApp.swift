@@ -93,7 +93,8 @@ private func globalHotKeyHandler(
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
-    private var store: WorldDiskStore!
+    private var saves: WorldSaveQueue!
+    private var pendingQuit: UUID?
     private var lastSaveError: String?
     private var quitting = false
     private var statusItem: NSStatusItem!
@@ -123,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func applicationDidFinishLaunching(_ notification: Notification) {
         sharedAppDelegate = self
         NSApp.setActivationPolicy(.accessory)
+        let store: WorldDiskStore
         do {
             if let id = Bundle.main.bundleIdentifier, NSRunningApplication.runningApplications(withBundleIdentifier: id)
                 .contains(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) {
@@ -141,6 +143,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             alert.informativeText = "原有损坏文件已另存到存档目录。可从菜单栏查看。"
             alert.runModal()
         }
+        saves = WorldSaveQueue(store: store)
+        saves.didWrite = { [weak self] checkpoint, error in
+            guard let self else { return }
+            if let error {
+                guard self.lastSaveError != error.localizedDescription else { return }
+                self.lastSaveError = error.localizedDescription
+                if !self.quitting {
+                    let alert = NSAlert(error: error)
+                    alert.messageText = "存档写入失败，请在年鉴中导出全部部落"
+                    alert.runModal()
+                }
+            } else {
+                self.lastSaveError = nil
+                if checkpoint && self.secondaryWebView != nil && !self.quitting {
+                    self.setupSecondaryDisplayIfNeeded()
+                }
+            }
+        }
         setupWindowAndWebView()
         setupStatusBarMenu()
         registerGlobalHotKey()
@@ -158,20 +178,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         guard let webView else { return .terminateNow }
         if quitting { return .terminateLater }
         quitting = true
-        // Snapshot the owner directly, so termination is ordered after the atomic write.
+        let token = UUID()
+        pendingQuit = token
+        // Only the page response has a timeout. Once queued, the final write
+        // and all earlier checkpoints must complete before answering AppKit.
         webView.evaluateJavaScript("window.__TERRARIUM__?.snapshotForQuit()") { [weak self] result, error in
-            guard let self, self.quitting else { return }
-            do {
-                if let error { throw error }
-                if let json = result as? String {
-                    try self.store.save(json)
-                    self.lastSaveError = nil
-                }
-                self.finishQuit(self.lastSaveError)
-            } catch { self.finishQuit(error.localizedDescription) }
+            guard let self, self.pendingQuit == token else { return }
+            self.pendingQuit = nil
+            if let json = result as? String, error == nil { self.saves.submit(json) }
+            self.saves.whenDrained {
+                self.finishQuit(error?.localizedDescription ?? self.lastSaveError)
+            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
-            if self?.quitting == true { self?.finishQuit("页面未能及时返回存档。") }
+            guard let self, self.pendingQuit == token else { return }
+            self.pendingQuit = nil
+            self.saves.whenDrained { self.finishQuit("页面未能及时返回存档。") }
         }
         return .terminateLater
     }
@@ -339,7 +361,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
         config.userContentController.addUserScript(WKUserScript(
             source: "window.__DISK_STORE__ = 'primary';", injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        if let savedJson = store.snapshot,
+        if let savedJson = saves.snapshot,
            let encodedData = try? JSONSerialization.data(withJSONObject: [savedJson], options: []),
            let encodedArr = String(data: encodedData, encoding: .utf8) {
             let scriptSource = "window.__INITIAL_WORLD_JSON__ = (\(encodedArr))[0];"
@@ -455,7 +477,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
         config.userContentController.addUserScript(WKUserScript(
             source: "window.__DISK_STORE__ = 'secondary';", injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        if let savedJson = store.snapshot,
+        if let savedJson = saves.snapshot,
            let encodedData = try? JSONSerialization.data(withJSONObject: [savedJson], options: []),
            let encodedArr = String(data: encodedData, encoding: .utf8) {
             let scriptSource = "window.__INITIAL_WORLD_JSON__ = (\(encodedArr))[0];"
@@ -482,9 +504,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     @objc private func toggleDualDisplaySync() {
         dualDisplayEnabled.toggle()
         if dualDisplayEnabled {
-            evalJS("window.__TERRARIUM__?.flushSave()")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-                self?.setupSecondaryDisplayIfNeeded()
+            webView.evaluateJavaScript("window.__TERRARIUM__?.flushSave()") { [weak self] _, _ in
+                self?.saves.whenDrained { [weak self] in self?.setupSecondaryDisplayIfNeeded() }
             }
         } else {
             teardownSecondaryWindow()
@@ -652,20 +673,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
         if action == "saveWorld", let payload = dict["payload"] as? String {
             guard !quitting else { return }
-            do {
-                let checkpoint = dict["checkpoint"] as? Bool ?? false
-                try store.save(payload, checkpoint: checkpoint)
-                // A read-only secondary tour must not revisit a removed island.
-                if checkpoint && secondaryWebView != nil { setupSecondaryDisplayIfNeeded() }
-                lastSaveError = nil
-            } catch {
-                if lastSaveError != error.localizedDescription {
-                    lastSaveError = error.localizedDescription
-                    let alert = NSAlert(error: error)
-                    alert.messageText = "存档写入失败，请在年鉴中导出全部部落"
-                    alert.runModal()
-                }
-            }
+            saves.submit(payload, checkpoint: dict["checkpoint"] as? Bool ?? false)
         } else if action == "exportFile", let payload = dict["payload"] as? String, let name = dict["name"] as? String {
             NSApp.activate(ignoringOtherApps: true)
             exportFile(payload, name: name, encoding: dict["encoding"] as? String)
