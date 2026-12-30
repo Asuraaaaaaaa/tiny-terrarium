@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="微境纪元 Tiny Terrarium 项目说明书，整理动态壁纸、部落模拟、扩建、灾害、群岛、互动工坊和存档机制。">
+  <title>微境纪元 · 项目说明书</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect rx=%2714%27 width=%2764%27 height=%2764%27 fill=%27%23e6b86a%27/%3E%3Ctext x=%2732%27 y=%2742%27 font-size=%2732%27 text-anchor=%27middle%27%3E%F0%9F%8C%BF%3C/text%3E%3C/svg%3E">
+  <style>
+    :root {
+      --bg: #11151a;
+      --bg-deep: #0b0e12;
+      --panel: #1a2027;
+      --panel-2: #202831;
+      --panel-3: #252f39;
+      --ink: #f4ead8;
+      --muted: #b9b4aa;
+      --soft: #8e9995;
+      --gold: #e6b86a;
+      --gold-soft: #f1d49b;
+      --green: #84cda5;
+      --blue: #82c6e8;
+      --pink: #e7a7bc;
+      --red: #e58170;
+      --line: rgba(245, 226, 190, .14);
+      --shadow: 0 22px 60px rgba(0, 0, 0, .28);
+      --radius: 18px;
+      --side: 292px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 12% 4%, rgba(128, 176, 139, .12), transparent 32rem),
+        radial-gradient(circle at 88% 12%, rgba(205, 159, 103, .12), transparent 28rem),
+        linear-gradient(145deg, var(--bg-deep), var(--bg) 45%, #151c20);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      line-height: 1.75;
+      letter-spacing: .01em;
+    }
+    a { color: var(--gold-soft); text-decoration: none; }
+    a:hover, a:focus-visible { text-decoration: underline; }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+    .layout { min-height: 100vh; }
+    .sidebar {
+      position: fixed;
+      inset: 0 auto 0 0;
+      width: var(--side);
+      padding: 24px 18px 20px;
+      overflow-y: auto;
+      background: rgba(12, 16, 20, .9);
+      border-right: 1px solid var(--line);
+      backdrop-filter: blur(20px);
+      z-index: 20;
+    }
+    .brand { display: flex; gap: 12px; align-items: flex-start; margin: 4px 8px 20px; }
+    .brand-mark {
+      width: 42px; height: 42px; display: grid; place-items: center; flex: 0 0 auto;
+      border-radius: 13px; color: #1b1711; background: linear-gradient(145deg, #f3d596, #c58d4d);
+      box-shadow: 0 8px 24px rgba(210, 157, 81, .24); font-size: 22px;
+    }
+    .brand h1 { margin: 0; font-family: Georgia, "Songti SC", serif; font-size: 18px; line-height: 1.2; }
+    .brand p { margin: 5px 0 0; color: var(--soft); font-size: 12px; line-height: 1.4; }
+    .doc-chip, .status-chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--line);
+      border-radius: 999px; color: var(--gold-soft); background: rgba(232, 184, 106, .08); font-size: 11px;
+    }
+    .search { position: sticky; top: 0; padding: 10px 0 14px; background: rgba(12, 16, 20, .9); z-index: 2; }
+    .search label { display: block; margin: 0 8px 6px; color: var(--soft); font-size: 11px; }
+    .search-row { display: flex; gap: 7px; }
+    .search input {
+      width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 9px 11px;
+      color: var(--ink); background: #171d23;
+    }
+    .search button, .print-button, .mobile-toggle {
+      border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; color: var(--gold-soft);
+      background: #171d23;
+    }
+    .search button:hover, .print-button:hover, .mobile-toggle:hover { border-color: rgba(230, 184, 106, .65); }
+    .result-count { min-height: 18px; margin: 6px 8px 0; color: var(--soft); font-size: 11px; }
+    .toc { margin-top: 2px; }
+    .toc-group { margin: 16px 0 7px 8px; color: var(--soft); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+    .toc a {
+      display: block; margin: 2px 0; padding: 7px 10px; border-radius: 10px; color: #d7d3ca; font-size: 13px;
+    }
+    .toc a:hover, .toc a.active { color: #1a1610; background: var(--gold); text-decoration: none; }
+    .sidebar-foot { margin: 22px 8px 0; padding-top: 14px; border-top: 1px solid var(--line); color: var(--soft); font-size: 11px; }
+    .main { max-width: 1240px; margin: 0 auto; padding: 32px 44px 80px calc(var(--side) + 44px); }
+    .hero {
+      position: relative; overflow: hidden; padding: 42px 42px 36px; border: 1px solid var(--line); border-radius: 26px;
+      background:
+        linear-gradient(120deg, rgba(46, 67, 59, .75), rgba(30, 36, 40, .75)),
+        radial-gradient(circle at 84% 20%, rgba(236, 193, 111, .28), transparent 17rem);
+      box-shadow: var(--shadow);
+    }
+    .hero::after { content: ""; position: absolute; right: 5%; bottom: -44px; width: 180px; height: 180px; border: 1px solid rgba(238, 207, 151, .18); border-radius: 50%; box-shadow: 0 0 0 18px rgba(238, 207, 151, .04), 0 0 0 38px rgba(238, 207, 151, .03); }
+    .kicker { margin: 0 0 11px; color: var(--gold); font-size: 12px; letter-spacing: .14em; }
+    .hero h2 { position: relative; z-index: 1; max-width: 800px; margin: 0; font-family: Georgia, "Songti SC", serif; font-size: clamp(34px, 5vw, 66px); line-height: 1.1; font-weight: 500; }
+    .hero .lead { max-width: 790px; margin: 22px 0 0; color: #e1ddd2; font-size: 17px; }
+    .hero-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+    .notice-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 18px 0 28px; }
+    .notice {
+      padding: 16px 17px; border: 1px solid var(--line); border-radius: 15px; background: rgba(27, 34, 40, .78);
+      color: var(--muted); font-size: 13px;
+    }
+    .notice strong { display: block; margin-bottom: 5px; color: var(--gold-soft); font-size: 12px; }
+    .notice.warning { border-color: rgba(229, 129, 112, .38); background: rgba(103, 43, 39, .19); }
+    .notice.warning strong { color: #f0a392; }
+    .gallery { display: grid; grid-template-columns: 1.22fr 1fr 1fr; gap: 12px; margin: 0 0 34px; }
+    figure { margin: 0; }
+    .gallery figure { overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: #171d22; box-shadow: 0 12px 30px rgba(0,0,0,.2); }
+    .gallery figure:first-child { grid-row: span 2; }
+    .gallery img { display: block; width: 100%; height: 176px; object-fit: cover; transition: transform .3s ease; }
+    .gallery figure:first-child img { height: 100%; min-height: 365px; }
+    .gallery figure:hover img { transform: scale(1.035); }
+    figcaption { padding: 9px 12px 11px; color: var(--soft); font-size: 12px; }
+    .content section {
+      scroll-margin-top: 24px; margin: 0 0 28px; padding: 30px 31px; border: 1px solid var(--line); border-radius: var(--radius);
+      background: linear-gradient(145deg, rgba(28, 35, 42, .95), rgba(23, 28, 34, .9)); box-shadow: 0 14px 40px rgba(0,0,0,.14);
+    }
+    .content section.hidden { display: none; }
+    .section-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 19px; }
+    .section-num { flex: 0 0 auto; width: 35px; height: 35px; display: grid; place-items: center; border: 1px solid rgba(230, 184, 106, .45); border-radius: 11px; color: var(--gold); background: rgba(230, 184, 106, .08); font-weight: 700; }
+    h3 { margin: 0; font-family: Georgia, "Songti SC", serif; font-size: 26px; line-height: 1.3; font-weight: 500; }
+    h4 { margin: 22px 0 8px; color: var(--gold-soft); font-size: 16px; }
+    p { margin: 9px 0; color: #d4d0c7; }
+    ul, ol { margin: 10px 0 12px; padding-left: 22px; color: #d4d0c7; }
+    li + li { margin-top: 5px; }
+    .leadline { color: #ece2cf; font-size: 16px; }
+    .callout { margin: 17px 0; padding: 15px 17px; border-left: 3px solid var(--gold); border-radius: 10px; background: rgba(230, 184, 106, .08); color: #e5d4b5; }
+    .callout.green { border-color: var(--green); background: rgba(132, 205, 165, .08); }
+    .callout.blue { border-color: var(--blue); background: rgba(130, 198, 232, .08); }
+    .callout.red { border-color: var(--red); background: rgba(229, 129, 112, .09); }
+    .grid-2, .grid-3 { display: grid; gap: 13px; }
+    .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .card { padding: 16px 17px; border: 1px solid var(--line); border-radius: 13px; background: rgba(15, 20, 24, .34); }
+    .card h4 { margin: 0 0 6px; font-size: 15px; }
+    .card p, .card li { color: var(--muted); font-size: 13px; }
+    .card p:last-child { margin-bottom: 0; }
+    .pill-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+    .pill { display: inline-flex; align-items: center; padding: 5px 9px; border: 1px solid var(--line); border-radius: 999px; color: #d9d2c3; background: rgba(255,255,255,.035); font-size: 12px; }
+    .table-wrap { overflow-x: auto; margin: 14px 0; border: 1px solid var(--line); border-radius: 13px; }
+    table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: 13px; }
+    caption { padding: 11px 13px; color: var(--soft); text-align: left; font-size: 12px; background: rgba(255,255,255,.025); }
+    th, td { padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; }
+    th { color: var(--gold-soft); background: rgba(230,184,106,.06); font-weight: 600; }
+    td { color: #d2cec5; }
+    tr:last-child td { border-bottom: 0; }
+    code, kbd { padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; color: #f5d49c; background: #11161a; font-size: .9em; }
+    kbd { box-shadow: inset 0 -1px 0 rgba(255,255,255,.08); }
+    details { margin: 12px 0; padding: 0 13px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.025); }
+    summary { padding: 11px 0; color: var(--gold-soft); cursor: pointer; font-weight: 600; }
+    details > :not(summary) { margin-left: 3px; margin-right: 3px; }
+    .faq { display: grid; gap: 9px; }
+    .faq details { margin: 0; }
+    .tag { display: inline-block; margin-left: 5px; padding: 2px 6px; border-radius: 5px; color: var(--green); background: rgba(132,205,165,.1); font-size: 10px; vertical-align: middle; }
+    .tag.draft { color: #f0b08e; background: rgba(229,129,112,.12); }
+    .footer { padding: 12px 8px 0; color: var(--soft); font-size: 12px; text-align: center; }
+    .mobile-toggle { display: none; position: fixed; top: 12px; right: 12px; z-index: 30; }
+    .print-button { width: 100%; margin-top: 14px; }
+    @media (max-width: 1040px) {
+      :root { --side: 250px; }
+      .main { padding-left: calc(var(--side) + 27px); padding-right: 27px; }
+      .gallery { grid-template-columns: 1fr 1fr; }
+      .gallery figure:first-child { grid-column: span 2; grid-row: auto; }
+      .gallery figure:first-child img { min-height: 260px; height: 260px; }
+      .notice-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 760px) {
+      .mobile-toggle { display: block; }
+      .sidebar { transform: translateX(-105%); transition: transform .22s ease; width: min(86vw, 320px); box-shadow: 18px 0 50px rgba(0,0,0,.4); }
+      .sidebar.open { transform: translateX(0); }
+      .main { padding: 18px 14px 56px; }
+      .hero { padding: 29px 22px 25px; border-radius: 20px; }
+      .hero h2 { font-size: 38px; }
+      .hero .lead { font-size: 15px; }
+      .content section { padding: 22px 18px; border-radius: 15px; }
+      h3 { font-size: 23px; }
+      .grid-2, .grid-3, .gallery { grid-template-columns: 1fr; }
+      .gallery figure:first-child { grid-column: auto; }
+      .gallery figure:first-child img { height: 210px; min-height: 210px; }
+      .gallery img { height: 185px; }
+      .hero-meta { gap: 6px; }
+      .section-head { gap: 10px; }
+    }
+    @media print {
+      :root { --ink: #161616; --muted: #333; --soft: #555; --line: #c8c8c8; }
+      body { background: #fff; color: #161616; font-size: 10.5pt; }
+      .sidebar, .mobile-toggle, .search, .print-button { display: none !important; }
+      .main { max-width: none; padding: 0; }
+      .hero, .content section, .notice, .gallery figure { box-shadow: none; background: #fff; border-color: #c8c8c8; }
+      .hero { break-after: page; }
+      .content section { break-inside: avoid; page-break-inside: avoid; }
+      .gallery { break-inside: avoid; }
+      a { color: inherit; text-decoration: none; }
+      .notice.warning, .callout, .callout.green, .callout.blue, .callout.red { background: #f5f5f5; border-color: #8e8e8e; }
+      h3, h4, th, .kicker, .doc-chip, .status-chip { color: #222; }
+      td, p, li { color: #222; }
+    }
+  </style>
+</head>
+<body>
+  <button class="mobile-toggle" type="button" aria-controls="sidebar" aria-expanded="false">目录</button>
+  <div class="layout">
+    <aside class="sidebar" id="sidebar" aria-label="说明书目录">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">🌿</div>
+        <div>
+          <h1>微境纪元</h1>
+          <p>Tiny Terrarium<br>项目说明书</p>
+        </div>
+      </div>
+      <span class="doc-chip">当前工作区整理版</span>
+      <div class="search">
+        <label for="doc-search">搜索章节或关键词</label>
+        <div class="search-row">
+          <input id="doc-search" type="search" placeholder="例如 灾害、拆桥、存档" autocomplete="off">
+          <button id="clear-search" type="button" aria-label="清空搜索">清空</button>
+        </div>
+        <div class="result-count" id="result-count" aria-live="polite"></div>
+      </div>
+      <nav class="toc" aria-label="章节导航">
+        <div class="toc-group">开始使用</div>
+        <a href="#scope">阅读说明</a>
+        <a href="#position">项目定位</a>
+        <a href="#quickstart">快速开始</a>
+        <a href="#menus">菜单系统</a>
+        <div class="toc-group">世界机制</div>
+        <a href="#workshop">互动工坊</a>
+        <a href="#simulation">时间与模拟</a>
+        <a href="#population">人口与扩建</a>
+        <a href="#eras">文明时代</a>
+        <a href="#buildings">建筑与街区</a>
+        <a href="#residents">居民与宠物</a>
+        <a href="#crisis">天灾人祸</a>
+        <div class="toc-group">群岛与壁纸</div>
+        <a href="#archipelago">多部落与群岛</a>
+        <a href="#camera">镜头与壁纸</a>
+        <a href="#miracles">神迹与纪念</a>
+        <a href="#persistence">存档与恢复</a>
+        <div class="toc-group">查阅</div>
+        <a href="#faq">常见问题</a>
+        <a href="#appendix">当前分支附录</a>
+      </nav>
+      <button class="print-button" type="button" id="print-page">打印或导出 PDF</button>
+      <div class="sidebar-foot">文档依据当前工作区代码、README 和可见菜单整理。功能状态以代码和实际版本为准。</div>
+    </aside>
+
+    <main class="main">
+      <header class="hero">
+        <p class="kicker">TINY TERRARIUM · SYSTEM GUIDE</p>
+        <h2>一座铺在桌面上的活体群岛</h2>
+        <p class="lead">这份说明书把微境纪元的动态壁纸、部落模拟、居民生活、文明扩建、天灾人祸、群岛往来、互动工坊和存档方式放在同一张地图上。你可以把它当作使用手册，也可以用它快速定位某个机制的入口和限制。</p>
+        <div class="hero-meta">
+          <span class="status-chip">React 19 · TypeScript · Canvas 2D</span>
+          <span class="status-chip">macOS 动态壁纸</span>
+          <span class="status-chip">V4～V5 机制汇总</span>
+          <span class="status-chip">中文说明书</span>
+        </div>
+      </header>
+
+      <div class="notice-grid">
+        <div class="notice"><strong>文档范围</strong>当前文档按当前工作区代码和 README 整理。它描述的是项目现状和可见入口，不是新的功能实现。</div>
+        <div class="notice warning"><strong>地区模型状态</strong>地区数量模型尚未应用。人口扩建章节仍按原版四档和三次新区扩建逻辑说明，42、52、62、72 是当前实现细节。</div>
+        <div class="notice"><strong>工作区说明</strong>工作区曾有 5 个原本未提交文件，它们属于既有代码进度，不属于本次文档修改。本次没有撤销或改写它们。当前检查时这 5 个文件已在 HEAD <code>88cb7f8</code> 中，工作区未显示为未提交。</div>
+      </div>
+
+      <div class="gallery" aria-label="项目视觉预览">
+        <figure>
+          <img src="manual-assets/群岛全景.jpg" alt="群岛全景和多个部落的海上分布" loading="eager">
+          <figcaption>群岛全景　多部落、海路和关系网</figcaption>
+        </figure>
+        <figure>
+          <img src="manual-assets/新区扩建.jpg" alt="部落扩建新区的地图画面" loading="lazy">
+          <figcaption>新区扩建　沿既有道路继续发展</figcaption>
+        </figure>
+        <figure>
+          <img src="manual-assets/街区总览.jpg" alt="居民住宅、道路和街区建筑" loading="lazy">
+          <figcaption>街区总览　住宅、道路和自动规划</figcaption>
+        </figure>
+        <figure>
+          <img src="manual-assets/壁纸构图.jpg" alt="桌面动态壁纸构图示意" loading="lazy">
+          <figcaption>壁纸构图　固定比例与沉浸式视角</figcaption>
+        </figure>
+        <figure>
+          <img src="manual-assets/固定比例-42.jpg" alt="42乘42基础版图的固定比例构图" loading="lazy">
+          <figcaption>基础版图　42 × 42</figcaption>
+        </figure>
+        <figure>
+          <img src="manual-assets/固定比例-52.jpg" alt="52乘52扩建版图的固定比例构图" loading="lazy">
+          <figcaption>扩建版图　52 × 52</figcaption>
+        </figure>
+      </div>
+
+      <div class="content">
+        <section id="scope" data-search="阅读说明 当前工作区 代码 README 用户手册 功能实现 地区模型 未提交文件">
+          <div class="section-head"><span class="section-num">0</span><div><h3>先读这份说明的边界</h3></div></div>
+          <p class="leadline">这是一份面向使用者和接手开发者的项目手册，重点是“现在能做什么、从哪里进入、机制怎样互相影响”。</p>
+          <div class="grid-2">
+            <div class="card"><h4>当前版本口径</h4><p>说明内容以当前分支 <code>feat/v5-region-districts</code> 的代码、README 和实际菜单为依据。分支中已有的功能会按已实现描述，未来地区数量模型会单独标注为未应用。</p></div>
+            <div class="card"><h4>不把草稿当正式版</h4><p>当前分支 HEAD 为 <code>88cb7f8</code>。本说明书新增的是 <code>docs/微境纪元-项目说明书.html</code> 和配套图片，不修改游戏逻辑，也不代表发布包已经重新打包。</p></div>
+          </div>
+          <div class="callout red">如果你在旧版壁纸仍运行时切换版本，先在旧版执行保存并退出，再打开新版。不同构建可能共享同一份 macOS 存档文件，不能同时写入。</div>
+        </section>
+
+        <section id="position" data-search="项目定位 动态壁纸 2.5D 微缩文明 React TypeScript Vite Canvas Swift AppKit WKWebView">
+          <div class="section-head"><span class="section-num">1</span><div><h3>项目定位与技术骨架</h3></div></div>
+          <p>微境纪元是一款铺在 macOS 桌面图标底层的 2.5D 微缩文明动态壁纸。它把一个小型部落当作持续运行的活体世界，居民会工作、建造、结婚、生育、衰老、迁居，建筑会磨损，天气和灾害会改变生活节奏。</p>
+          <div class="grid-3">
+            <div class="card"><h4>前端模拟</h4><p>React 19 负责菜单、面板和互动工坊。TypeScript 负责世界状态、居民、建筑、资源、灾害、存档和离线结算。</p></div>
+            <div class="card"><h4>画面渲染</h4><p>Vite 提供开发和构建入口，HTML5 Canvas 2D 负责等距地形、居民、房屋、植被、桥梁、船只、光影和特效。</p></div>
+            <div class="card"><h4>原生外壳</h4><p>Swift AppKit 和 WKWebView 负责桌面窗口、状态栏叶子菜单、全局快捷键、原生存档桥接、壁纸窗口和开机启动。</p></div>
+          </div>
+          <h4>两个运行层</h4>
+          <table><caption>壁纸模式和互动模式各自承担的工作</caption><thead><tr><th>模式</th><th>画面行为</th><th>输入行为</th><th>适合做什么</th></tr></thead><tbody>
+            <tr><td>壁纸模式</td><td>鼠标穿透，隐藏工具栏和名称，维持当前构图与世界推演。</td><td>不拦截桌面操作。可通过菜单栏叶子图标或全局快捷键进入互动。</td><td>长期陪伴、自动巡航、双屏联动、低功耗运行。</td></tr>
+            <tr><td>互动模式</td><td>显示 HUD、工坊、年鉴、镜头和群岛面板，最高可按互动策略绘制到 60 FPS。</td><td><kbd>⌥⇧T</kbd> 进入，<kbd>Esc</kbd> 先关面板再退出互动。</td><td>点选居民、拆桥、种树、建造、跟随、拍照、录制和管理部落。</td></tr>
+          </tbody></table>
+        </section>
+
+        <section id="quickstart" data-search="快速开始 快捷键 进入互动 Esc 菜单栏 叶子 壁纸模式 开发模式 release">
+          <div class="section-head"><span class="section-num">2</span><div><h3>快速开始</h3></div></div>
+          <ol>
+            <li>打开 macOS 应用后，壁纸会铺在桌面图标底层，鼠标仍可操作桌面。</li>
+            <li>按 <kbd>⌥⇧T</kbd>，或点菜单栏叶子图标中的“进入互动模式”。</li>
+            <li>在互动模式里，顶部显示当前部落、时代、季节、时间、天数、人口、宠物、库存和灾情提示。</li>
+            <li>按 <kbd>Esc</kbd> 先收起当前面板或工具，再按一次回到纯壁纸。</li>
+            <li>想换部落，打开顶部部落名称或“世界管理 → 大世界版图”，单击预览，双击或点“进入部落”才会切换经营对象。</li>
+          </ol>
+          <div class="callout blue">开发预览可以使用 <code>pnpm dev</code>。普通入口是互动模式，壁纸预览可以加 <code>/?mode=wallpaper</code>。macOS 原生包通过 <code>pnpm build:mac</code> 生成 <code>release/TinyTerrarium.app</code>。</div>
+          <div class="grid-2">
+            <div class="card"><h4>专注计时</h4><p>菜单栏的“专注”开启 25 分钟番茄钟。居民施工会加速，完成后全镇放烟花。暂停推演会同时暂停专注计时。</p></div>
+            <div class="card"><h4>当前部落和当前镜头分离</h4><p>镜头可以看远方部落或群岛全景，而当前经营部落仍保持不变。只有双击进入部落或从世界管理切换，才会改变模拟和存档对象。</p></div>
+          </div>
+        </section>
+
+        <section id="menus" data-search="菜单系统 世界管理 视觉与环境 镜头与展示 性能与节能 快捷神迹 声音设置 存档备份 系统设置">
+          <div class="section-head"><span class="section-num">3</span><div><h3>菜单栏与主要功能入口</h3></div></div>
+          <p>菜单栏叶子图标是原生入口。互动模式顶部的“景致、年鉴、邮局、早报、巡游、专注”等按钮是同一套世界状态的可视化入口。</p>
+          <div class="table-wrap"><table><caption>菜单分类和主要能力</caption><thead><tr><th>分类</th><th>主要功能</th><th>会影响什么</th></tr></thead><tbody>
+            <tr><td>世界管理</td><td>切换部落、打开大世界版图、互市、暂停或继续推演、调整居民成长速度、查看部落风云、家谱和文明发展。</td><td>世界选择、时间推进、居民成长、外交与发展。</td></tr>
+            <tr><td>视觉与环境</td><td>切换地貌、建筑美学、季节、时间模式、现实天气同步、壁纸画质和构图。</td><td>只改变显示或环境策略时，居民和世界推演仍按规则运行。</td></tr>
+            <tr><td>镜头与展示</td><td>群岛全景、群岛巡游、单岛特写、城镇近景、收藏机位、显示器指定、副屏巡游。</td><td>当前观看目标、壁纸构图和多屏展示。</td></tr>
+            <tr><td>性能与节能</td><td>细腻、均衡、节能、极省，分别根据插电、电池和系统低电量状态选择绘制目标。</td><td>帧率、画布像素预算、遮挡和息屏时的绘制频率。</td></tr>
+            <tr><td>快捷神迹</td><td>部落花火、白鹿祈安、甘霖入画、瑞雪临村、云开初霁、金穗归仓、星鲸巡天。</td><td>短时演出、居民心情、健康、天气、物资和特殊发现。</td></tr>
+            <tr><td>声音设置</td><td>环境音、提示音和混音台。</td><td>Web Audio 声景的音轨音量与开关。</td></tr>
+            <tr><td>存档与备份</td><td>导出全部部落、恢复完整备份、打开年鉴、参观漂流瓶、定位存档文件夹、重置世界。</td><td>存档文件、游客模式和世界替换保护。</td></tr>
+            <tr><td>系统设置</td><td>登录时自动启动、快捷键查看。</td><td>原生 App 的启动和快捷入口。</td></tr>
+          </tbody></table></div>
+        </section>
+
+        <section id="workshop" data-search="互动工坊 万物观察 自然造景 文明建设 生命陪伴 神迹降临 时光留影 拆树 拆桥 拆路 道路 建筑 录制">
+          <div class="section-head"><span class="section-num">4</span><div><h3>互动工坊</h3></div></div>
+          <p>互动工坊只在互动模式加载。点底部插画或按数字键展开工具组，再点一次收起。工具操作会即时预览，松开鼠标后一次性提交。</p>
+          <div class="table-wrap"><table><caption>六组工具的用途</caption><thead><tr><th>按键</th><th>工具组</th><th>可以做什么</th></tr></thead><tbody>
+            <tr><td><kbd>1</kbd></td><td>万物观察</td><td>点选居民、动物和房屋，跟随居民一天，查看日记、房屋沿革、关系、宠物主人和野生动物。</td></tr>
+            <tr><td><kbd>2</kbd></td><td>自然造景</td><td>种树、花、灌木，放石头、庭灯、长椅。橡皮擦可移除手动造景和地图自带的树木、山石、浆果丛、草药。</td></tr>
+            <tr><td><kbd>3</kbd></td><td>文明建设</td><td>铺路、拆路、架桥、拆桥，绘制居住区、商业区、农业区，指定建筑工地或搬迁建筑。</td></tr>
+            <tr><td><kbd>4</kbd></td><td>生命陪伴</td><td>送点心、回信、转职、领养和喂食宠物、邀请指定职业旅人、办生日宴和婚礼、给居民立像。</td></tr>
+            <tr><td><kbd>5</kbd></td><td>神迹降临</td><td>使用快捷神迹，也可以唤来春意、百兽、极光、萤火、天灯，在指定位置助建或疗伤。</td></tr>
+            <tr><td><kbd>6</kbd></td><td>时光留影</td><td>管理三个机位，设为桌面构图，拍高清 PNG，录制最长 30 秒无声视频，或从延时影集导出影片。</td></tr>
+          </tbody></table></div>
+          <div class="grid-2">
+            <div class="card"><h4>拆树木</h4><p>选择自然造景的橡皮擦。单格模式先点树冠，等高亮显示树根所在格后再点。清除不会增加库存。着火的树要先灭火。</p></div>
+            <div class="card"><h4>拆桥和拆路</h4><p>文明建设中选择“拆桥”，移到桥面并点击。一次会移除整片相连的绿色桥面。东岸和南岸的主桥会保留，居民或宠物正在通行时要等他们离开。拆路只清除道路。</p></div>
+          </div>
+          <div class="callout"><kbd>⌘Z</kbd> 可以撤销最近 24 笔造景、道路、桥梁或分区操作。撤销不会回退村庄时间、建造进度或资源消费。按住 <kbd>⌥</kbd> 拖动画面，<kbd>7</kbd> 放花火，<kbd>8</kbd> 邀请旅人，<kbd>9</kbd> 召唤星鲸，<kbd>P</kbd> 拍照。</div>
+        </section>
+
+        <section id="simulation" data-search="时间模拟 村庄日 季节 天气 居民行为 生产 建造 寻路 自然小径 离线结算 暂停 倍速">
+          <div class="section-head"><span class="section-num">5</span><div><h3>时间、天气与世界模拟</h3></div></div>
+          <p>世界时间是独立的模拟时钟。光影可以跟随真实时间、固定在某个时刻或循环昼夜。固定光影只锁定天色，居民、季节和生产仍会继续推演。</p>
+          <div class="grid-3">
+            <div class="card"><h4>村庄日</h4><p>生产、居民年龄、繁荣度、自动迁入、贸易和灾害等待都会按村庄日推进。大多数长期机制以村庄日为结算单位。</p></div>
+            <div class="card"><h4>季节与天气</h4><p>春樱、盛夏、金秋、寒冬会影响作物、风险和活动。天气可以手动演出，也可以同步现实天气。</p></div>
+            <div class="card"><h4>行为模拟</h4><p>居民会工作、回家、建造、修缮、寻路、参加仪式、救援和逛街。道路密集后会规划自然小径。</p></div>
+          </div>
+          <h4>推演控制</h4>
+          <ul>
+            <li>顶部暂停按钮或空格可以暂停世界。灾害等待、施工、离线计算和专注计时都会遵守暂停规则。</li>
+            <li>推演倍速提供 1x、2x、4x。倍速只影响模拟推进，不会把存档结构改成另一种速度。</li>
+            <li>居民成长有日常、长伴和快速三种节奏。日常默认每 6 小时长一岁，长伴每 36 小时，快速每个村庄日。</li>
+            <li>离开至少两分钟才进行离线结算。每 8 分钟一轮生产，每 6 轮一个村庄日。生产与季节单次最多补算 6 天，日常和长伴年龄最多补算 48 小时。</li>
+            <li>远方部落每满 8 分钟按离线规则结算，六班为一天。远方不逐帧运行村民寻路，也不会新增离线重大灾害。</li>
+          </ul>
+        </section>
+
+        <section id="population" data-search="人口 人口上限 实际居民 小村 小镇 城镇 大城 42 52 62 72 新区 扩建 东湾林场 南岸梯田 远岬新城 自动扩建 手动扩建">
+          <div class="section-head"><span class="section-num">6</span><div><h3>人口上限、实际居民与扩建</h3></div></div>
+          <p>人口机制有两层。人口上限是你给部落设定的规模边界，实际居民数是当前真的住在岛上的人数。上限会控制后续能否继续出生、邀请、迁入和开拓新区，实际居民数还会受到床位、粮食、物资、在途名额和灾情影响。</p>
+          <div class="callout green"><strong>最容易混淆的一点</strong> 调低人口上限不会拆掉已经存在的土地、建筑、居民或宠物。只有未来新区的开放会停止。固定比例镜头下，人物、建筑和树木也不会跟着缩小。单岛全景模式才会按已开拓范围适配画面。</div>
+          <div class="table-wrap"><table><caption>当前原版四档规模。这里的网格是实现中的地图阶段，不是四张完全独立的地图。</caption><thead><tr><th>档位</th><th>人口上限</th><th>地图网格</th><th>最多开放到</th></tr></thead><tbody>
+            <tr><td>小村</td><td>5～30</td><td>42 × 42</td><td>保留初始版图</td></tr>
+            <tr><td>小镇</td><td>31～44</td><td>52 × 52</td><td>东湾林场</td></tr>
+            <tr><td>城镇</td><td>45～58</td><td>62 × 62</td><td>南岸梯田</td></tr>
+            <tr><td>大城</td><td>59～72</td><td>72 × 72</td><td>远岬新城</td></tr>
+          </tbody></table></div>
+          <div class="table-wrap"><table><caption>三次新区扩建条件</caption><thead><tr><th>新区</th><th>最低时代</th><th>最低居民</th><th>木 / 石</th><th>扩建后人口上限</th></tr></thead><tbody>
+            <tr><td>东湾林场</td><td>时代 6</td><td>24 人</td><td>38 / 28，且开工后保留 25 木、20 石</td><td>44</td></tr>
+            <tr><td>南岸梯田</td><td>时代 7</td><td>36 人</td><td>52 / 40，且开工后保留 25 木、20 石</td><td>58</td></tr>
+            <tr><td>远岬新城</td><td>时代 7</td><td>50 人</td><td>68 / 52，且开工后保留 25 木、20 石</td><td>72</td></tr>
+          </tbody></table></div>
+          <h4>自动扩建还是手动点击</h4>
+          <p>满足时代、东岸和南港通路、繁荣度至少 55、粮食至少 95、最低居民数、物资和无灾情等条件后，居民可以自动规划扩建。你也可以在“年鉴 → 兴衰曲线”中点“立即开拓”。点按钮是立刻执行，不点则会等自动规划。</p>
+          <p>新区会复用旧村庄、街道、收藏机位和已有土地。新土地接入时会铺出连通道路，居民和猫狗会按床位和物资逐步迁入。达到人口上限后，出生、招募和新迁入会暂停。</p>
+          <div class="callout red">地区数量模型尚未应用。用户此前提出的“基础地区加 0、1、2 个红框新区”是后续设计方向，当前代码仍然使用 42、52、62、72 四档网格和三次新区扩建。</div>
+        </section>
+
+        <section id="eras" data-search="文明时代 荒野营地 农耕村落 砖石市镇 灯火礼城 学院水乡 蒸汽云帆 浮空秘境 触发建筑 住宅等级">
+          <div class="section-head"><span class="section-num">7</span><div><h3>七个文明时代</h3></div></div>
+          <p>时代不是按时间自动跳转，而是由住宅等级、关键建筑和已解锁地区共同触发。时代提升会写入编年史，并让居民心情短暂上升。</p>
+          <div class="table-wrap"><table><caption>时代名称和主要风貌</caption><thead><tr><th>时代</th><th>名称</th><th>视觉与生活主题</th><th>主要进阶条件</th></tr></thead><tbody>
+            <tr><td>1</td><td>荒野营地</td><td>初生篝火与茅草屋</td><td>拥有至少 2 座住宅，并完成农田或仓库之一。</td></tr>
+            <tr><td>2</td><td>农耕村落</td><td>麦浪翻涌与原木农舍</td><td>至少 2 座二级住宅，东岸沃野已解锁，并完成采石场。</td></tr>
+            <tr><td>3</td><td>砖石市镇</td><td>跨河大桥、红砖瓦房与医馆</td><td>至少 3 座三级住宅，完成中心喷泉，并完成水磨坊或市集之一。</td></tr>
+            <tr><td>4</td><td>灯火礼城</td><td>喷泉钟楼与双层洋房</td><td>至少 2 座四级住宅，完成钟楼和大图书馆。</td></tr>
+            <tr><td>5</td><td>学院水乡</td><td>玻璃花房公馆与大图书馆</td><td>至少 2 座五级住宅，完成蒸汽齿轮工坊和热气球泊塔。</td></tr>
+            <tr><td>6</td><td>蒸汽云帆</td><td>铜顶阁楼、齿轮工坊与热气球</td><td>至少 2 座六级住宅，星轨奇观达到第二阶段。</td></tr>
+            <tr><td>7</td><td>浮空秘境</td><td>天空副岛与传世星轨奇观</td><td>云端浮空秘境已成为文明终局，继续补建新区和街区建筑。</td></tr>
+          </tbody></table></div>
+          <div class="callout">住宅有 6 个等级，从茅草屋、原木木屋、红砖瓦房、双层砖石洋房、玻璃花房公馆到铜顶蒸汽阁楼。第四级以后会根据河岸、邻居和住户选择外观，升级和重新读档会保留款式。</div>
+        </section>
+
+        <section id="buildings" data-search="建筑 街区 住宅 生产 服务 16种 自动规划 手动建设 资源成本 道路 桥梁 自然小径 居住区 商业区 农业区 磨损 修缮 繁荣度">
+          <div class="section-head"><span class="section-num">8</span><div><h3>建筑、道路与街区</h3></div></div>
+          <p>建筑分成住宅、生产、服务、交通、纪念和时代奇观。居民会根据住房、资源、道路、地形和分区做自动规划，你也可以在互动工坊里手动落图纸。</p>
+          <div class="grid-3">
+            <div class="card"><h4>基础生产</h4><p>金黄麦田、伐木工坊、岩崖采石场、物资仓库和河谷水磨坊，直接影响木材、石料、粮食和草药的供给。</p></div>
+            <div class="card"><h4>公共服务</h4><p>杏林医馆、守夜瞭望塔、中心喷泉广场、小镇市集、钟楼、大图书馆、蒸汽齿轮工坊和热气球泊塔。</p></div>
+            <div class="card"><h4>时代奇观</h4><p>星辰观星台和四阶段浮空星轨奇观，关系到水晶、星鲸、时代进阶和部落记忆。</p></div>
+          </div>
+          <h4>街区自动规划</h4>
+          <ul>
+            <li>街区共 16 种图纸，各部落共用。选中图纸后点空地即可动工，木材和石料成本显示在图纸下方。</li>
+            <li>居民优先安排住房和基本设施。达到时代 7 且新区已开拓后，会在老街和各新区补建。</li>
+            <li>自动增建需要繁荣度至少 55、粮食至少 80、没有灾情和空闲工地。开工后会保留 25 木、20 石，为下一次开拓留下材料。</li>
+            <li>居住区、商业区、农业区会影响自动选址优先级。道路会连接桥梁、建筑入口和街区，冗余环路可以用“整理街巷”收回。</li>
+          </ul>
+          <h4>磨损、修缮与繁荣度</h4>
+          <p>建筑会逐日磨损。达到 60% 会出现脚手架，居民会优先修最旧的建筑。修缮会消耗木材和石料，灾中暂停。繁荣度由粮食、健康心情、住房、建材、失修和灾后不安共同决定。</p>
+          <div class="table-wrap"><table><caption>繁荣度区间</caption><thead><tr><th>分数</th><th>状态</th><th>效果</th></tr></thead><tbody>
+            <tr><td>78 以上</td><td>繁荣</td><td>日常产量提高一成。</td></tr>
+            <tr><td>55～77</td><td>安定</td><td>可以推进长期工程和扩建，居民生活有序。</td></tr>
+            <tr><td>35～54</td><td>吃紧</td><td>优先安居，长期工程暂缓。</td></tr>
+            <tr><td>低于 35</td><td>衰退</td><td>产量降低两成，暂缓自动招募旅人。</td></tr>
+          </tbody></table></div>
+        </section>
+
+        <section id="residents" data-search="居民 家庭 住房 职业 旅人 出生 成长 婚礼 生日 死亡 家谱 伙伴 亲子 师徒 好友 猫 狗 宠物 领养 喂食 流浪 长伴">
+          <div class="section-head"><span class="section-num">9</span><div><h3>居民、家庭与猫狗</h3></div></div>
+          <p>部落不是一组静态小人。居民有外观基因、职业、兴趣、健康、心情、关系、日记、家庭和工作路径。家庭分配优先遵循住宅容量，住宅容量是建筑等级加二。</p>
+          <div class="grid-2">
+            <div class="card"><h4>居民生命周期</h4><p>居民会出生、成长、成年、学艺、结婚、举办生日宴、老去和死亡。婚礼会挂花三天，寿终或病逝会举行白花烛台告别仪式并留下纪念碑。</p></div>
+            <div class="card"><h4>关系与家谱</h4><p>家谱保留亲子、伙伴、夫妻、师徒和好友关系。年鉴可以查看住户、代际、居民档案和猫狗纪念，最近 40 件部落大事会进入部落记忆。</p></div>
+            <div class="card"><h4>职业</h4><p>拓荒者、伐木工、农夫、石匠、建筑师、杏林医者、守夜护卫、学院学者和蒸汽技师会影响生产、建造、医疗和灾害救援。</p></div>
+            <div class="card"><h4>旅人与迁居</h4><p>时代 6 起，定居名额受外岛、住宅、床位和粮食共同限制。满员、灾情或衰退会暂停新生、自动定居和新迁入。友好部落可以协助符合条件的居民迁出。</p></div>
+          </div>
+          <h4>猫狗机制</h4>
+          <ul>
+            <li>猫狗有 8 种差异化花色，支持流浪领养、喂食、抚摸、陪伴主人、驱赶野兽和第一视角跟拍。</li>
+            <li>宠物 2 岁成年，寿命通常 16～23 岁。幼崽会继承亲代毛色，流浪宠物在 affection 达到 60 时可以被领养。</li>
+            <li>全镇已有 12 只猫狗时，流浪来访会停止。额外定居名额和粮食条件会影响幼崽出现。</li>
+            <li>世外桃源模式下，猫狗老去后会长伴左右。切回其他模式会恢复自然寿命。</li>
+          </ul>
+        </section>
+
+        <section id="crisis" data-search="天灾人祸 灾害 自然演化 命运无常 世外桃源 洪水 地震 山火 干旱 暴风雪 台风 疫病 陨石 蝗灾 盗贼 爆炸 粮仓失火 矿井坍塌 邻里纠纷 市集萧条 商路中断 预警 救援 重建 防灾 80天 每天 随机">
+          <div class="section-head"><span class="section-num">10</span><div><h3>天灾人祸与部落风云</h3></div></div>
+          <p>天灾人祸是部落日常模拟中的随机风险。它不是“第 80 天以后才开启”的固定剧情，也不是每天必然发生。满足开始条件后，系统会按等待计时、季节、天气、地形、建筑和部落类型抽取风险。</p>
+          <div class="table-wrap"><table><caption>三种演化模式</caption><thead><tr><th>模式</th><th>行为</th><th>居民风险</th></tr></thead><tbody>
+            <tr><td>世外桃源</td><td>保留四季和日常小插曲，停止大型危机。切入时会结束当前危机，已消耗的库存不返还。</td><td>猫狗长伴，部落不主动遭遇大型灾害。</td></tr>
+            <tr><td>自然演化</td><td>轻度和中度灾情。居民会预警、避险、受伤、救援和重建。</td><td>灾情本身不会直接造成居民离世。</td></tr>
+            <tr><td>命运无常</td><td>危机更频繁、恢复期更短，可能出现重度灾情。</td><td>重灾中若救援不足，最多失去一位成年或年长居民，仍保留至少 6 人。</td></tr>
+          </tbody></table></div>
+          <div class="callout red"><strong>真实计时口径</strong> 第 5 天且至少 7 人后才开始倒计时。符合条件的新档或首次升级的旧档，首次预警约需 90～180 秒模拟时间。自然演化在重建后通常等待约 500～1000 秒，命运无常约 230～460 秒。暂停时倒计时停止。固定光照不会暂停推演。</div>
+          <div class="grid-3">
+            <div class="card"><h4>自然灾害</h4><p>洪水、地震、山火、干旱、暴风雪、台风、疫病、陨石、蝗灾。</p></div>
+            <div class="card"><h4>人祸与社会风险</h4><p>盗贼入侵、工坊爆炸、粮仓失火、矿井坍塌、邻里纠纷、市集萧条、商路中断。</p></div>
+            <div class="card"><h4>影响范围</h4><p>库存、通行、生产、施工、建筑磨损、居民健康、居民心情、贸易港口和繁荣度。</p></div>
+          </div>
+          <h4>一场危机的三个阶段</h4>
+          <ol>
+            <li><strong>预警</strong> 顶部出现灾情标记，居民会发出消息并开始避险。此时可以前往现场或提前使用神迹支援。</li>
+            <li><strong>救援</strong> 灾害正式影响建筑、库存和居民。居民会自动派出救援队，医者会治疗伤员，守卫、工程师和拓荒者更适合抢险。</li>
+            <li><strong>重建</strong> 需要木材、石料、粮食或草药。材料不足时居民会回收旧料，工程变慢但不会永久卡死。完成后会记录灾情，并可能附加防灾设施。</li>
+          </ol>
+          <h4>防灾和神迹</h4>
+          <p>防洪堤、防火水池、加固避难所、储备粮仓、防疫站、巡防岗亭、工坊支护和备用商道分别针对不同风险。白鹿祈安可以治疗伤病并驱散野兽，甘霖和瑞雪可以扑灭已解锁区域的林火，金穗归仓补充木材、石料、粮食和草药。</p>
+        </section>
+
+        <section id="archipelago" data-search="多部落 群岛 五个默认部落 九个 新部落 原始部落 删除 独立存档 世界地图 大世界版图 群岛全景 互市 援助 迁居 航船 航线 港口 在途">
+          <div class="section-head"><span class="section-num">11</span><div><h3>多部落、群岛与航运</h3></div></div>
+          <p>每个部落是一份独立的小世界。人口、库存、建筑、地图、时代、灾害、编年史、宠物和发展进度分别保存。群岛层负责把它们放进同一片海上，管理关系、航线和远方结算。</p>
+          <div class="table-wrap"><table><caption>五个默认部落</caption><thead><tr><th>部落</th><th>风格</th><th>主要景观</th></tr></thead><tbody>
+            <tr><td>青岚河谷</td><td>混搭群岛</td><td>水磨、溪桥、集市与河谷农田。</td></tr>
+            <tr><td>樱雪水乡</td><td>东方飞檐</td><td>落樱石板巷、乌篷画舫与运河夜色。</td></tr>
+            <tr><td>凛冬松林</td><td>北欧木构</td><td>雪覆农田、壁炉木屋、盾牌长船。</td></tr>
+            <tr><td>赤铜蒸汽</td><td>欧式田园蒸汽</td><td>砖厂、双轨铁道、转盘和明轮蒸汽船。</td></tr>
+            <tr><td>云海星穹</td><td>欧式蒸汽与浮空秘境</td><td>银河云海、月光星舟、观星台和星轨奇观。</td></tr>
+          </tbody></table></div>
+          <ul>
+            <li>默认五个部落不可删除。探索所得的自建部落可以删除，删除前需要核对名称和二次确认。部落居民、宠物、建筑和相关航线会一起移除。</li>
+            <li>最多可以发现九个部落。发现新部落时，当前分支提供“时代 1 开荒”和“随机文明”两种起点选择。随机文明会在可用时代范围内生成一座已经独立发展的部落。<span class="tag draft">当前分支功能</span></li>
+            <li>群岛全景可以查看所有已发现部落。单击只预览，双击或点进入部落才切换当前经营对象。群岛机位和单岛机位分开保存。</li>
+            <li>互市、援助和迁居会派出实际航船。出发时扣除物资，抵港后入库。目的港封闭时船在港外等待，跟船观看不会切换当前经营部落。</li>
+            <li>友好度达到 55 可协助迁居，达到 75 结盟。商路争端会停市 2～3 个村庄日。使者每天一次消耗 12 粮，可以改善关系或提前调停。</li>
+          </ul>
+          <div class="callout">群岛存档使用外层 v4，单个部落使用部落 v3。完整备份可以包含航船、群岛机位、关系和多个部落。单村漂流瓶不携带船队和外交关系。</div>
+        </section>
+
+        <section id="camera" data-search="镜头 壁纸 固定比例 单岛全景 满屏沉浸 自定义 机位 巡游 航拍 双屏 显示器 取景 缩放 平移 电影巡游 帧率 性能 低电量">
+          <div class="section-head"><span class="section-num">12</span><div><h3>镜头、壁纸调度与性能</h3></div></div>
+          <p>镜头是展示层，世界模拟是运行层。扩建时可以保持人物、建筑和树木的可读尺寸，也可以临时选择单岛全景来看完整土地。</p>
+          <div class="table-wrap"><table><caption>四种壁纸构图</caption><thead><tr><th>构图</th><th>行为</th><th>适合场景</th></tr></thead><tbody>
+            <tr><td>固定比例</td><td>扩建时平移画面中心，人物、建筑和树木保持原始大小。</td><td>桌面陪伴和小屏设备。</td></tr>
+            <tr><td>单岛全景</td><td>按已开拓范围自动缩放，让完整岛屿进入画面。</td><td>查看大城边缘和完整扩建范围。</td></tr>
+            <tr><td>满屏沉浸</td><td>拉近村落中心，维持近景比例。</td><td>看居民生活和建筑细节。</td></tr>
+            <tr><td>自定义</td><td>保存当前拖拽、缩放后的桌面机位。</td><td>固定个人喜欢的构图。</td></tr>
+          </tbody></table></div>
+          <h4>群岛镜头</h4>
+          <p>群岛全景支持单击选岛、左右箭头或 <kbd>[</kbd> <kbd>]</kbd> 依次取景、拖动平移、滚轮或触控板围绕指针缩放、<kbd>0</kbd> 回到全景。群岛巡游会从当前岛拉远越海，再推近到下一座岛，每岛可停 8、25 或 60 秒。按 <kbd>C</kbd> 暂停巡游。</p>
+          <h4>画质和节能</h4>
+          <table><caption>常见目标帧率和画布预算</caption><thead><tr><th>条件</th><th>静止镜头</th><th>镜头移动</th><th>主画布像素上限</th></tr></thead><tbody>
+            <tr><td>插电，细腻</td><td>30 FPS</td><td>30 FPS</td><td>720 万</td></tr>
+            <tr><td>插电，均衡</td><td>15 FPS</td><td>30 FPS</td><td>540 万</td></tr>
+            <tr><td>电池供电，均衡</td><td>10 FPS</td><td>15 FPS</td><td>380 万</td></tr>
+            <tr><td>节能</td><td>3 FPS</td><td>10 FPS</td><td>280 万</td></tr>
+            <tr><td>极省或低电量</td><td>1～3 FPS</td><td>6 FPS</td><td>180 万</td></tr>
+            <tr><td>互动及电影巡游</td><td>60 FPS</td><td>60 FPS</td><td>最高 2 倍像素比</td></tr>
+            <tr><td>完全遮挡、息屏或页面隐藏</td><td>0 FPS</td><td>0 FPS</td><td>保留最后一帧</td></tr>
+          </tbody></table>
+          <p>固定机位和航拍停留使用相同的目标帧率。居民人数不会直接改变限帧。手动暂停且视图无变化时会跳过重复绘制。</p>
+        </section>
+
+        <section id="miracles" data-search="神迹 花火 白鹿 甘霖 瑞雪 云开 金穗 星鲸 邮局 明信片 奇物 16 编年史 早报 纪念 仪式">
+          <div class="section-head"><span class="section-num">13</span><div><h3>神迹、邮局与部落记忆</h3></div></div>
+          <div class="grid-2">
+            <div class="card"><h4>部落花火</h4><p>灯笼从村里升起，健康居民心情提高 12 点，空闲居民会停下来庆祝。五个默认部落有不同的花火名称和配色。</p></div>
+            <div class="card"><h4>白鹿祈安</h4><p>白鹿掠过村落，治疗伤病，驱散来袭野兽。健康居民也会恢复少量健康值和心情。</p></div>
+            <div class="card"><h4>甘霖、瑞雪与云开</h4><p>雨雪可以扑灭已解锁区域的林火。寒冬或雪域会下雪，已有雨雪时可以唤回晴天。非冬季白天放晴后可能出现双虹。</p></div>
+            <div class="card"><h4>金穗归仓</h4><p>三只白鹤最多送来 14 木材、12 石料、16 粮食和 6 草药，按仓库余量入账。</p></div>
+            <div class="card"><h4>星鲸巡天</h4><p>最多送来 2 颗水晶。建成星辰观星台后，在 19:00 至次日 05:30 之间召唤，还能发现一次星陨流光铁片。</p></div>
+            <div class="card"><h4>微境邮局和奇物藏馆</h4><p>居民会寄来手写明信片。你可以回信并获得星光、点心或其他回赠。藏馆共收集 16 件奇物。</p></div>
+          </div>
+          <h4>社区早报和编年史</h4>
+          <p>五个邻里小区会生成八卦、评比和猫狗趣闻，也会举办露天星空电影、深夜烧烤摊、河灯祈福夜市、草坪民谣音乐会和蒸汽发明展。编年史会记录文明跃迁、扩建、灾害、工程、家族、贸易和机遇。</p>
+          <h4>长期工程</h4>
+          <p>时代 5 起，可以在已有建筑旁附建梯田水渠、百匠工坊、群岛灯塔。工程分别需要 9、12、15 个施工日，要求至少 65 粮，并保留 35 木、25 石。灾中或繁荣度低于 55 时停工，但会保留进度。</p>
+        </section>
+
+        <section id="persistence" data-search="存档 备份 恢复 localStorage world_save.json macOS 路径 漂流瓶 terrarium 游客模式 存档保护 自动保存 三份备份 版本">
+          <div class="section-head"><span class="section-num">14</span><div><h3>存档、备份与恢复</h3></div></div>
+          <p>浏览器开发预览和 macOS 原生包使用不同的持久化桥接。浏览器层主要使用 localStorage。原生壳把完整群岛存档写入用户目录。</p>
+          <div class="table-wrap"><table><caption>存档路径和用途</caption><thead><tr><th>位置</th><th>内容</th><th>注意事项</th></tr></thead><tbody>
+            <tr><td>浏览器 localStorage</td><td>开发预览的世界、延时记录和临时设置。</td><td>容量有限，刷新或换浏览器前要导出完整备份。</td></tr>
+            <tr><td><code>~/Library/Application Support/TinyTerrarium/world_save.json</code></td><td>macOS 原生包的外层群岛 v4、部落 v3、航线和可选镜头数据。</td><td>同一台机器上的不同构建可能共享这份文件。</td></tr>
+            <tr><td><code>world_backup_1.json</code> ～ <code>world_backup_3.json</code></td><td>滚动备份。</td><td>首次改写、重置、替换和定期保存前会轮换。</td></tr>
+            <tr><td><code>.terrarium</code> 漂流瓶</td><td>当前部落的分享存档。</td><td>默认以游客身份参观，离开时丢弃参观期间变化。单村漂流瓶不含船队和外交关系。</td></tr>
+          </tbody></table></div>
+          <ul>
+            <li>壁纸模式约每 30 秒保存，互动模式约每 10 秒保存。隐藏和退出时也会尝试保存。</li>
+            <li>启动时主文件缺失或损坏，会按顺序尝试有效备份。损坏原件会另存，无法恢复或版本不兼容时停止启动。</li>
+            <li>游客参观期间不能覆盖、重置或导出自己的存档。要结束参观，使用“世界管理 → 返回我的部落”。</li>
+            <li>含新区或船队的完整备份请使用新版恢复。恢复前应退出其他正在运行的 Tiny Terrarium 版本。</li>
+          </ul>
+          <div class="callout red">如果发现存档没有变化，先确认是否同时启动了旧版和新版。原生壳会保护外部写入者，建议先导出一份备份，再关闭旧版本后重新打开。</div>
+        </section>
+
+        <section id="faq" data-search="常见问题 小狗 卡住 地区少 人口少 地图大小 上限缩小 镜头拉远 拆桥 拆树 灾害每天 80天 独立部落 删除原始部落">
+          <div class="section-head"><span class="section-num">15</span><div><h3>常见问题</h3></div></div>
+          <div class="faq">
+            <details><summary>人口少时，为什么看起来地区变少了</summary><p>当前原版逻辑会根据人口上限选择 42、52、62、72 四档地图阶段，同时新区还要求最低实际居民数。人口上限不足时，后续新区不会开放。已经开放的土地不会回收。</p></details>
+            <details><summary>调低人口上限会不会把 100 格变成 80 格</summary><p>不会。已存在的土地、居民、建筑、树木、宠物和道路会保留。调低上限的作用是停止后续新区开放，并暂停达到上限后的出生、招募和新迁入。</p></details>
+            <details><summary>人口上限变化时，人物、建筑和树木会不会缩小</summary><p>不会。固定比例构图下，扩建只平移画面中心，场景对象保持原来的尺寸。只有单岛全景会为了展示完整土地而适配缩放。</p></details>
+            <details><summary>现在四种规模是不是四张独立地图</summary><p>不是。当前代码是同一张可扩展地图的四个网格阶段。用户提出的基础地区加 0、1、2 个新区的地区数量模型还没有应用。</p></details>
+            <details><summary>树木和桥能不能拆</summary><p>树木用自然造景里的橡皮擦，桥用文明建设里的拆桥。东岸和南岸的主桥是扩建连接，不能拆。手动搭的普通桥可以拆，正在通行时需要等居民和宠物离开。</p></details>
+            <details><summary>天灾是不是每天都可能发生</summary><p>满足第 5 天且至少 7 人后，灾害等待计时会启动，所以它不是只在第 80 天以后发生。它也不是每天必然发生，而是按模式、风险权重、季节、天气、建筑和部落类型随机抽取。</p></details>
+            <details><summary>为什么小狗好像卡在一个位置</summary><p>宠物有独立状态机，会在跟随、玩耍、打盹、乞食和追踪野兽之间切换。地图拥挤、桥面通行或目标格暂时不可达时，可能出现短时间停留。可以在互动工坊点宠物查看状态，或切换镜头后让模拟继续推进。</p></details>
+            <details><summary>五个原始部落能删除吗</summary><p>不能。青岚河谷、樱雪水乡、凛冬松林、赤铜蒸汽和云海星穹是默认部落，始终保留。自己探索新增的部落可以删除，但相关居民、宠物、建筑和航线会一起移除。</p></details>
+            <details><summary>群岛里预览另一个部落会不会切换我的经营对象</summary><p>单击预览、巡游和跟船不会切换。双击岛屿、点进入部落或从世界管理切换，才会改变当前经营部落。</p></details>
+          </div>
+        </section>
+
+        <section id="appendix" data-search="当前分支 附录 代码入口 文件 分支 HEAD 88cb7f8 未提交 文档验证 地区数量模型">
+          <div class="section-head"><span class="section-num">16</span><div><h3>当前分支附录</h3></div></div>
+          <p>这一节给需要接手项目的人看。用户日常使用时可以跳过。</p>
+          <div class="table-wrap"><table><caption>关键代码入口</caption><thead><tr><th>领域</th><th>主要文件</th><th>职责</th></tr></thead><tbody>
+            <tr><td>应用入口和菜单</td><td><code>src/App.tsx</code>、<code>src/components/Toolbar.tsx</code></td><td>模式切换、全局状态、菜单入口、镜头和保存调度。</td></tr>
+            <tr><td>互动工坊</td><td><code>src/components/Workshop.tsx</code>、<code>src/world/townEditor.ts</code></td><td>造景、道路、桥梁、分区、建筑、居民陪伴和留影工具。</td></tr>
+            <tr><td>文明与建筑</td><td><code>src/world/civilization.ts</code>、<code>src/world/town.ts</code>、<code>src/world/renewal.ts</code></td><td>时代、建筑名称、自动规划、街区、磨损、繁荣度和修缮。</td></tr>
+            <tr><td>规模与扩建</td><td><code>src/world/tribeSize.ts</code>、<code>src/world/frontier.ts</code>、<code>src/components/CivicPanel.tsx</code></td><td>人口上限、42～72 网格阶段、三次新区和扩建条件。</td></tr>
+            <tr><td>灾害</td><td><code>src/world/hazards.ts</code>、<code>src/world/crisis.ts</code></td><td>风险权重、等待计时、预警、救援、重建和防灾设施。</td></tr>
+            <tr><td>群岛与航运</td><td><code>src/world/realm.ts</code>、<code>src/components/WorldMapModal.tsx</code>、<code>src/world/voyages.ts</code></td><td>五个默认部落、发现新部落、删除规则、路线、航船和独立存档。</td></tr>
+            <tr><td>持久化</td><td><code>src/world/persistence.ts</code>、<code>src/world/realm.ts</code>、<code>macos/WorldDiskStore.swift</code></td><td>浏览器存储、原生磁盘存档、备份轮换和群岛 v4 / 部落 v3。</td></tr>
+          </tbody></table></div>
+          <div class="callout blue">当前说明书是用户手册，不是新的功能实现。地区数量模型尚未应用。此次只新增 HTML 和 <code>docs/manual-assets</code> 图片，游戏源代码没有因说明书任务而修改。</div>
+          <h4>验证边界</h4>
+          <ul>
+            <li>HTML 会通过本地静态服务器检查页面打开、目录锚点、搜索过滤、图片加载、移动端排版和打印样式。</li>
+            <li><code>pnpm build</code> 用来验证当前代码现状。若失败，说明书会记录真实失败原因，不把代码构建结果误写成已通过。</li>
+            <li>说明书本身不会替代 macOS 原生包、真实壁纸窗口、双屏和长时间离线推演的人工验收。</li>
+          </ul>
+        </section>
+      </div>
+      <footer class="footer">微境纪元 · Tiny Terrarium　|　项目说明书　|　按当前工作区代码整理</footer>
+    </main>
+  </div>
+  <script>
+    (() => {
+      const sidebar = document.getElementById('sidebar');
+      const toggle = document.querySelector('.mobile-toggle');
+      const search = document.getElementById('doc-search');
+      const clear = document.getElementById('clear-search');
+      const result = document.getElementById('result-count');
+      const sections = [...document.querySelectorAll('.content section')];
+      const links = [...document.querySelectorAll('.toc a')];
+      const print = document.getElementById('print-page');
+
+      const closeMenu = () => {
+        sidebar.classList.remove('open');
+        toggle.setAttribute('aria-expanded', 'false');
+      };
+      toggle.addEventListener('click', () => {
+        const open = sidebar.classList.toggle('open');
+        toggle.setAttribute('aria-expanded', String(open));
+      });
+      links.forEach(link => link.addEventListener('click', closeMenu));
+      print.addEventListener('click', () => window.print());
+
+      const applyFilter = () => {
+        const query = search.value.trim().toLowerCase();
+        let visible = 0;
+        sections.forEach(section => {
+          const haystack = (section.dataset.search + ' ' + section.textContent).toLowerCase();
+          const matches = !query || haystack.includes(query);
+          section.classList.toggle('hidden', !matches);
+          const link = document.querySelector('.toc a[href="#' + section.id + '"]');
+          if (link) link.hidden = !matches;
+          if (matches) visible += 1;
+        });
+        result.textContent = query ? `匹配 ${visible} 个章节` : '共 17 个章节';
+      };
+      search.addEventListener('input', applyFilter);
+      clear.addEventListener('click', () => { search.value = ''; applyFilter(); search.focus(); });
+      applyFilter();
+
+      const observer = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+          if (!entry.isIntersecting || entry.target.classList.contains('hidden')) return;
+          links.forEach(link => link.classList.toggle('active', link.getAttribute('href') === '#' + entry.target.id));
+        });
+      }, { rootMargin: '-18% 0px -70% 0px', threshold: 0 });
+      sections.forEach(section => observer.observe(section));
+    })();
+  </script>
+</body>
+</html>
