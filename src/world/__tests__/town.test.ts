@@ -8,6 +8,8 @@ import { createVillager, tileAt } from '../mapGen';
 import { findPath } from '../pathfinding';
 import { hydrateWorldFromJson, serializeWorld } from '../persistence';
 import { createShowcase } from '../showcase';
+import { findHobbyDestination, startCommunityEvent } from '../eventsAndHobbies';
+import { stepWorld } from '../simulation';
 import { isTownKind, planTownStreet, startTownVisit, townPlans, type TownKind } from '../town';
 import { develop, plans } from '../townEditor';
 
@@ -193,5 +195,58 @@ describe('街区建筑', () => {
     for (const t of w.tiles) if (Math.abs(t.gx-start.gx)+Math.abs(t.gy-start.gy) === 1) t.unlocked = false;
     expect(startTownVisit(w,v)).toBe(false);
     expect(v.path).toHaveLength(0);
+  });
+
+  it('draws core residents to outer-district venues, hosts festivals in frontiers, and returns distant residents home', () => {
+    const w = expanded();
+    const { lot, lane } = planTownStreet(w)!;
+    for (const t of lane) t.roadLevel = 2;
+    const teahouse = placeProject(w, 'teahouse', lot.gx, lot.gy);
+    finishConstruction(w, teahouse);
+    const frontierHomeLot = w.tiles.find(
+      t => t.frontier === 'east_grove' && t.unlocked && t.terrain === 'grass' && !t.buildingId && !t.roadLevel &&
+        Math.hypot(t.gx - lot.gx, t.gy - lot.gy) >= 2 && Math.hypot(t.gx - lot.gx, t.gy - lot.gy) <= 6,
+    )!;
+    const frontierHome = placeProject(w, 'house', frontierHomeLot.gx, frontierHomeLot.gy);
+    finishConstruction(w, frontierHome);
+
+    // 1. Core resident can cross town to an outer-district teahouse during dusk (18:06)
+    const coreResident = w.villagers[0];
+    Object.assign(coreResident, { gx: 17, gy: 20, homeId: null, stage: 'adult', illness: 'none', carrying: null, path: [] });
+    w.timeOfDay = 18.1;
+    const rngZero = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      expect(startTownVisit(w, coreResident)).toBe(true);
+      const door = coreResident.path.at(-1)!;
+      expect(tileAt(w, door.gx, door.gy)?.frontier).toBe('east_grove');
+
+      // 2. Community festival can rotate into the newly opened outer district
+      w.activeEvent = null;
+      const evt = startCommunityEvent(w, 'outdoor_cinema');
+      expect(evt).not.toBeNull();
+      expect(evt!.neighborhood).toBe('east_grove');
+      w.activeEvent = null;
+
+      // 3. Baking/music hobby for an outer-district resident picks local venue instead of old core
+      const outerResident = w.villagers[1];
+      Object.assign(outerResident, {
+        gx: 17, gy: 20, homeId: frontierHome.id, role: 'scholar', hobby: 'baking', stage: 'adult',
+        illness: 'none', carrying: null, task: 'idle', taskTimer: 0, path: [],
+      });
+      const hDest = findHobbyDestination(w, outerResident);
+      expect(hDest).not.toBeNull();
+      expect(tileAt(w, hDest!.gx, hDest!.gy)?.frontier).toBe('east_grove');
+
+      // 4. Stranded outer-district resident in the core walks back to their home district at dusk
+      w.pets = [];
+      w.wildlife = [];
+      w.crisis.active = null;
+      stepWorld(w, 0.2, 1);
+      const dest = outerResident.path.at(-1);
+      expect(dest).toBeTruthy();
+      expect(tileAt(w, dest!.gx, dest!.gy)?.frontier).toBe('east_grove');
+    } finally {
+      rngZero.mockRestore();
+    }
   });
 });

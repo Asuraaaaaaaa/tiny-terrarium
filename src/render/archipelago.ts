@@ -1,3 +1,4 @@
+import { localEra, residentEra } from '../world/evolution';
 import { course, vesselPosition } from './voyageCourse';
 import { portsClosed } from '../world/hazards';
 import { tileAt } from '../world/mapGen';
@@ -184,12 +185,12 @@ export class Archipelago {
         for (const v of world.villagers) {
           const pos = place(v);
           const pose = visiting ? { ...v, path: [], animPhase: v.animPhase + time * 2.6 } : v;
-          drawVillager(ctx, pose, pos.x, pos.y, localScale, false);
+          drawVillager(ctx, pose, pos.x, pos.y, localScale, false, residentEra(world,v), false, 'none', localEra(world,0));
         }
         for (const pet of world.pets) {
           const pos = place(pet);
           const pose = visiting ? { ...pet, targetGx: pet.gx, targetGy: pet.gy, phase: pet.phase + time * 2 } : pet;
-          drawPet(ctx, pose, pos.x, pos.y, localScale, false);
+          drawPet(ctx, pose, pos.x, pos.y, localScale, false, localEra(world,1));
         }
       }
     }

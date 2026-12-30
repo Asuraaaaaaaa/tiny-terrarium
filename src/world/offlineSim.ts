@@ -1,3 +1,4 @@
+import { toolSpeed } from './evolution';
 import { offlineRescue } from './crisis';
 import { hazards, production, workSuspended } from './hazards';
 import { lifeTicks } from './lifeClock';
@@ -41,9 +42,10 @@ export function simulateOfflineProgress(world: WorldState, nowMs = Date.now(), b
     const miners = world.villagers.filter((v) => v.role === 'miner').length;
     const hasQuarry = world.buildings.some((b) => b.kind === 'quarry' && b.progress >= 1);
 
-    const wGain = Math.round(lumber * 1.6);
-    const fGain = Math.round(farmers * (world.season === 'winter' ? 0.6 : 1.9));
-    const sGain = hasQuarry ? Math.round((miners + 1) * 1.6) : world.era >= 2 ? 1 : 0;
+    const efficiency = toolSpeed(world);
+    const wGain = Math.round(lumber * 1.6 * efficiency);
+    const fGain = Math.round(farmers * efficiency * (world.season === 'winter' ? 0.6 : 1.9));
+    const sGain = hasQuarry ? Math.round((miners + 1) * 1.6 * efficiency) : world.era >= 2 ? 1 : 0;
 
     deposit(world.resources, 'wood', production(world, 'wood', wGain));
     deposit(world.resources, 'food', production(world, 'food', fGain));
@@ -53,7 +55,7 @@ export function simulateOfflineProgress(world: WorldState, nowMs = Date.now(), b
     const suspended = workSuspended(world);
     for (const b of world.buildings) {
       if (!suspended && b.progress < 1) {
-        b.progress = Math.min(1, b.progress + 0.5);
+        b.progress = Math.min(1, b.progress + 0.5 * efficiency);
         if (b.progress >= 1) {
           finishConstruction(world, b);
           if (b.builtBy.length === 0 && world.villagers.length > 0) {

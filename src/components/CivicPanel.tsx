@@ -1,3 +1,5 @@
+import { craft, delayReason, localEra, residentEra } from '../world/evolution';
+import { ERA_METADATA } from '../world/types';
 import { frontierStatus } from '../world/frontier';
 import { populationRoom } from '../world/households';
 import { MAX_POPULATION, MIN_POPULATION, populationCap, sizeLevel, tribeSizes, validPopulationCap } from '../world/tribeSize';
@@ -56,6 +58,11 @@ export function CivicPanel({ world: w, act, children }: {
 }) {
   const [page, setPage] = useState(0);
   const s = w.society, p = s.project, offer = s.opportunity;
+  const tools = localEra(w,0);
+  const field = localEra(w,1);
+  const streets = localEra(w,3);
+  const changed = w.villagers.filter(v => residentEra(w,v) === tools).length;
+  const pause = delayReason(w);
   const { site, reason, level } = frontierStatus(w);
   const room = populationRoom(w);
   const worn = ageingSites(w), f = prosperityFactors(w);
@@ -83,6 +90,18 @@ export function CivicPanel({ world: w, act, children }: {
       {site && <div className="civic-line"><span>{site.name} · 木 {site.wood}、石 {site.stone} · {reason || '下次规划自动开拓'}</span>
         {act && <button className="icon-btn" disabled={!!reason} onClick={() => act({ type: 'expand' })}>立即开拓</button>}</div>}
       {!site && <div className="meta-line">东湾林场、南岸梯田和远岬新城已通路</div>}
+    </section>
+    <section className="civic-score" aria-label="时代演进">
+      <div className="civic-line">
+        <b>时代 {w.era} · {ERA_METADATA[w.era].name}</b>
+        <span>{w.transition ? (pause || '正在翻新 · ' + w.transition.day + '/3 天') : '已完成翻新'}</span>
+      </div>
+      <div>{craft[tools].name}工具 · {tools === 1 ? '基础工效' : '工效 +' + Math.round((craft[tools].speed-1)*100) + '%'}　{craft[field].field} · {craft[streets].street}</div>
+      {w.transition && <>
+        <div className="civic-bar"><i style={{ width: w.transition.day/3*100 + '%' }}/></div>
+        <div>向时代 {tools} 过渡 · 已换装 {changed}/{w.villagers.length} 人 · 下一步{['农田与畜牧','公共设施','街道与桥梁'][w.transition.day]}</div>
+        <div>按住房条件分批送达。灾时暂停，物资紧缺或繁荣度低时最多延缓两天。</div>
+      </>}
     </section>
     {offer && <div className="civic-line civic-chance">
       <div><b><Sparkles size={13}/> {chances[offer.id].name}</b>　{chances[offer.id].benefit}

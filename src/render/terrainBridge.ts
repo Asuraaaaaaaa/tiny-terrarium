@@ -1,3 +1,4 @@
+import { localEra } from '../world/evolution';
 import { tileAt } from '../world/mapGen';
 import type { Tile, WorldState } from '../world/types';
 import { ELEV_STEP, TILE_W } from './isoCamera';
@@ -63,6 +64,7 @@ export function drawBridge(ctx: Brush, world: WorldState, tile: Tile, pal: Biome
 
   const rand = randomStream(world.seed + tile.gy * 13 + tile.gx);
   const stone = tile.bridgeMaterial === 'stone';
+  const era = localEra(world,3);
   const width = stone ? 10 : 8.5;
   const length = (span.count - 1 + abutment * 2) * TILE_W * 0.5;
   const start = project(world, span.start, 1);
@@ -118,9 +120,9 @@ export function drawBridge(ctx: Brush, world: WorldState, tile: Tile, pal: Biome
   }
 
   const posts = Math.ceil(length / (stone ? 13 : 16));
-  const isCanal = world.archStyle === 'oriental' || world.tribeId === 'tribe_yingxue';
-  const isFoundry = world.tribeId === 'tribe_chitong';
-  const isAstral = world.tribeId === 'tribe_xingqiong';
+  const isCanal = era === 4 || (era === 5 && (world.archStyle === 'oriental' || world.tribeId === 'tribe_yingxue'));
+  const isFoundry = era === 6;
+  const isAstral = era === 7;
   const isAlpine = world.archStyle === 'nordic' || world.tribeId === 'tribe_lindong';
 
   for (const side of [1, -1]) {

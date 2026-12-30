@@ -1,7 +1,8 @@
 import type { Villager } from '../world/types';
 import { cloth, fill, line, oval, shade, stroke, tone, type Brush } from './actorPaint';
+import type { Attire } from './eraAttire';
+import { periodCoat } from './periodCoat';
 
-export type Wedding = 'none' | 'bride' | 'groom';
 const brass = '#f2bd62';
 const leather = '#613c2a';
 const linen = '#fff1d6';
@@ -17,18 +18,24 @@ function flowers(c: Brush, x: number, y: number, color: string) {
 
 // Origin at the ear. The crown sits just above the forehead so the same
 // profiles work with a hat, a hood or a bare head.
-export function portrait(c: Brush, v: Villager, role: Wedding, sway: number, down: boolean) {
-  const { accessory, hairStyle, accentColor } = v.appearance;
+export function portrait(c: Brush, v: Villager, look: Attire, sway: number, down: boolean) {
+  const { accessory, hairStyle, accentColor, era, wedding: role } = look;
   const hair = v.stage === 'elder' ? '#d8d3cb' : v.hairColor;
   const skin = v.illness !== 'none' ? '#dbc5af' : v.skinColor;
   const locks = cloth(c, hair, 2.1);
   const rim = tone(hair, 0.35);
   const fringe = tone(hair, -0.42);
+  if (role === 'none' && era === 1) {
+    fill(c, locks, 'M1 -2.16Q-2.5 -3.95 -3.52 -1.86L-2.45 -2L-3.46 .51L-2.54 .15L-2.33 1.81L-1 .13Z');
+  }
   if (hairStyle === 'long_wavy' || hairStyle === 'ponytail') {
     c.save();
     c.translate(-1.4, -0.75);
     c.rotate(0.12 * sway);
-    if (hairStyle === 'long_wavy') {
+    if (role === 'none' && era === 1) {
+    fill(c, locks, 'M1 -2.16Q-2.5 -3.95 -3.52 -1.86L-2.45 -2L-3.46 .51L-2.54 .15L-2.33 1.81L-1 .13Z');
+  }
+  if (hairStyle === 'long_wavy') {
       fill(c, locks, 'M1 -1Q-1 -2 -1.2 1C-1 3 -2.6 3 -2 4Q-2 6 -4 7Q-1 7 0 5L-.2 6Q2 4 .9 2Z');
       stroke(c, rim, 0.27, 'M-.6 0C0 2 -2 3 -1.3 4Q-1 5 -2.9 6.4');
     } else {
@@ -72,11 +79,57 @@ export function portrait(c: Brush, v: Villager, role: Wedding, sway: number, dow
     fill(c, '#fff8efaf', 'M-1 -2.64Q-4 -2 -3 2L-5.7 8Q-3.8 9 -2 8L-1.7 0Z');
     flowers(c, -0.25, -2.5, '#e98b86');
   } else if (role === 'none') {
+    if (era === 1) {
+      line(c, leather, .82, -2.37, -.98, 1.67, -1.45);
+      line(c, v.tunicColor, .62, -2.1,-.98,-3.63,1.04,-4.12,1.42+sway*.5);
+      oval(c, linen, -1.65, -1.05, .45);
+      if (v.role === 'healer' || accessory === 'flower_crown') flowers(c, -.27, -2.32, '#f19a73');
+      return;
+    }
+    if (era === 2 && v.role === 'farmer' && v.stage !== 'child') {
+      fill(c, shade(c,-5,-3,4,.36,'#b97830','#ffe498','#b57228'), 'M-5.35 -.37L-.5 -4.32Q.48 -4.56 5.03 -1.33Q.28 .72 -5.35 -.37');
+      stroke(c,'#895220',.4,'M-5.22 -.36Q-.3 .65 4.9 -1.32');
+      line(c,'#fff1bf',.34,-2.96,-.71,-.39,-3.72,-1.11,-.66);
+      return;
+    }
+    if (era === 2) {
+      fill(c, cloth(c,v.tunicColor), 'M-3.38 .55Q-2.86 -4.53 .55 -3.06Q1.64 -2.5 1.95 -1.4L-2.05 -.81Z');
+      line(c, linen, .36, -2.61,-.53,-1.06,-1.42,1.47,-1.75);
+      oval(c, v.tunicColor, -2.57, -.44, .86, .59);
+      if (accessory === 'flower_crown') flowers(c, 0, -2.55, '#f89b77');
+      return;
+    }
     if (accessory === 'flower_crown') flowers(c, -0.08, -2.2, '#f89b77');
     else if (accessory === 'beret') {
       oval(c, cloth(c, accentColor), -0.65, -2, 2.83, 1.11, -0.26);
       line(c, '#422e2b', 0.46, -1.85, -1.1, 1.86, -1.62);
     } else if (v.stage !== 'child') headwear(c, v);
+    // Pin each ornament behind the ear to keep the face and work hat legible.
+    if (era === 4 && look.shortCut && v.stage !== 'child') {
+      fill(c, cloth(c,accentColor),'M-1.51 -.7Q-3.25 .4 -4.98 4.2L-3.67 3.27L-3.59 4.61L-1.21 .07Z');
+      line(c,brass,.48,-3.87,-2.97,-1.33,-.42);
+      oval(c,brass,-1.83,-.87,.74);
+    } else if (era === 4) {
+      stroke(c, accentColor, .67, 'M-1.9 -1Q-4 2 -3 4.6');
+      line(c, brass, .36, -1.55,-.68,-3.47,-3.35);
+      for (let i=0; i<5; i++) oval(c, '#f38e77', -2.25+.7*Math.sin(i*1.26), -1.7+.7*Math.cos(i*1.26), .59);
+      oval(c, linen, -2.25,-1.7,.45);
+    } else if (era === 5) {
+      fill(c, '#c8f2ee', 'M-2.17 -.67Q-4.95 -2.55 -4.36 -4.98L-3 -3.76L-3.48 -3.68Q-1.55 -3.43 -2.17 -.67');
+      line(c, '#377d84', .34, -2.21,-.55,-3.84,-4.02);
+      oval(c, brass, -2.24,-.85,.58);
+    } else if (era === 6) {
+      line(c, leather, .95, -2.26,-1.28,.58,-1.74);
+      oval(c, '#693e29', -1.82,-1.09,1.37,1.48);
+      oval(c, brass, -1.82,-1.09,1.14,1.22);
+      oval(c, '#32636d', -1.82,-1.09,.81,.91);
+      oval(c, '#c5f9ff', -1.57,-1.43,.39);
+    } else if (era === 7) {
+      fill(c, shade(c,-5,-5,-1,0,'#fffdd5','#94f3ff','#457bbd'),
+        'M-2 .16L-5.58 -2.25L-3.51 -1.93L-4.82 -4.6L-2.77 -2.96L-2.56 -5.34L-1.13 -1.79Z');
+      line(c, '#ffe195', .45, -3.73,-3.23,-1.79,-.65,1.79,-1.46);
+      fill(c, '#faffff', 'M-1.7 -2.22L-.89 -.96L-1.56 .19L-2.39 -1Z');
+    }
   }
 }
 
@@ -130,8 +183,12 @@ function headwear(c: Brush, v: Villager) {
 }
 
 // Torso coordinates run down from the shoulders towards the belt.
-export function coat(c: Brush, v: Villager, wedding: Wedding, color: string, sway: number, lean: number) {
-  const { outfitStyle, accessory, accentColor } = v.appearance;
+export function coat(c: Brush, v: Villager, look: Attire, sway: number, lean: number) {
+  const { outfitStyle, accessory, accentColor, tunic: color, wedding } = look;
+  if (wedding === 'none' && look.era !== 3) {
+    periodCoat(c, v, look, sway, lean);
+    return;
+  }
   const bride = wedding === 'bride';
   const plain = wedding === 'none';
   const robe = plain && outfitStyle === 'hanfu';
@@ -179,7 +236,7 @@ export function coat(c: Brush, v: Villager, wedding: Wedding, color: string, swa
     line(c, accentColor,.8,1.93,.1,-1.5,4.8);
     line(c, linen,.58,-1.32,-.44,2.44,4.25);
   } else if (apron || bib) {
-    const fabric = bib ? '#355668' : linen;
+    const fabric = bib ? '#355668' : '#a85832';
     line(c, fabric,.71,-1.26,-.43,-.71,3.6,1.92,3.72,1.63,.16);
     fill(c, cloth(c,fabric), 'M-.88 2.34L2 2.39L2.49 6.68L-1.59 6.68Z');
     oval(c, brass, -.38,2.85,.34);
@@ -188,8 +245,10 @@ export function coat(c: Brush, v: Villager, wedding: Wedding, color: string, swa
       c.translate(0,6);
       c.rotate(-lean*.9);
       c.translate(0,-6);
-      fill(c, cloth(c,linen), 'M-1.27 5.91L2.12 5.72L3.58 12Q1 12.72 -2.45 12.35Z');
-      line(c, '#ba6247', .31, -2.26,11.55,3.36,11.25);
+      fill(c, cloth(c,fabric), 'M-1.27 5.91L2.12 5.72L3.58 12Q1 12.72 -2.45 12.35Z');
+      line(c, '#f3c485', .38, -2.26,11.55,3.36,11.25);
+      fill(c, cloth(c,leather), 'M-3.77 6.4L-.5 6.56L-.77 9.12L-3.97 8.9Z');
+      oval(c,brass,-2,7,.45);
       c.restore();
     }
   } else if (vest) {

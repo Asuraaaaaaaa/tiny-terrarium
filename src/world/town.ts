@@ -175,25 +175,44 @@ const hobbies: Partial<Record<TownKind, Villager['hobby']>> = {
 
 // Pick a front door close to home or to the current errand. A partial
 // path from A* is useful for exploration, but cannot count as a visit.
-export function startTownVisit(w: WorldState, v: Villager) {
+export function startTownVisit(
+  w: WorldState,
+  v: Villager,
+  opts?: { preferDistrict?: Tile['frontier']; crossTown?: boolean },
+) {
   const h = w.timeOfDay;
   if (h < 6 || h >= 22 || w.crisis.active || v.carrying || v.illness !== 'none') return false;
   const home = w.buildings.find(b => b.id === v.homeId) ?? v;
-  const origin = Math.random() < .55 ? home : v;
-  // Unique venues draw visitors from across town, including older saves
-  // where nearly all the housing was built before the cape opened.
-  const outing = v.stage === 'adult' && Math.random() < .18;
+  const origin = opts?.preferDistrict !== undefined ? home : Math.random() < .55 ? home : v;
+  const curDistrict = tileAt(w, v.gx, v.gy)?.frontier;
+  const hasFrontierShops = w.buildings.some(
+    b => isTownKind(b.kind) && b.progress >= 1 && !!tileAt(w, b.gx, b.gy)?.frontier,
+  );
+  // Unique venues and newly opened outer districts draw visitors from across town,
+  // including older saves where nearly all housing sits in the original island.
+  const outing = opts?.crossTown ?? (
+    (v.stage === 'adult' || v.stage === 'elder') &&
+    Math.random() < (hasFrontierShops ? .42 : .18)
+  );
   let choice: { kind: TownKind; door: Tile; score: number } | undefined;
   for (const b of w.buildings) {
     const kind = b.kind;
     if (!isTownKind(kind) || b.progress < 1 || b.burning || (b.wear ?? 0) >= 60) continue;
-    if (h >= 18 && !['theatre','inn','teahouse','bazaar'].includes(kind)) continue;
+    if (h >= 18 && !['theatre','inn','teahouse','bazaar','bakery','florist'].includes(kind)) continue;
     if (kind === 'theatre' && h < 16) continue;
     if (v.stage === 'child' && kind !== 'school') continue;
+    const shopDistrict = tileAt(w, b.gx, b.gy)?.frontier;
+    if (opts?.preferDistrict !== undefined && shopDistrict !== opts.preferDistrict) continue;
     const distance = Math.hypot(b.gx - origin.gx, b.gy - origin.gy);
     const landmark = outing && kind === (h >= 16 ? 'theatre' : 'town_hall');
-    if (!landmark && distance > 13) continue;
-    const score = landmark ? 20 : (hobbies[kind] === v.hobby ? 6 : 0) - distance + Math.random() * 10;
+    const crossDistrictShop = outing && !!shopDistrict && shopDistrict !== curDistrict;
+    const returningHomeDistrict = opts?.preferDistrict !== undefined && shopDistrict === opts.preferDistrict;
+    if (!landmark && !crossDistrictShop && !returningHomeDistrict && distance > 13) continue;
+    const score = landmark
+      ? 24 + Math.random() * 6
+      : crossDistrictShop
+        ? 16 + (hobbies[kind] === v.hobby ? 5 : 0) - distance * 0.12 + Math.random() * 14
+        : (hobbies[kind] === v.hobby ? 6 : 0) - distance + Math.random() * 10;
     if (choice && choice.score >= score) continue;
     for (const [dx,dy] of directions) {
       const door = tileAt(w, b.gx + dx, b.gy + dy);

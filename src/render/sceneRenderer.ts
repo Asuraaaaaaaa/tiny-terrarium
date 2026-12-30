@@ -1,3 +1,4 @@
+import { localEra, residentEra } from '../world/evolution';
 import { drawIncident } from './crisisArt';
 import { isTownKind } from '../world/town';
 import { drawMiracle } from './miracleLayer';
@@ -209,7 +210,7 @@ export class SceneRenderer {
     world.ceremonies.forEach(mark);
     if (world.activeEvent) mark(world.activeEvent);
     if (world.merchantShip) mark(world.merchantShip);
-    for (const a of world.wildlife) if (a.kind === 'sheep' || a.kind === 'deer' || a.kind === 'boat' || a.kind === 'duck' || a.kind === 'chicken' || a.kind === 'squirrel' || a.kind === 'heron') mark(a);
+    for (const a of world.wildlife) if (a.kind === 'ox' || a.kind === 'horse' || a.kind === 'sheep' || a.kind === 'deer' || a.kind === 'boat' || a.kind === 'duck' || a.kind === 'chicken' || a.kind === 'squirrel' || a.kind === 'heron') mark(a);
     const overlaps = (column: number, depth: number, maxSpan = 6) =>
       foreground.get(column)?.some(d => d < depth && d > depth - maxSpan);
 
@@ -329,7 +330,7 @@ export class SceneRenderer {
       items.push({
         depth: v.gx + v.gy + 0.45,
         draw: () =>
-          drawVillager(ctx, v, pos.x, pos.y, s, world.selectedVillagerId === v.id, rainUmbrellas, wRole),
+          drawVillager(ctx, v, pos.x, pos.y, s, world.selectedVillagerId === v.id, residentEra(world,v), rainUmbrellas, wRole, localEra(world,0)),
       });
     }
 
@@ -339,7 +340,7 @@ export class SceneRenderer {
       if (!inView(pos.x, pos.y)) continue;
       items.push({
         depth: pet.gx + pet.gy + 0.44,
-        draw: () => drawPet(ctx, pet, pos.x, pos.y - roofLift(world,pet) * s, s, world.selectedPetId === pet.id),
+        draw: () => drawPet(ctx, pet, pos.x, pos.y - roofLift(world,pet) * s, s, world.selectedPetId === pet.id, localEra(world,1)),
       });
     }
 
@@ -385,7 +386,7 @@ export class SceneRenderer {
       if (!inView(pos.x, pos.y)) continue;
       items.push({
         depth: w.kind === 'bird' ? 120 : w.kind === 'koi' ? w.gx + w.gy - 0.1 : w.gx + w.gy + 0.42,
-        draw: () => drawWildlife(ctx, w, pos.x, pos.y, s, atmo.nightFactor, boatStyle),
+        draw: () => drawWildlife(ctx, w, pos.x, pos.y, s, atmo.nightFactor, boatStyle, localEra(world,1)),
       });
     }
 

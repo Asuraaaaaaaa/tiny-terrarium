@@ -1,3 +1,4 @@
+import { advanceTransition, localEra } from './evolution';
 import { advanceSociety } from './heritage';
 import { remember } from './renewal';
 import { addChronicle, appendDiary } from './chronicle';
@@ -25,6 +26,7 @@ const SEASONS_ORDER: SeasonType[] = ['spring', 'summer', 'autumn', 'winter'];
 
 export function advanceDayAndSeason(world: WorldState): void {
   world.dayCount += 1;
+  advanceTransition(world);
   for (const v of world.villagers) {
     if (v.thanksDue && v.thanksDue <= world.dayCount) {
       delete v.thanksDue;
@@ -415,11 +417,11 @@ export function runStorytellerBeat(world: WorldState): void {
   }
 
   // Keep the old free bridge upgrade only in peaceful villages.
-  if (world.crisis.mode === 'peaceful' && world.weather === 'rain' && world.era >= 3 && Math.random() < 0.18) {
-    const woodBridge = world.tiles.find((t) => t.bridge && t.bridgeMaterial === 'wood');
+  if (world.crisis.mode === 'peaceful' && world.weather === 'rain' && localEra(world,3) >= 3 && Math.random() < 0.18) {
+    const woodBridge = world.tiles.find((t) => t.bridge && !t.handPaved && t.bridgeMaterial === 'wood');
     if (woodBridge) {
       for (const t of world.tiles) {
-        if (t.bridge && t.bridgeMaterial === 'wood') {
+        if (t.bridge && !t.handPaved && t.bridgeMaterial === 'wood') {
           t.bridgeMaterial = 'stone';
         }
       }

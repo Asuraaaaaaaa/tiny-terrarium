@@ -1,3 +1,4 @@
+import { localEra } from '../world/evolution';
 import type { Tile, WorldState } from '../world/types';
 import { getSprite, groundShadow, paint, variation } from './illustrations';
 import type { SampledAtmosphere } from './palette';
@@ -64,6 +65,25 @@ export function drawGrove(ctx: CanvasRenderingContext2D, w: WorldState, tile: Ti
   if (!canopyOnly && tree && (seed & 3) === 2 && !snow) {
     const roots = getSprite('nature', 13);
     if (roots) paint(ctx, roots, x - 5 * s, y + 3 * s, 13 * size);
+  }
+  // Cultivated edges only. Wild woodland, hand-planted gardens and
+  // seasonal snow keep their original sprites and picking bounds.
+  if (tree && !snow && r.growth >= .8 && !tile.garden && !r.burning &&
+      (tile.protectedPark || (tile.terrain === 'grass' && seed % 5 === 0))) {
+    const era = localEra(w,1);
+    if (era >= 2) {
+      ctx.save();
+      const fruit = era === 7 ? '#b8ffff' : w.season === 'autumn' ? '#eb6936' : '#ffd681';
+      for (let i=0; i<5; i++) {
+        const u = x+Math.cos(seed+i*2.34)*width*.24;
+        const v = y-height*(.48+.21*Math.sin(i*4.2+seed));
+        ctx.fillStyle = era === 7 ? '#4fcae79a' : '#82392782';
+        ctx.beginPath(); ctx.arc(u,v,2.08*s,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = fruit;
+        ctx.beginPath(); ctx.arc(u,v-.55*s,1.42*s,0,Math.PI*2); ctx.fill();
+      }
+      ctx.restore();
+    }
   }
   if (r.burning > 0) {
     const flame = Math.sin(w.elapsed * 18 + tile.gx);

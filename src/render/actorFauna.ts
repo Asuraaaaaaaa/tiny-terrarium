@@ -1,4 +1,4 @@
-import type { Pet, PetCoat, WildBeast } from '../world/types';
+import type { EraId, Pet, PetCoat, WildBeast } from '../world/types';
 import { cloth, fill, line, oval, selection, shade, shadow, stamp, stroke, tone, type Brush } from './actorPaint';
 
 const cream = '#fff1d7';
@@ -69,7 +69,7 @@ function earsAndMuzzle(c: Brush, p: Pet, asleep: boolean) {
   }
 }
 
-function petFigure(c: Brush, p: Pet, t: number, moving: boolean) {
+function petFigure(c: Brush, p: Pet, t: number, moving: boolean, era: EraId) {
   const [body,patch] = fur[p.coat];
   const cat = p.species === 'cat';
   const corgi = p.coat === 'corgi';
@@ -126,8 +126,18 @@ function petFigure(c: Brush, p: Pet, t: number, moving: boolean) {
   fill(c,cream,'M2.78 -1.82L4.82 -2.54L4.93 .36L4.52 .1L4.09 1.84L3.9 1.49L3.1 2.53L2.46 1.43L.68 .93Q3 .71 2.78 -1.82');
   stroke(c,'#ffefcb93',.31,'M2.81 -1.91L3.14 -1.28M2.49 -.55L2.96 .18M4.21 .54L3.72 1.28');
   if (p.status === 'adopted') {
-    fill(c,cat ? '#c05b3f' : '#366c83','M2.14 -2.96L4.89 -1.05L4.49 -.26L3.83 -.67L3.68 .61L2.89 -.91L1.82 -2Z');
-    oval(c,'#f6bd4b',4.21,-.07,.46);
+    if (era >= 2) fill(c,cat ? '#c05b3f' : '#366c83','M2.14 -2.96L4.89 -1.05L4.49 -.26L3.83 -.67L3.68 .61L2.89 -.91L1.82 -2Z');
+    if (era === 1) line(c,'#ad8052',.51,2.11,-2.52,3.8,.9);
+    if (era >= 3) {
+      line(c,era === 7 ? '#9dfffb' : '#ffdc8c',.62,2.22,-2.86,4.54,.25);
+      oval(c,era === 7 ? '#75faff' : '#f6bd4b',4.18,.61,.82);
+    }
+    if (era >= 5) {
+      fill(c,cloth(c,era >= 6 ? '#30586a' : '#ae4435'),'M-2.12 -2.43L1.46 -2L2 1L-.71 1.66Z');
+      line(c,era === 7 ? '#b1f8ff' : '#ebc571',.42,-1.97,-2,-.51,1.16,1.72,.65);
+      if (era === 6) oval(c,'#ffc85e',0,-.57,.62);
+      if (era === 7) fill(c,'#b6fffa','M0 -2L.81 -1L0 .47L-.78 -1Z');
+    }
   }
   if (nap) {
     stroke(c,body,1.72,'M-4 -.3Q-6 3 1 2');
@@ -150,12 +160,12 @@ function petFigure(c: Brush, p: Pet, t: number, moving: boolean) {
   } else if (!nap) legs(c,false,t,stride,height,body,paws);
 }
 
-export function drawPet(ctx: Brush, pet: Pet, sx: number, sy: number, scale: number, isSelected: boolean) {
+export function drawPet(ctx: Brush, pet: Pet, sx: number, sy: number, scale: number, isSelected: boolean, era: EraId) {
   const moving = pet.state === 'bark_beast' || Math.hypot(pet.targetGx-pet.gx,pet.targetGy-pet.gy) > .2;
   const s = scale * (pet.age < 2 ? .72 : 1) * (pet.coat === 'golden' ? 1.14 : pet.species === 'cat' ? .88 : 1);
   if (isSelected) selection(ctx,sx,sy,s,8.89);
-  stamp(ctx,sx,sy,s,pet.facing,`pet|${pet.coat}|${pet.state}|${pet.status}|${moving}`,[15,17,26,21],
-    pet.state === 'nap' ? 4 : 10,pet.phase*(moving ? 1.93 : .9),(c,t)=>petFigure(c,pet,t,moving),isSelected);
+  stamp(ctx,sx,sy,s,pet.facing,`pet|${pet.status === "adopted" ? era : 0}|${pet.coat}|${pet.state}|${pet.status}|${moving}`,[15,17,26,21],
+    pet.state === 'nap' ? 4 : 10,pet.phase*(moving ? 1.93 : .9),(c,t)=>petFigure(c,pet,t,moving,era),isSelected);
 }
 
 function beastFigure(c: Brush, wolf: boolean, flee: boolean, t: number) {
@@ -225,8 +235,8 @@ export function sheep(c: Brush, t: number, still: boolean) {
 }
 
 /** Graceful forest sika deer with white spots & antlers; raises head when villagers approach. */
-export function deer(c: Brush, t: number, alert: boolean) {
-  const hide = '#b97b49';
+export function deer(c: Brush, t: number, alert: boolean, astral = false) {
+  const hide = astral ? '#69b6c8' : '#b97b49';
   const hideDark = '#80502f';
   const stride = alert ? 2.4 : 0.85;
   const height = 7.4 - (alert ? Math.cos(t * 2) * 0.42 : 0);
@@ -253,7 +263,7 @@ export function deer(c: Brush, t: number, alert: boolean) {
   fill(c, bodyGrad, 'M0.6 -4.6Q2.2 -5.8 4.4 -4.5L4.8 -3.6Q3.2 -2.9 1.0 -3.5Z');
   fill(c, hideDark, 'M0.5 -4.9L-0.6 -6.8L1.4 -5.6Z');
   // Delicate antlers
-  stroke(c, '#6b4d35', 0.45, 'M1.2 -5.5L0.6 -8.4M0.9 -7.1L1.9 -8.0M1.8 -5.4L2.5 -8.1');
+  stroke(c, astral ? '#ffdd82' : '#6b4d35', astral ? .82 : .45, 'M1.2 -5.5L0.6 -8.4M0.9 -7.1L1.9 -8.0M1.8 -5.4L2.5 -8.1');
   oval(c, dark, 4.5, -4.0, 0.38);
   oval(c, '#1c1816', 2.4, -4.5, 0.34);
   c.restore();
@@ -363,4 +373,41 @@ export function heron(c: Brush, t: number) {
   oval(c, '#1d2226', 1.6, -7.3, 0.26);
   c.restore();
   c.restore();
+}
+
+// A lower, heavier neck for the draught ox and a long mane, saddle blanket
+// and panniers for the pack horse. Both share the diagonal grazing gait.
+export function livestock(c: Brush, t: number, horse: boolean, still: boolean) {
+  const hair = horse ? '#844529' : '#b46b3b';
+  const height = (horse ? 8.3 : 6.65) + (still ? 0 : Math.sin(t*2)*.26);
+  const stride = still ? 0 : horse ? 1.78 : 1.16;
+  shadow(c,8.4);
+  legs(c,true,t,stride,height,hair,dark);
+  c.save();
+  c.translate(0,-height);
+  stroke(c,dark,horse ? 1.93 : .59,`M-4 -2Q-6.4 -2 -7 ${height-2+Math.sin(t)*.64}`);
+  oval(c,shade(c,0,-3.56,0,3.56,tone(hair,.44),hair,tone(hair,-.38)),0,0,5.83,horse ? 3.11 : 3.84);
+  if (horse) {
+    fill(c,cloth(c,'#276c72'),'M-3.54 -3.12L2.4 -3L1.32 2.21H-3.06Z');
+    line(c,'#f6c967',.48,-3,1.58,1,1.58);
+    fill(c,cloth(c,'#ac7443'),'M-3.04 -1.76H.22V.82H-3.23Z');
+    line(c,'#53372a',.6,-1.47,-1.76,-1.47,.82);
+  } else {
+    fill(c,cream,'M-4 -2Q-2 -4 -.78 -3Q-1 -.47 .64 .83Q-2.74 3 -3.29 .16Z');
+    line(c,'#754725',1.82,3,-2.52,3.52,1.61);
+    oval(c,'#ffd36d',3.63,2.27,.82);
+  }
+  c.translate(3.6,-1);
+  c.rotate((horse ? -.52 : -.05) + (still ? .64 + Math.cos(t)*.42 : .12*Math.sin(t)));
+  line(c,hair,3.68,0,0,3.17,-3.25);
+  if (horse) {
+    stroke(c,dark,1.28,'M-1.62 -.81Q-.08 -4.2 3.02 -5.15');
+    fill(c,hair,'M2 -4.22L2.66 -6.84L3.81 -4.54Z');
+  } else stroke(c,cream,1.16,'M.1 -5Q1 -2 4 -3Q6 -3 6 -5');
+  oval(c,cloth(c,hair),4.52,-2.9,2.73,1.9,.26);
+  oval(c,horse ? dark : '#e3aa84',6.79,-2.04,1.19,1.06);
+  oval(c,dark,4.54,-3.28,.42);
+  oval(c,cream,4.43,-3.41,.15);
+  c.restore();
+  legs(c,false,t,stride,height,hair,dark);
 }

@@ -1,3 +1,4 @@
+import { restoreTransition } from './evolution';
 import { validPopulationCap } from './tribeSize';
 import { restoreSociety } from './society';
 import { restoreCrisis } from './hazards';
@@ -139,6 +140,7 @@ export function serializeWorld(world: WorldState, now = Date.now()): string {
     timeOfDay: world.timeOfDay,
     dayCount: world.dayCount,
     era: world.era,
+    transition: world.transition,
     unlockedZones: world.unlockedZones,
     tribeId: world.tribeId,
     tribeName: world.tribeName,
@@ -151,6 +153,9 @@ export function serializeWorld(world: WorldState, now = Date.now()): string {
     buildings: world.buildings,
     villagers: world.villagers.map((v) => ({
       ...v,
+      // Routes are transient. A stop on the way to a duty must not replay
+      // its reward or leave a resident tied to an obsolete work site.
+      ...(v.task === 'duty' ? { task:'idle' as const, duty:undefined, taskTimer:0, targetBuildingId:null } : {}),
       path: [],
       bubble: null,
     })),
@@ -306,6 +311,7 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
       timeOfDay: timeMode === 'realtime' ? getRealtimeHours() : v3.timeOfDay,
       dayCount: v3.dayCount || 1,
       era: v3.era || 1,
+      transition: restoreTransition(v3.transition, v3.era || 1),
       unlockedZones: v3.unlockedZones ?? ['heartland'],
       tribeId: v3.tribeId ?? 'tribe_qinglan',
       tribeName: v3.tribeName ?? '青岚河谷部落',
@@ -354,7 +360,12 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
         neighborhood: v.neighborhood ?? resolveNeighborhood(gridView, v.gx, v.gy),
         petIds: v.petIds ?? [],
         path: [],
-        task: v.task === 'respond' || v.task === 'flee' || v.task === 'angling' ? 'idle' : v.task,
+        duty: undefined,
+        ...(v.task === 'duty' ? { taskTimer:0, targetBuildingId:null } : {}),
+        lastDutyDay: dayStamp(v.lastDutyDay),
+        lastReturnDay: dayStamp(v.lastReturnDay),
+        gatherTool: v.gatherTool === 'axe' || v.gatherTool === 'pick' || v.gatherTool === 'gardening' ? v.gatherTool : undefined,
+        task: v.task === 'duty' || v.task === 'respond' || v.task === 'flee' || v.task === 'angling' ? 'idle' : v.task,
       })),
       pets:
         Array.isArray(v3.pets)

@@ -1,5 +1,5 @@
-import type { Wildlife } from '../world/types';
-import { chicken, deer, duckFlock, heron, koi, sheep, squirrel } from './actorFauna';
+import type { EraId, Wildlife } from '../world/types';
+import { chicken, deer, duckFlock, heron, koi, livestock, sheep, squirrel } from './actorFauna';
 import { CYCLE, fill, line, oval, stamp, tone, type Brush } from './actorPaint';
 import { type VesselStyle, watercraft } from './actorVessels';
 
@@ -49,6 +49,7 @@ export function drawWildlife(
   scale: number,
   nightFactor: number,
   boatStyle: VesselStyle | boolean = false,
+  era: EraId = 1,
 ) {
   const dir = w.vx < w.vy ? -1 : 1;
   const resolvedBoat: VesselStyle = typeof boatStyle === 'boolean' ? (boatStyle ? 'canal' : 'valley') : boatStyle;
@@ -69,6 +70,12 @@ export function drawWildlife(
       ctx.globalAlpha = alpha;
       break;
     }
+    case 'ox':
+    case 'horse': {
+      const still = Math.abs(w.vx)+Math.abs(w.vy) < .07;
+      stamp(ctx,sx,sy,scale,dir,w.kind+still,[11,19,26,23],10,w.phase,(c,t)=>livestock(c,t,w.kind === 'horse',still));
+      break;
+    }
     case 'sheep': {
       const still = Math.abs(w.vx)+Math.abs(w.vy) < .07;
       stamp(ctx,sx,sy,scale,dir,'sheep'+still,[8,13,19,17],16,w.phase*.88,(c,t)=>sheep(c,t,still));
@@ -83,7 +90,7 @@ export function drawWildlife(
       break;
     case 'deer': {
       const alert = Math.hypot(w.vx, w.vy) > 0.75;
-      stamp(ctx, sx, sy, scale * 0.96, dir, 'deer|' + alert, [10, 18, 22, 21], 12, w.phase * (alert ? 2.1 : 0.9), (c, t) => deer(c, t, alert));
+      stamp(ctx, sx, sy, scale * 0.96, dir, 'deer|' + alert + (era === 7), [10, 20, 22, 23], 12, w.phase * (alert ? 2.1 : 0.9), (c, t) => deer(c, t, alert, era === 7));
       break;
     }
     case 'koi':

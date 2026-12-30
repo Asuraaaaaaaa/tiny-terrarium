@@ -1,3 +1,6 @@
+import { duties } from '../world/eraLife';
+import { craft } from '../world/evolution';
+import { ResidentWardrobe } from './ResidentWardrobe';
 import { petStage } from '../world/petLife';
 import { Award, Crosshair, Heart, PawPrint, ScrollText, Sparkles, X } from 'lucide-react';
 import { buildingDisplayName, roleLabel } from '../world/civilization';
@@ -6,6 +9,7 @@ import {
   NEIGHBORHOOD_META,
   SEASON_LABEL,
   type Building,
+  type EraId,
   type ChronicleEntry,
   type OfflineReport,
   type PendingDilemma,
@@ -16,6 +20,9 @@ import {
 } from '../world/types';
 
 interface InspectorProps {
+  era: EraId;
+  toolEra: EraId;
+  facility?: string;
   selectedVillager: Villager | null;
   selectedPet: Pet | null;
   followingVillagerId: string | null;
@@ -42,6 +49,7 @@ interface InspectorProps {
 }
 
 const TASK_LABEL: Record<VillagerTask, string> = {
+  duty: '当值',
   idle: '感受山谷微风',
   wander: '漫步群岛小径',
   gather: '外出采集物资',
@@ -93,6 +101,7 @@ const COAT_LABEL: Record<PetCoat, string> = {
 };
 
 export function Inspector({
+  era, toolEra, facility,
   selectedVillager,
   selectedPet,
   followingVillagerId,
@@ -292,12 +301,14 @@ export function Inspector({
             </strong>
           </div>
           <div className="meta-line">
-            当前：<strong>{TASK_LABEL[selectedVillager.task]}</strong> · 状态：
+            当前：<strong>{selectedVillager.task === 'duty' && selectedVillager.duty ? duties[selectedVillager.duty].title : TASK_LABEL[selectedVillager.task]}</strong> · 状态：
             <strong style={{ color: selectedVillager.illness === 'none' ? '#a4e08a' : '#ffaaa0' }}>
               {ILLNESS_LABEL[selectedVillager.illness]}
             </strong>
           </div>
 
+          <div className="meta-line">{craft[toolEra].name}工具 · 采集、耕作、施工与运送{toolEra === 1 ? '使用基础速度' : '提速 ' + Math.round((craft[toolEra].speed-1)*100) + '%'}</div>
+          <ResidentWardrobe key={selectedVillager.id + ':' + era} person={selectedVillager} era={era}/>
           <div className="thought-quote">“{selectedVillager.thought}”</div>
 
           <div className="stats-grid">
@@ -395,6 +406,7 @@ export function Inspector({
               ? `正在协力施工：${Math.round(selectedBuilding.progress * 100)}%`
               : `落成于第 ${selectedBuilding.builtDay} 天`}
           </div>
+          {facility && selectedBuilding.progress >= 1 && <div className="meta-line">现有设施 · {facility}</div>}
           {selectedBuilding.wear !== undefined && <div className="meta-line">
             磨损 {selectedBuilding.wear}% · {selectedBuilding.wear >= 60 ? '待修缮，可在年鉴的兴衰曲线中安排' : '维护良好'}
           </div>}

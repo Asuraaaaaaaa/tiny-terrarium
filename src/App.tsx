@@ -1,3 +1,4 @@
+import { facilityName, localEra, residentEra } from './world/evolution';
 import { advanceVoyages, usesPort, type Voyage } from './world/voyages';
 import { pickVessel, vesselPosition } from './render/voyageCourse';
 import { extendTerritory } from './world/frontier';
@@ -1970,6 +1971,9 @@ export function App() {
         />}
 
         <Inspector
+          era={selectedVillager && worldRef.current ? residentEra(worldRef.current,selectedVillager) : hud.era}
+          toolEra={worldRef.current ? localEra(worldRef.current,0) : hud.era}
+          facility={selectedBuilding && worldRef.current ? facilityName(worldRef.current,selectedBuilding) : undefined}
           selectedVillager={selectedVillager}
           selectedPet={selectedPet}
           followingVillagerId={followingVillagerId}

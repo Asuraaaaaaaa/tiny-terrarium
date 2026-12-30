@@ -1,3 +1,5 @@
+import { drawFacility } from './eraFacilities';
+import { buildingEra } from '../world/evolution';
 import { stamp } from './actorPaint';
 import { marketOpen, bridalFlowers } from '../world/rituals';
 import { tileAt } from '../world/mapGen';
@@ -227,7 +229,8 @@ export function buildingDesign(w: WorldState, b: Building): Design {
     const crop = (Math.max(0, slot) + rotation + (w.seed & 3)) % 4;
     return ['props', crop, 49 + variation(w.seed, b.gx, b.gy) % 6];
   }
-  if (b.kind === 'fence' && b.variant % 2) return ['props', 7, 39];
+  if (b.kind === 'fence') return buildingEra(w,b) < 3 ? ['props',6,42] : ['props',7,39];
+  if (b.kind === 'storehouse' && buildingEra(w,b) < 3) return ['civic',1,46];
   return landmarks[region][b.kind] ?? civic[b.kind];
 }
 
@@ -483,8 +486,11 @@ export function drawVillageBuilding(
       }
     }
   }
-  // Irrigated water furrow shimmer beside farmland plots in warm seasons
-  if (b.kind === 'farm' && !snowCovered) {
+  ctx.save();
+  ctx.translate(0,bottom);
+  drawFacility(ctx,w,b,width,height,snowCovered);
+  ctx.restore();
+  if (b.kind === 'farm' && !snowCovered && buildingEra(w,b) >= 3) {
     ctx.save();
     ctx.strokeStyle = 'rgba(136, 206, 224, 0.58)';
     ctx.lineWidth = 1.6;

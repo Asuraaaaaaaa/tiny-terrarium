@@ -10,7 +10,7 @@ export const careers: VillagerRole[] = ['builder','farmer','healer','guard','min
 export const habitats: Record<Wildlife['kind'], [string,string]> = {
   deer:['林鹿','林间草地'], bird:['飞鸟','群岛上空'], butterfly:['蝴蝶','草丛花间'], firefly:['萤火虫','夜间林缘'],
   koi:['锦鲤','溪流'], duck:['野鸭','水面'], heron:['白鹭','沙岸'], chicken:['小鸡','农舍附近'],
-  sheep:['绵羊','开阔草坡'], squirrel:['松鼠','林缘'], boat:['小船','航道'],
+  ox:['耕牛','田地附近'], horse:['驮马','货仓附近'], sheep:['绵羊','开阔草坡'], squirrel:['松鼠','林缘'], boat:['小船','航道'],
 };
 
 export function relationship(w: WorldState, a: Villager, b: Villager) {

@@ -203,6 +203,8 @@ export function evolveTribeToRandomEra(world: WorldState, targetEra: EraId): voi
     evaluateEraProgress(world);
   }
 
+  // Historical planning has already elapsed on a newly discovered island.
+  delete world.transition;
   const era = world.era;
   world.dayCount = Math.max(1, era * 4 + Math.floor(Math.random() * 6));
   world.resources = {

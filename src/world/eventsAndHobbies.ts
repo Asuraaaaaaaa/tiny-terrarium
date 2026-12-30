@@ -86,17 +86,21 @@ function findEventLocation(world: WorldState, kind: CommunityEventKind, hood: Ne
     if (bank) return { gx: bank.gx, gy: bank.gy };
   }
 
-  // Try to locate an open scenic grass tile in the chosen neighborhood
+  // Try to locate an open scenic grass or square tile in the chosen neighborhood
   const hoodTiles = world.tiles.filter(
     (t) =>
       t.unlocked &&
-      t.terrain === 'grass' &&
+      (t.terrain === 'grass' || t.roadLevel > 0) &&
+      !t.bridge &&
       !t.buildingId &&
       !t.resource &&
       resolveNeighborhood(world, t.gx, t.gy) === hood,
   );
   if (hoodTiles.length > 0) {
-    const pick = hoodTiles[Math.floor(Math.random() * hoodTiles.length)];
+    // Prefer scenic grass near roads/shops when hosting in a newer district
+    const grass = hoodTiles.filter((t) => t.terrain === 'grass');
+    const pool = grass.length > 0 ? grass : hoodTiles;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
     return { gx: pick.gx, gy: pick.gy };
   }
 
@@ -128,9 +132,18 @@ export function startCommunityEvent(world: WorldState, forcedKind?: CommunityEve
   }
 
   const spec = EVENT_SPECS[kind];
-  const hood: NeighborhoodId = activeHoods.includes(spec.preferredHood)
-    ? spec.preferredHood
-    : activeHoods[Math.floor(Math.random() * activeHoods.length)];
+  const frontierHoods = activeHoods.filter(
+    (h) => h === 'east_grove' || h === 'south_fields' || h === 'cape_town',
+  );
+  // Rotate community events into newly developed outer districts so festivals
+  // bring lively crowds across the whole archipelago, not only the old core.
+  const hostInFrontier =
+    kind !== 'river_lanterns' && frontierHoods.length > 0 && Math.random() < 0.55;
+  const hood: NeighborhoodId = hostInFrontier
+    ? frontierHoods[Math.floor(Math.random() * frontierHoods.length)]
+    : activeHoods.includes(spec.preferredHood)
+      ? spec.preferredHood
+      : activeHoods[Math.floor(Math.random() * activeHoods.length)];
   const loc = findEventLocation(world, kind, hood);
 
   const evt: CommunityEvent = {
@@ -244,7 +257,61 @@ export function updateCommunityEvent(world: WorldState, dt: number): void {
   }
 }
 
+function pickSpotAroundBuilding(
+  world: WorldState,
+  b: { gx: number; gy: number },
+): { gx: number; gy: number } | null {
+  const candidates = [
+    [b.gx + 1, b.gy + 1],
+    [b.gx - 1, b.gy + 1],
+    [b.gx + 1, b.gy - 1],
+    [b.gx - 1, b.gy - 1],
+    [b.gx, b.gy + 1],
+    [b.gx + 1, b.gy],
+    [b.gx, b.gy - 1],
+    [b.gx - 1, b.gy],
+  ];
+  for (const [cx, cy] of candidates) {
+    const t = tileAt(world, cx, cy);
+    if (t && t.unlocked && t.terrain !== 'water' && t.terrain !== 'sky_void' && !t.buildingId) {
+      return { gx: cx, gy: cy };
+    }
+  }
+  return null;
+}
+
+function pickLocalOrFrontierVenue(
+  world: WorldState,
+  anchor: { gx: number; gy: number },
+  kinds: string[],
+  allowOuterOuting = true,
+) {
+  const candidates = world.buildings.filter(
+    (b) => b.progress >= 1 && !b.burning && kinds.includes(b.kind),
+  );
+  if (candidates.length === 0) return null;
+  const anchorFrontier = tileAt(world, anchor.gx, anchor.gy)?.frontier;
+  // Sometimes invite core residents out to scenic outer-district venues
+  if (allowOuterOuting && !anchorFrontier && Math.random() < 0.38) {
+    const outer = candidates.filter((b) => !!tileAt(world, b.gx, b.gy)?.frontier);
+    if (outer.length > 0) return outer[Math.floor(Math.random() * outer.length)];
+  }
+  // Prefer venues in the resident's own district, else nearest overall
+  const sameDistrict = candidates.filter(
+    (b) => tileAt(world, b.gx, b.gy)?.frontier === anchorFrontier,
+  );
+  const pool = sameDistrict.length > 0 ? sameDistrict : candidates;
+  pool.sort(
+    (a, b) => Math.hypot(a.gx - anchor.gx, a.gy - anchor.gy) - Math.hypot(b.gx - anchor.gx, b.gy - anchor.gy),
+  );
+  return pool[Math.floor(Math.random() * Math.min(3, pool.length))];
+}
+
 export function findHobbyDestination(world: WorldState, v: Villager): { gx: number; gy: number } | null {
+  const home = v.homeId ? world.buildings.find((b) => b.id === v.homeId && b.progress >= 1) : null;
+  const anchor = home ?? v;
+  const anchorFrontier = tileAt(world, anchor.gx, anchor.gy)?.frontier;
+
   if (v.hobby === 'fishing') {
     const bank = world.tiles.find(
       (t) =>
@@ -257,32 +324,58 @@ export function findHobbyDestination(world: WorldState, v: Villager): { gx: numb
   }
   if (v.hobby === 'stargazing') {
     const obs = world.buildings.find((b) => b.kind === 'observatory' && b.progress >= 1);
-    if (obs) return { gx: obs.gx, gy: obs.gy + 1 };
+    if (obs && (!anchorFrontier || Math.random() < 0.45)) {
+      return pickSpotAroundBuilding(world, obs) ?? { gx: obs.gx, gy: obs.gy + 1 };
+    }
+    const localHigh = world.tiles.filter(
+      (t) =>
+        t.unlocked &&
+        t.elevation >= 2 &&
+        !t.buildingId &&
+        !t.resource &&
+        t.frontier === anchorFrontier,
+    );
+    if (localHigh.length > 0) {
+      const pick = localHigh[Math.floor(Math.random() * localHigh.length)];
+      return { gx: pick.gx, gy: pick.gy };
+    }
+    if (obs) return pickSpotAroundBuilding(world, obs) ?? { gx: obs.gx, gy: obs.gy + 1 };
     const high = world.tiles.find(
       (t) => t.unlocked && t.elevation >= 2 && !t.buildingId && !t.resource,
     );
     return high ? { gx: high.gx, gy: high.gy } : null;
   }
   if (v.hobby === 'gardening') {
-    const park = world.tiles.find(
-      (t) => t.unlocked && t.protectedPark && !t.buildingId,
-    );
-    return park ? { gx: park.gx, gy: park.gy } : null;
-  }
-  // music / painting / baking gather near plaza or open grass
-  const plaza = world.buildings.find((b) => b.kind === 'fountain' || b.kind === 'market' || b.kind === 'campfire');
-  if (plaza) {
-    const candidates = [
-      [plaza.gx + 1, plaza.gy + 1],
-      [plaza.gx - 1, plaza.gy + 1],
-      [plaza.gx + 1, plaza.gy - 1],
-    ];
-    for (const [cx, cy] of candidates) {
-      const t = tileAt(world, cx, cy);
-      if (t && t.unlocked && t.terrain !== 'water' && !t.buildingId) {
-        return { gx: cx, gy: cy };
-      }
+    const venue = pickLocalOrFrontierVenue(world, anchor, ['florist', 'nursery']);
+    if (venue) {
+      const spot = pickSpotAroundBuilding(world, venue);
+      if (spot) return spot;
     }
+    const parks = world.tiles.filter((t) => t.unlocked && t.protectedPark && !t.buildingId);
+    if (parks.length > 0) {
+      parks.sort(
+        (a, b) => Math.hypot(a.gx - anchor.gx, a.gy - anchor.gy) - Math.hypot(b.gx - anchor.gx, b.gy - anchor.gy),
+      );
+      return { gx: parks[0].gx, gy: parks[0].gy };
+    }
+    return null;
+  }
+  if (v.hobby === 'baking') {
+    const venue = pickLocalOrFrontierVenue(world, anchor, ['bakery', 'teahouse', 'cider_house', 'market', 'campfire']);
+    if (venue) {
+      const spot = pickSpotAroundBuilding(world, venue);
+      if (spot) return spot;
+    }
+    return null;
+  }
+  // music / painting gather near local theatre, town hall, bazaar, teahouse, or plaza
+  const plaza = pickLocalOrFrontierVenue(
+    world,
+    anchor,
+    ['theatre', 'town_hall', 'bazaar', 'teahouse', 'school', 'fountain', 'market', 'campfire'],
+  );
+  if (plaza) {
+    return pickSpotAroundBuilding(world, plaza);
   }
   return null;
 }

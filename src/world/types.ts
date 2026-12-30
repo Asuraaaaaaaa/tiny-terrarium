@@ -1,3 +1,5 @@
+import type { Duty } from './eraLife';
+import type { EraTransition } from './evolution';
 import type { Society } from './society';
 import type { TownKind } from './town';
 import type { CrisisState } from './hazards';
@@ -319,6 +321,7 @@ export type IllnessKind = 'none' | 'cold' | 'fever' | 'injured';
 export type VillagerTask =
   | 'idle'
   | 'wander'
+  | 'duty'
   | 'gather'
   | 'deliver'
   | 'build'
@@ -369,6 +372,10 @@ export interface Villager {
   path: Array<{ gx: number; gy: number }>;
   task: VillagerTask;
   lastOutingDay?: number;
+  lastReturnDay?: number;
+  lastDutyDay?: number;
+  duty?: Duty;
+  gatherTool?: 'pick' | 'axe' | 'gardening';
   taskTimer: number;
   targetTile: { gx: number; gy: number } | null;
   targetBuildingId: string | null;
@@ -445,7 +452,7 @@ export interface SkyCraft {
 
 export interface Wildlife {
   id: string;
-  kind: 'bird' | 'butterfly' | 'firefly' | 'boat' | 'sheep' | 'duck' | 'deer' | 'koi' | 'chicken' | 'squirrel' | 'heron';
+  kind: 'bird' | 'butterfly' | 'firefly' | 'boat' | 'sheep' | 'ox' | 'horse' | 'duck' | 'deer' | 'koi' | 'chicken' | 'squirrel' | 'heron';
   gx: number;
   gy: number;
   z: number;
@@ -623,6 +630,7 @@ export interface WorldState {
   timeOfDay: number; // 0..24
   dayCount: number;
   era: EraId;
+  transition?: EraTransition;
   unlockedZones: IslandZone[];
   tribeId: string;
   tribeName: string;
@@ -708,6 +716,7 @@ export interface SerializedWorldV3 {
   timeOfDay: number;
   dayCount: number;
   era: EraId;
+  transition?: EraTransition;
   unlockedZones: IslandZone[];
   tribeId?: string;
   tribeName?: string;

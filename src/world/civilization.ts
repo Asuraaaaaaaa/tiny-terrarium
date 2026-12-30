@@ -1,3 +1,4 @@
+import { beginTransition, localEra } from './evolution';
 import { planTownStreet, townNames } from './town';
 import { populationCap, sizeLevel } from './tribeSize';
 import { extendTerritory, extensions, frontierLevel } from './frontier';
@@ -149,7 +150,7 @@ export function buildRiverBridge(world: WorldState, axis: 'east' | 'south' = 'ea
   for (const t of water) {
     t.unlocked = true;
     t.bridge = true;
-    t.bridgeMaterial = axis === 'south' || world.era >= 3 ? 'stone' : 'wood';
+    t.bridgeMaterial = axis === 'south' || localEra(world,3) >= 3 ? 'stone' : 'wood';
   }
   unlockIslandZone(world, axis === 'east' ? 'east_farmland' : 'south_harbor');
   world.terrainVersion += 1;
@@ -189,7 +190,7 @@ export function evaluateEraProgress(world: WorldState): void {
   }
 
   if (nextEra > world.era) {
-    world.era = nextEra;
+    beginTransition(world, nextEra);
     const meta = ERA_METADATA[nextEra];
     addChronicle(world, `文明史诗跃迁：迈入时代 ${nextEra}「${meta.name}」— ${meta.subtitle}！`, 'milestone');
     for (const v of world.villagers) {
@@ -294,11 +295,11 @@ export function connectWithRoad(world: WorldState, gx: number, gy: number): void
   }
 
   const path = findOrganicRoadPath(world, anchorGx, anchorGy, gx, gy);
-  const roadLv: 1 | 2 = world.era >= 3 ? 2 : 1;
+  const roadLv: 1 | 2 = localEra(world,3) >= 3 ? 2 : 1;
   let changed = false;
   for (const pt of path) {
     const t = tileAt(world, pt.gx, pt.gy);
-    if (t && t.unlocked && t.terrain !== 'water' && !t.buildingId && !t.protectedPark && t.roadLevel < roadLv) {
+    if (t && t.unlocked && t.terrain !== 'water' && !t.buildingId && !t.protectedPark && !t.handPaved && t.roadLevel < roadLv) {
       t.roadLevel = roadLv;
       changed = true;
     }
@@ -630,11 +631,11 @@ export function planNextCivilizationStep(world: WorldState): void {
 
   // Era 3+: Upgrade village core footpaths (within 5 tiles of buildings) to stone, keeping wilderness trails earthy
   if (world.era >= 3) {
-    if (stone >= 6) {
+    if (stone >= 6 && localEra(world,3) >= 3) {
       const dirt = world.tiles.find(
         (t) =>
           t.unlocked &&
-          t.roadLevel === 1 &&
+          t.roadLevel === 1 && !t.handPaved &&
           !t.buildingId &&
           world.buildings.some((b) => Math.hypot(b.gx - t.gx, b.gy - t.gy) <= 5.2),
       );

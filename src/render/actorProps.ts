@@ -1,6 +1,8 @@
-import type { ResourceKey, Villager } from '../world/types';
-import { cloth, fill, line, oval, shade, stroke, type Brush } from './actorPaint';
-import type { Wedding } from './actorWardrobe';
+import { duties } from '../world/eraLife';
+import { handcart, implement } from './eraTools';
+import type { EraId, ResourceKey, Villager } from '../world/types';
+import { cloth, fill, line, oval, stroke, type Brush } from './actorPaint';
+import type { Wedding } from './eraAttire';
 
 const brass = '#e8ad53';
 const handle = '#6c4227';
@@ -61,13 +63,15 @@ export function propFor(v: Villager, wedding: Wedding, walking: boolean) {
   if (wedding === 'groom') return 'none';
   if (v.task === 'mourn') return 'lilies';
   if (v.carrying) return 'cargo';
+  if (v.task === 'duty' && v.duty) return duties[v.duty].prop;
+  if (v.task === 'farm') return 'hoe';
+  if (v.task === 'gather' && v.gatherTool) return v.gatherTool;
   if (v.task === 'angling' && !walking) return 'fishing';
   if (v.task === 'hobby' && !walking) return v.hobby;
   if (v.task === 'extinguish') return 'bucket';
   if (v.task === 'heal') return 'flask';
   if (v.task === 'trade') return 'letter';
   if (v.task === 'respond' || v.task === 'build') return 'hammer';
-  if (v.task === 'farm') return 'hoe';
   if (v.stage === 'elder') return 'cane';
   if (v.stage === 'child' || ['celebrate','socialize','pet_care','flee','attend_ceremony','warm','skate','rest_sick','event_hangout'].includes(v.task)) return 'none';
   switch (v.role) {
@@ -84,21 +88,32 @@ export function propFor(v: Villager, wedding: Wedding, walking: boolean) {
 }
 
 // Tool origin is the grip. Ground-supported props compensate for wrist height.
-export function handProp(c: Brush, kind: Prop, v: Villager, wristY: number, wave: number, swing: number) {
+export function handProp(c: Brush, kind: Prop, v: Villager, wristY: number, wave: number, swing: number, era: EraId) {
   switch (kind) {
     case 'roses':
     case 'lilies':
       bouquet(c,kind === 'lilies');
       break;
     case 'cargo':
+      if (era >= 3) handcart(c,wristY,wave,era,v.carrying!.type);
+      else basket(c,v.carrying!.type);
+      break;
     case 'baking':
-      basket(c, kind === 'baking' ? 'food' : v.carrying!.type);
+      basket(c,'food');
       break;
     case 'cane':
       stroke(c,handle,.86,`M-1.22 .3Q-.72 -1.4 .5 -.42L1 ${-wristY-.36}`);
       oval(c,brass,.12,-.45,.61);
       break;
     case 'flask':
+      if (era < 3) { basket(c,'herbs'); break; }
+      if (era >= 5) {
+        stroke(c,handle,.54,'M-1 1V-.7Q0 -1.8 1 -.7V1');
+        fill(c,cloth(c,'#a54e31'),'M-2.7 .6H2.7V4.81H-2.7Z');
+        line(c,'#fff3cb',.87,-1,2.5,1,2.5);
+        line(c,'#fff3cb',.87,0,1.5,0,3.5);
+        break;
+      }
       fill(c,cloth(c,'#339477',1.5),'M-.6 -3H.6V-2Q2.88 .21 .5 .73H-.89Q-2.55 .16 -.6 -2Z');
       line(c,brass,.54,-.54,-2.8,.54,-2.8);
       line(c,'#dbfff4',.4,-.6,-1.5,-1,-.6);
@@ -113,6 +128,12 @@ export function handProp(c: Brush, kind: Prop, v: Villager, wristY: number, wave
       fill(c,'#f7e3ba','M-2.4 -.44L-1.93 -2.59L0 -1.52L2.47 -3L1.86 -.41L-.22 .39Z');
       break;
     case 'torch':
+      if (era < 3) {
+        line(c,handle,1.1,0,2,0,-4);
+        fill(c,'#e86124','M0 -3Q-3 -4 -1 -7L.07 -5.6L1 -8Q3 -4 0 -3');
+        oval(c,'#ffe67a',0,-4.68,.72,1.49,.16*wave);
+        break;
+      }
       // Nightwatch brass lantern hanging from wooden pole (warm clear silhouette!)
       line(c, handle, 1.0, 0, 2.5, 0, -6.5);
       line(c, '#3d2c24', 0.75, 0, -6.4, 2.8, -6.4);
@@ -120,33 +141,18 @@ export function handProp(c: Brush, kind: Prop, v: Villager, wristY: number, wave
       c.translate(2.8, -4.4);
       c.rotate(wave * 0.14);
       fill(c, '#42322b', 'M-1.5 -2.2H1.5L1.1 -1.3H-1.1Z');
-      fill(c, '#ffcb57', 'M-1.1 -1.3H1.1L1.3 1.4H-1.3Z');
+      fill(c, era >= 6 ? '#8aebfa' : '#ffcb57', 'M-1.1 -1.3H1.1L1.3 1.4H-1.3Z');
       oval(c, '#fff7c4', 0, 0.1, 0.72, 1.05);
       fill(c, '#42322b', 'M-1.4 1.4H1.4L1.0 2.1H-1.0Z');
       c.restore();
       break;
     case 'wrench':
-      c.rotate(.46);
-      line(c,steel,1,0,2.6,0,-3.43);
-      stroke(c,'#93acb6',.99,'M-1 -4.8Q0 -1.5 1 -4.8');
-      line(c,'#e2c597',.21,-.22,2,-.22,-3.1);
-      break;
     case 'hammer':
     case 'pick':
     case 'axe':
-    case 'hoe': {
-      c.rotate(swing);
-      const len = kind === 'hammer' ? 4.34 : 7.4;
-      line(c,handle,.96,0,3,0,-len-.6);
-      line(c,'#d39651',.21,-.26,2.87,-.26,-len);
-      c.translate(0,-len);
-      const iron = shade(c,-1,-1,2,1,'#293137','#95a1a2','#3a454c','#e4dfcf');
-      if (kind === 'hoe') fill(c,iron,'M-1 -.6L2 -1L3 1.56L.5 1Z');
-      if (kind === 'pick') fill(c,iron,'M-3.9 1.8Q-.41 -3 4.5 1.31Q0 -.83 -3.9 1.8');
-      if (kind === 'axe') fill(c,iron,'M-1 -.6Q1 -.54 2.75 -1.98Q3.57 -.15 2.68 1.86Q1 .63 -1 .73Z');
-      if (kind === 'hammer') fill(c,iron,'M-2.73 .67Q-2.21 -1.4 1.26 -.82H2V1H1L1 .59Q-1 -.18 -2.73 .67');
+    case 'hoe':
+      implement(c,kind,era,swing,wave);
       break;
-    }
     case 'gardening':
     case 'bucket':
       c.rotate(.38 + .25*wave);

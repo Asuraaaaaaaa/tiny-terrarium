@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { attireFor } from '../render/eraAttire';
 import { coat, portrait } from '../render/actorWardrobe';
 import { Axe, Backpack, Bird, BookOpen, Bug, Cog, Fish, Hammer, Leaf, PawPrint, Pickaxe, Shield, Wheat } from 'lucide-react';
 import { drawGarden } from '../render/garden';
@@ -6,7 +7,7 @@ import { getSprite, loadIllustrations, paint } from '../render/illustrations';
 import { buildingDesign } from '../render/villageArt';
 import { plannedBuilding } from '../render/workshopPreview';
 import type { Plan } from '../world/townEditor';
-import type { Building, Garden, Villager, VillagerRole, Wildlife, WorldState } from '../world/types';
+import type { Building, EraId, Garden, Villager, VillagerRole, Wildlife, WorldState } from '../world/types';
 
 const jobs = {
   builder:Hammer, farmer:Wheat, healer:Leaf, guard:Shield, miner:Pickaxe,
@@ -26,22 +27,23 @@ export function WildlifeArt({kind}:{kind:Wildlife['kind']}) {
 
 // Reuse each resident's actual clothes and headwear. The workshop HUD also
 // refreshes while they walk, so redraw only when their appearance changes.
-export function ResidentArt({person:v}:{person:Villager}) {
+export function ResidentArt({person:v,era}:{person:Villager;era:EraId}) {
   const ref=useRef<HTMLCanvasElement>(null);
   useLayoutEffect(()=>{
     const ctx=ref.current?.getContext('2d');
     if (!ctx) return;
     ctx.clearRect(0,0,64,64);
     ctx.save();
-    ctx.translate(32,30);
-    ctx.scale(6.3,6.3);
+    ctx.translate(34,33);
+    ctx.scale(5.7,5.7);
     ctx.lineCap=ctx.lineJoin='round';
     ctx.translate(0,2.6);
-    coat(ctx,v,'none',v.tunicColor,0,0);
+    const look=attireFor(v,era);
+    coat(ctx,v,look,0,0);
     ctx.translate(0,-2.6);
-    portrait(ctx,v,'none',0,false);
+    portrait(ctx,v,look,0,false);
     ctx.restore();
-  },[v,v.role,v.stage,v.illness,v.hairColor,v.skinColor,v.tunicColor,v.appearance]);
+  },[era,v,v.role,v.stage,v.illness,v.hairColor,v.skinColor,v.tunicColor,v.appearance]);
   return <canvas className="resident-portrait" aria-hidden ref={ref} width={64} height={64}
     style={{backgroundColor:v.appearance.accentColor}}/>;
 }

@@ -1,3 +1,4 @@
+import { localEra } from '../world/evolution';
 import { streetPlan } from '../world/streets';
 import { tileAt } from '../world/mapGen';
 import { isWalkable } from '../world/pathfinding';
@@ -28,10 +29,11 @@ function paving(
   stone: boolean,
   snowCovered: boolean,
   tribeId: string,
+  era: number,
 ): void {
   const length = Math.hypot(bend.x - start.x, bend.y - start.y) + Math.hypot(end.x - bend.x, end.y - bend.y);
-  const isFoundry = tribeId === 'tribe_chitong';
-  const isAstral = tribeId === 'tribe_xingqiong';
+  const isFoundry = era === 6 && tribeId === 'tribe_chitong';
+  const isAstral = era === 7 || (era >= 5 && tribeId === 'tribe_xingqiong');
   const isCanal = tribeId === 'tribe_yingxue';
 
   const count = Math.max(2, Math.round(length / (stone ? 4.4 : 6)));
@@ -61,7 +63,10 @@ function paving(
         dab(ctx, mortar, px, py + 0.5, size + 0.15, 1.5, angle);
         dab(ctx, rand() > 0.5 ? stoneA : stoneB, px, py, size, 1.32, angle);
       }
-      if (isAstral && i % 3 === 1) {
+      if (era === 6 && i % 2 === 0) {
+        dab(ctx,'#a66a30',x+3*h,y-3*w,2,.71,angle);
+        dab(ctx,'#ffd781',x+3*h,y-3*w,1.55,.35,angle);
+      } else if (isAstral && i % 3 === 1) {
         // Subtle champagne-gold inlaid celestial avenue trim
         dab(ctx, '#ebd28ea8', x, y, 1.9, 0.45, angle);
       } else if (isCanal && !snowCovered && rand() < 0.24) {
@@ -95,6 +100,7 @@ function garden(ctx: Brush, rand: Random, pal: BiomeArtPalette, x: number, y: nu
 // An entire lane is painted in passes, including the shoulders, so joins
 // retain a continuous surface even where roads split or change material.
 export function paintRoads(ctx: Brush, world: WorldState, tiles: Tile[], pal: BiomeArtPalette): void {
+  const era = localEra(world,3);
   const routes: { start: Point; bend: Point; end: Point; stone: boolean }[] = [];
   const dirt = new Path2D(), stone = new Path2D();
   // Old saves can contain complete grids. Keep their simulation data intact,
@@ -121,7 +127,16 @@ export function paintRoads(ctx: Brush, world: WorldState, tiles: Tile[], pal: Bi
     if (t.bridge || (!t.roadLevel && !t.protectedPark && !t.buildingId)) continue;
     const { x, y } = project(world, t);
     const rand = randomStream(world.seed + t.gx * 1789 + t.gy * 37);
-    if (t.protectedPark) garden(ctx, rand, pal, x, y);
+    if (t.protectedPark) {
+      garden(ctx,rand,pal,x,y);
+      if (era >= 4 && !t.buildingId && !t.resource && !t.garden && !t.roadLevel && !pal.snowCovered) {
+        const color = era === 7 ? '#aafafa' : era >= 5 ? '#b293cb' : '#ed7982';
+        for (const side of [-1,1]) {
+          dab(ctx,'#60834cba',x+side*8,y+2,5.1,2.6);
+          for (let j=0;j<4;j++) dab(ctx,color,x+side*(5+2*j),y+rand()*2,1.34,1.06);
+        }
+      }
+    }
     if (t.buildingId) {
       wash(ctx, (pal.snowCovered ? '#9eb0be' : pal.soilRight) + '98', x, y, 28, 13);
       dab(ctx, pal.roadDirt + '8c', x, y, 15, 6.2);
@@ -189,7 +204,7 @@ export function paintRoads(ctx: Brush, world: WorldState, tiles: Tile[], pal: Bi
     }
   }
   const rand = randomStream(world.seed + 796);
-  for (const r of routes) paving(ctx, rand, r.start, r.bend, r.end, r.stone, pal.snowCovered, world.tribeId);
+  for (const r of routes) paving(ctx, rand, r.start, r.bend, r.end, r.stone, pal.snowCovered, world.tribeId, era);
   for (const t of tiles) if (t.bridge) drawBridge(ctx, world, t, pal);
   ctx.restore();
 }

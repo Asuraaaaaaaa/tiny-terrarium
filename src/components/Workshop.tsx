@@ -1,3 +1,4 @@
+import { residentEra } from '../world/evolution';
 import { isTownKind } from '../world/town';
 import { populationRoom } from '../world/households';
 import { petStage } from '../world/petLife';
@@ -281,12 +282,12 @@ export default function Workshop(props:Props) {
 
   const personSelect=v && <WorkshopPicker label="选择居民" hint="搜索姓名或职业" value={v.id} onChange={setWho}
     options={w.villagers.map(person=>({
-      id:person.id, name:person.name, detail:roleLabel(person.role), icon:<ResidentArt person={person}/>,
+      id:person.id, name:person.name, detail:roleLabel(person.role), icon:<ResidentArt person={person} era={residentEra(w,person)}/>,
     }))}/>;
   const pairSelect=b && <WorkshopPicker label="另一位居民" hint="搜索姓名或关系" value={b.id} onChange={setOther}
     options={others.map(person=>({
       id:person.id, name:person.name, detail:relationship(w,v,person), keywords:roleLabel(person.role),
-      icon:<ResidentArt person={person}/>,
+      icon:<ResidentArt person={person} era={residentEra(w,person)}/>,
     }))}/>;
   const petSelect=pet && <WorkshopPicker label="选择宠物" hint="搜索宠物或主人" value={pet.id} onChange={setPetId}
     options={w.pets.map(p=>({

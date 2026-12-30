@@ -1,3 +1,6 @@
+import { finishDuty, returnForDusk, startDuty } from './eraLife';
+import { localEra, toolSpeed } from './evolution';
+import { extensions, frontierLevel } from './frontier';
 import { startTownVisit } from './town';
 import { tickCrisis } from './crisis';
 import { atBridge, hazards, production, workSuspended } from './hazards';
@@ -151,6 +154,7 @@ function stepVillagerMovement(world: WorldState, v: Villager, dt: number): boole
         : v.stage === 'child'
           ? 1.55
           : 1.38;
+  if (v.task === 'deliver' && v.carrying) speed *= toolSpeed(world);
   if (v.illness !== 'none') speed *= 0.6;
   if (curTile) {
     if (curTile.roadLevel === 2 || curTile.bridge) speed *= 1.3;
@@ -341,6 +345,7 @@ function resourceTiles(world: WorldState) {
 
 function updateVillagers(world: WorldState, dt: number): void {
   const night = isNightHour(world.timeOfDay);
+  const efficiency = toolSpeed(world);
   const suspended = workSuspended(world);
   const incident = world.crisis.active;
   const activeLandSites = suspended ? [] : world.buildings.filter((b) => b.progress < 1 && b.kind !== 'sky_wonder');
@@ -388,10 +393,16 @@ function updateVillagers(world: WorldState, dt: number): void {
       v.health = Math.min(100, v.health + dt * 0.8);
     }
 
+    if (v.task === 'duty' && (incident || v.illness !== 'none' || burningTile || activeBeast)) finishDuty(world,v,true);
+    if (v.task !== 'duty' && v.duty) delete v.duty;
     const arrived = stepVillagerMovement(world, v, dt);
     if (!arrived) continue;
 
-    v.taskTimer -= dt;
+    v.taskTimer -= dt * (v.task === 'farm' || v.task === 'gather' ? efficiency : 1);
+    if (v.task === 'duty') {
+      if (v.taskTimer <= 0) finishDuty(world,v);
+      continue;
+    }
 
     // 1. Delivering carried resources
     if (v.task === 'deliver' && v.carrying) {
@@ -507,7 +518,7 @@ function updateVillagers(world: WorldState, dt: number): void {
       }
       const masterBonus = v.skillXp >= 100 ? 1.45 : 1;
       const focusBonus = world.pomodoro.active ? 1.85 : 1;
-      site.progress = Math.min(1, site.progress + dt * 0.095 * masterBonus * focusBonus);
+      site.progress = Math.min(1, site.progress + dt * 0.095 * masterBonus * focusBonus * efficiency);
       if (!site.builtBy.includes(v.name)) site.builtBy.push(v.name);
 
       if (Math.random() < dt * 3) {
@@ -768,6 +779,8 @@ function updateVillagers(world: WorldState, dt: number): void {
       }
     }
 
+    if (v.stage === 'child' && !burningTile && !activeBeast && world.timeOfDay >= 8 &&
+        world.timeOfDay < 16 && world.era >= 5 && startDuty(world,v)) continue;
     if (v.stage === 'child' && world.timeOfDay >= 8 && world.timeOfDay < 16 &&
         !burningTile && !activeBeast && Math.random() < .3 && startTownVisit(world, v)) continue;
 
@@ -812,6 +825,9 @@ function updateVillagers(world: WorldState, dt: number): void {
       continue;
     }
 
+    // The last trip home takes priority over optional work and social calls.
+    if (!burningTile && !activeBeast && returnForDusk(world,v)) continue;
+
     // D. Visit docked merchant ship!
     if (world.merchantShip?.state === 'docked' && Math.random() < 0.28) {
       const dock = world.buildings.find((b) => b.kind === 'dock');
@@ -849,31 +865,52 @@ function updateVillagers(world: WorldState, dt: number): void {
       }
     }
 
+    const homeBuilding = v.homeId
+      ? world.buildings.find((b) => b.id === v.homeId && b.progress >= 1) ?? null
+      : null;
+    const homeFrontier = homeBuilding ? tileAt(world, homeBuilding.gx, homeBuilding.gy)?.frontier : undefined;
+
     // D2. Gather around active neighborhood event (outdoor cinema, BBQ stall, river lanterns, concert, steam expo)!
-    if (world.activeEvent && Math.random() < 0.42) {
+    // Prioritize locals from the hosting neighborhood so other districts don't empty out.
+    if (world.activeEvent) {
       const ev = world.activeEvent;
-      const ox = Math.max(5, Math.min(world.gridW - 6, Math.round(ev.gx + (Math.random() - 0.5) * 3)));
-      const oy = Math.max(5, Math.min(world.gridH - 6, Math.round(ev.gy + (Math.random() - 0.5) * 3)));
-      const ot = tileAt(world, ox, oy);
-      if (ot && ot.unlocked && ot.terrain !== 'water' && !ot.buildingId) {
-        v.task = 'event_hangout';
-        v.taskTimer = 7.5;
-        v.thought = `听说正在办「${ev.title}」，赶紧过去凑个热闹！`;
-        assignWalkTo(world, v, ox, oy);
-        continue;
+      const localToEvent = v.neighborhood === ev.neighborhood || homeFrontier === ev.neighborhood;
+      if (Math.random() < (localToEvent ? 0.62 : 0.22)) {
+        const ox = Math.max(5, Math.min(world.gridW - 6, Math.round(ev.gx + (Math.random() - 0.5) * 3)));
+        const oy = Math.max(5, Math.min(world.gridH - 6, Math.round(ev.gy + (Math.random() - 0.5) * 3)));
+        const ot = tileAt(world, ox, oy);
+        if (ot && ot.unlocked && ot.terrain !== 'water' && !ot.buildingId) {
+          v.task = 'event_hangout';
+          v.taskTimer = 7.5;
+          v.thought = `听说正在办「${ev.title}」，赶紧过去凑个热闹！`;
+          assignWalkTo(world, v, ox, oy);
+          continue;
+        }
       }
     }
 
     if (!burningTile && !activeBeast && startEvening(world, v)) continue;
+    if (!burningTile && !activeBeast && !incident && v.lastDutyDay !== world.dayCount &&
+        world.resources.food >= 16 && (!activeLandSites.length || (v.role !== 'engineer' && v.role !== 'builder')) &&
+        Math.random() < .23 && startDuty(world,v)) continue;
 
-    if (v.stage === 'elder' && !burningTile && !activeBeast && Math.random() < .42 && startTownVisit(world, v)) continue;
+    if (v.stage === 'elder' && !burningTile && !activeBeast && Math.random() < .56 && startTownVisit(world, v)) continue;
 
-    // E. Elders mentor around library/fountain instead of heavy manual labor
+    // E. Elders mentor around their own district's teahouse/hall/library/fountain instead of all crowding the old core
     if (v.stage === 'elder') {
-      const spot =
-        world.buildings.find((b) => b.kind === 'library' && b.progress >= 1) ??
-        world.buildings.find((b) => b.kind === 'fountain' && b.progress >= 1) ??
-        hub;
+      const anchor = homeBuilding ?? v;
+      const elderSpots = world.buildings.filter(
+        (b) =>
+          b.progress >= 1 &&
+          !b.burning &&
+          (b.kind === 'teahouse' || b.kind === 'town_hall' || b.kind === 'library' || b.kind === 'fountain' || b.kind === 'inn'),
+      );
+      const localSpots = elderSpots.filter((b) => tileAt(world, b.gx, b.gy)?.frontier === homeFrontier);
+      const spotPool = localSpots.length > 0 ? localSpots : elderSpots;
+      spotPool.sort(
+        (a, b) => Math.hypot(a.gx - anchor.gx, a.gy - anchor.gy) - Math.hypot(b.gx - anchor.gx, b.gy - anchor.gy),
+      );
+      const spot = spotPool[0] ?? hub;
       if (spot) {
         const adj = findAdjacentWalkable(world, spot.gx, spot.gy);
         v.task = 'warm';
@@ -895,14 +932,23 @@ function updateVillagers(world: WorldState, dt: number): void {
       continue;
     }
 
-    // G. Guard night patrol around watchtower / village perimeter
+    // G. Guard patrol across watchtowers, town halls, and opened outer districts
     if (v.role === 'guard' && (night || Math.random() < 0.45)) {
-      const tower = world.buildings.find((b) => b.kind === 'watchtower' && b.progress >= 1) ?? hub;
-      if (tower) {
-        const adj = findAdjacentWalkable(world, tower.gx, tower.gy);
+      const posts: Array<{ gx: number; gy: number }> = world.buildings
+        .filter((b) => b.progress >= 1 && (b.kind === 'watchtower' || b.kind === 'town_hall'))
+        .map((b) => ({ gx: b.gx, gy: b.gy }));
+      for (const site of extensions) {
+        if (world.tiles[site.y * world.gridW + site.x]?.frontier === site.id) {
+          posts.push({ gx: site.x, gy: site.y });
+        }
+      }
+      const patrolTarget =
+        posts.length > 0 ? posts[Math.floor(Math.random() * posts.length)] : hub;
+      if (patrolTarget) {
+        const adj = findAdjacentWalkable(world, patrolTarget.gx, patrolTarget.gy);
         v.task = 'patrol';
         v.taskTimer = 5;
-        v.thought = '手握火把巡逻镇口，绝不让野狼靠近半步。';
+        v.thought = '手握火把巡逻街巷，绝不让野狼靠近半步。';
         assignWalkTo(world, v, adj.gx, adj.gy);
         continue;
       }
@@ -923,6 +969,7 @@ function updateVillagers(world: WorldState, dt: number): void {
       if (herb) {
         const adj = findAdjacentWalkable(world, herb.gx, herb.gy);
         v.task = 'gather';
+        v.gatherTool = 'gardening';
         v.targetTile = { gx: herb.gx, gy: herb.gy };
         v.taskTimer = 3.0;
         v.thought = '去林边采些新鲜草药备在医馆里。';
@@ -936,6 +983,7 @@ function updateVillagers(world: WorldState, dt: number): void {
       if (rock) {
         const adj = findAdjacentWalkable(world, rock.gx, rock.gy);
         v.task = 'gather';
+        v.gatherTool = 'pick';
         v.targetTile = { gx: rock.gx, gy: rock.gy };
         v.taskTimer = 3.2;
         assignWalkTo(world, v, adj.gx, adj.gy);
@@ -948,6 +996,7 @@ function updateVillagers(world: WorldState, dt: number): void {
       if (tree && Math.random() < 0.68) {
         const adj = findAdjacentWalkable(world, tree.gx, tree.gy);
         v.task = 'gather';
+        v.gatherTool = 'axe';
         v.targetTile = { gx: tree.gx, gy: tree.gy };
         v.taskTimer = 3.0;
         assignWalkTo(world, v, adj.gx, adj.gy);
@@ -969,6 +1018,24 @@ function updateVillagers(world: WorldState, dt: number): void {
       nearbyPet.affection = Math.min(100, nearbyPet.affection + 8);
       if (!nearbyPet.bubble) nearbyPet.bubble = { text: nearbyPet.species === 'cat' ? '呼噜~❤' : '汪!❤', ttl: 2.2 };
       v.thought = `在路边遇到了可爱的「${nearbyPet.name}」，蹲下来陪它玩一会儿！`;
+      continue;
+    }
+
+    // I0. Return pull: residents who drifted far from their home district gravitate
+    // back to their own neighborhood streets & shops instead of getting stranded in the old core.
+    if (
+      homeBuilding &&
+      !burningTile &&
+      !activeBeast &&
+      Math.hypot(homeBuilding.gx - v.gx, homeBuilding.gy - v.gy) > 18 &&
+      Math.random() < 0.55
+    ) {
+      if (startTownVisit(world, v, { preferDistrict: homeFrontier })) continue;
+      const adj = findAdjacentWalkable(world, homeBuilding.gx, homeBuilding.gy);
+      v.task = 'wander';
+      v.taskTimer = 3.2;
+      v.thought = '在外面逛了一圈，回自家街坊这边溜达溜达。';
+      assignWalkTo(world, v, adj.gx, adj.gy);
       continue;
     }
 
@@ -999,7 +1066,8 @@ function updateVillagers(world: WorldState, dt: number): void {
       continue;
     }
 
-    if (!burningTile && !activeBeast && Math.random() < .32 && startTownVisit(world, v)) continue;
+    const townVisitChance = frontierLevel(world) > 0 ? 0.48 : 0.32;
+    if (!burningTile && !activeBeast && Math.random() < townVisitChance && startTownVisit(world, v)) continue;
 
     // I2. Personal hobby session (fishing, music busking, painting, baking, stargazing, gardening)!
     if (Math.random() < (night && v.hobby === 'stargazing' ? 0.55 : 0.24)) {
@@ -1042,9 +1110,21 @@ function updateVillagers(world: WorldState, dt: number): void {
       }
     }
 
+    // Evening neighborhood wind-down (works even when time is pinned to dusk e.g. 18:06)
+    const evening = world.timeOfDay >= 18 && world.timeOfDay < 22.5;
+    if (evening && homeBuilding && !burningTile && !activeBeast && Math.random() < 0.42) {
+      if (startTownVisit(world, v, { preferDistrict: homeFrontier })) continue;
+      const adj = findAdjacentWalkable(world, homeBuilding.gx, homeBuilding.gy);
+      v.task = 'wander';
+      v.taskTimer = 4.5;
+      v.thought = '傍晚灯火亮起来了，回自家街口吹吹晚风。';
+      assignWalkTo(world, v, adj.gx, adj.gy);
+      continue;
+    }
+
     if (night) {
       const lateNight = world.timeOfDay >= 22.5 || world.timeOfDay < 5.0;
-      const home = v.homeId ? world.buildings.find((b) => b.id === v.homeId && b.progress >= 1) : null;
+      const home = homeBuilding;
       if (lateNight && home && v.role !== 'guard' && v.hobby !== 'stargazing' && Math.random() < 0.62) {
         const adj = findAdjacentWalkable(world, home.gx, home.gy);
         v.task = 'warm';
@@ -1053,12 +1133,23 @@ function updateVillagers(world: WorldState, dt: number): void {
         assignWalkTo(world, v, adj.gx, adj.gy);
         continue;
       }
-      if (hub && Math.random() < 0.55) {
-        const adj = findAdjacentWalkable(world, hub.gx, hub.gy);
-        v.task = 'warm';
-        v.taskTimer = 5.5;
-        assignWalkTo(world, v, adj.gx, adj.gy);
-        continue;
+      if (Math.random() < 0.55) {
+        const warmSpot =
+          (homeFrontier
+            ? world.buildings.find(
+                (b) =>
+                  b.progress >= 1 &&
+                  (b.kind === 'inn' || b.kind === 'teahouse' || b.kind === 'town_hall') &&
+                  tileAt(world, b.gx, b.gy)?.frontier === homeFrontier,
+              ) ?? home
+            : hub) ?? hub;
+        if (warmSpot) {
+          const adj = findAdjacentWalkable(world, warmSpot.gx, warmSpot.gy);
+          v.task = 'warm';
+          v.taskTimer = 5.5;
+          assignWalkTo(world, v, adj.gx, adj.gy);
+          continue;
+        }
       }
     }
 
@@ -1091,6 +1182,17 @@ export function nearbyWater(world: WorldState, gx: number, gy: number) {
 
 const wildlifeCheck = new WeakMap<WorldState, number>();
 function backfillWildlife(world: WorldState) {
+  const era = localEra(world,1);
+  for (const kind of ['ox','horse'] as const) {
+    if (era < (kind === 'ox' ? 2 : 3) || world.wildlife.some(a => a.kind === kind)) continue;
+    const site = world.buildings.find(b => b.progress >= 1 &&
+      (kind === 'ox' ? b.kind === 'farm' : b.kind === 'storehouse' || b.kind === 'market'));
+    if (!site) continue;
+    const pasture = world.tiles.find(t => t.unlocked && t.terrain === 'grass' && !t.buildingId && !t.resource &&
+      Math.hypot(t.gx-site.gx,t.gy-site.gy) <= 4 && !t.roadLevel);
+    if (pasture) world.wildlife.push({id:kind+'_'+site.id, kind, gx:pasture.gx, gy:pasture.gy, z:0,
+      vx:.21, vy:0, phase:0, color:'#ab6c3d'});
+  }
   // Backfill cozy micro-fauna (ducks, forest deer, river koi, chickens, squirrels, heron) for legacy saves too
   let duckCount = 0;
   let deerCount = 0;
@@ -1252,7 +1354,7 @@ function updateWildlife(world: WorldState, dt: number) {
     } else if (w.kind === 'butterfly' || w.kind === 'firefly') {
       w.gx = Math.max(4, Math.min(world.gridW - 4, w.gx + Math.sin(w.phase * 0.9) * 0.4 * dt));
       w.gy = Math.max(4, Math.min(world.gridH - 4, w.gy + Math.cos(w.phase * 0.7) * 0.4 * dt));
-    } else if (w.kind === 'sheep') {
+    } else if (w.kind === 'sheep' || w.kind === 'ox' || w.kind === 'horse') {
       // Construction or planting can occupy the pasture while a sheep rests.
       const standing = tileAt(world, w.gx, w.gy);
       if (standing?.buildingId || standing?.resource || standing?.terrain !== 'grass') {
