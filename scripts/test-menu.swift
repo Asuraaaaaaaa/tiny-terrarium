@@ -224,6 +224,23 @@ private final class MenuProbe: NSObject, WKScriptMessageHandler {
                 print("OK · resident portraits, keyboard navigation, search and cancel")
             }
         }
+        try await js("workClick('延时影集')")
+        try await expectJS("Current tribe album", """
+            document.querySelector('.timelapse-modal .panel-title')?.textContent.includes(workWorld().tribeName)
+            && !!document.querySelector('.timelapse-modal .icon-btn.active:not(:disabled)')
+            """)
+        try await js("document.querySelector('.timelapse-modal .icon-btn.active').click()")
+        try await expectJS("Local photo", """
+            document.querySelector('.timelapse-img')?.naturalWidth === 512 &&
+            document.querySelector('.timelapse-caption')?.textContent.includes('手动留影')
+            """)
+        try await js("document.querySelector('[aria-label=清空本部落相册]').click()")
+        try await expectJS("Confirm before clearing", "!!document.querySelector('.timelapse-img')")
+        try await js("document.querySelector('[aria-label=关闭延时影集]').click()")
+        try await expectJS("Back to workshop", "!!document.querySelector('.work-dock')")
+        try await js("if (!document.querySelector('.work-sheet[aria-label=时光留影]')) workClick('时光留影')")
+        try await expectJS("Viewpoints available", "!!document.querySelector('.work-sheet[aria-label=时光留影]')")
+        print("OK · active album, manual capture and clear confirmation")
         try await js("workClick('存机位 1')")
         try await expectJS("Save viewpoint", "!!workWorld().viewpoints?.[0]?.zoom")
         try await js("workClick('自然造景')")

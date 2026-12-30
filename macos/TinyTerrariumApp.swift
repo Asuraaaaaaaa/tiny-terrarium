@@ -109,6 +109,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     private var isInteractive = false
     private var selectedScreenIndex = 0
+    private var selectedScreenNumber: NSNumber?
+    private func screenNumber(_ screen: NSScreen) -> NSNumber? {
+        screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+    }
     private lazy var controls = TerrariumMenu(system: { [unowned self] in
         TerrariumMenu.System(interactive: self.isInteractive, dualDisplay: self.dualDisplayEnabled,
             launchAtLogin: SMAppService.mainApp.status == .enabled,
@@ -302,6 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     private func setupWindowAndWebView() {
         let screen = targetScreen()
+        selectedScreenNumber = screenNumber(screen)
         let window = TerrariumWindow(
             contentRect: screen.frame,
             styleMask: [.borderless],
@@ -536,7 +541,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private func pushSafeAreaInsets(for screen: NSScreen) {
         let safeTop = max(36, Int(screen.frame.maxY - screen.visibleFrame.maxY))
         let safeBottom = max(0, Int(screen.visibleFrame.minY - screen.frame.minY))
-        evalJS("document.documentElement.style.setProperty('--safe-top', '\(safeTop)px'); document.documentElement.style.setProperty('--safe-bottom', '\(safeBottom)px');")
+        evalJS("window.dispatchEvent(new Event('resize')); document.documentElement.style.setProperty('--safe-top', '\(safeTop)px'); document.documentElement.style.setProperty('--safe-bottom', '\(safeBottom)px');")
     }
 
     private func selectScreen(_ index: Int) {
@@ -545,19 +550,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         teardownSecondaryWindow()
         selectedScreenIndex = index
         let screen = targetScreen()
+        selectedScreenNumber = screenNumber(screen)
         window.setFrame(screen.frame, display: true)
         pushSafeAreaInsets(for: screen)
     }
 
     @objc private func handleScreenParametersChanged() {
-        if selectedScreenIndex >= NSScreen.screens.count {
+        // Screen order can change when the menu bar moves or a monitor reconnects.
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return }
+        if let number = selectedScreenNumber {
+            selectedScreenIndex = screens.firstIndex { screenNumber($0) == number } ?? 0
+        } else if !screens.indices.contains(selectedScreenIndex) {
             selectedScreenIndex = 0
         }
-        if NSScreen.screens.count < 2 {
+        selectedScreenNumber = screenNumber(screens[selectedScreenIndex])
+        if screens.count < 2 {
             dualDisplayEnabled = false
             teardownSecondaryWindow()
         } else if dualDisplayEnabled {
-            setupSecondaryDisplayIfNeeded()
+            // Moving the existing window keeps its tour and decoded illustration cache.
+            if let host = secondaryWindow, let page = secondaryWebView {
+                host.setFrame(screens[selectedScreenIndex == 0 ? 1 : 0].frame, display: true)
+                page.evaluateJavaScript("window.dispatchEvent(new Event('resize'))", completionHandler: nil)
+            } else {
+                setupSecondaryDisplayIfNeeded()
+            }
         }
         let screen = targetScreen()
         window.setFrame(screen.frame, display: true)

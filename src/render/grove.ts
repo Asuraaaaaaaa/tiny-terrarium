@@ -71,14 +71,26 @@ export function drawGrove(ctx: CanvasRenderingContext2D, w: WorldState, tile: Ti
   if (tree && !snow && r.growth >= .8 && !tile.garden && !r.burning &&
       (tile.protectedPark || (tile.terrain === 'grass' && seed % 5 === 0))) {
     const era = localEra(w,1);
-    if (era >= 2) {
+    if (era >= 2 && w.season!=='winter') {
       ctx.save();
-      const fruit = era === 7 ? '#b8ffff' : w.season === 'autumn' ? '#eb6936' : '#ffd681';
+      const blossom=w.season==='spring';
+      const fruit = blossom ? '#fff0df' : era === 7 ? '#b8ffff' : w.season === 'autumn' ? '#eb6936' : '#ffd681';
       for (let i=0; i<5; i++) {
         const u = x+Math.cos(seed+i*2.34)*width*.24;
         const v = y-height*(.48+.21*Math.sin(i*4.2+seed));
         ctx.fillStyle = era === 7 ? '#4fcae79a' : '#82392782';
         ctx.beginPath(); ctx.arc(u,v,2.08*s,0,Math.PI*2); ctx.fill();
+        if (blossom) {
+          ctx.fillStyle='#ffa9af';
+          for (let j=0;j<5;j++) {
+            ctx.beginPath();
+            ctx.arc(u+Math.cos(j*1.257)*1.55*s,v+Math.sin(j*1.257)*1.55*s,1.25*s,0,Math.PI*2);
+            ctx.fill();
+          }
+        } else if (w.season==='autumn' && !canopyOnly) {
+          ctx.fillStyle=i%2?'#df7234':'#ffb932';
+          ctx.beginPath(); ctx.ellipse(u,y+Math.cos(seed+i)*3*s,2*s,.85*s,i,0,Math.PI*2); ctx.fill();
+        }
         ctx.fillStyle = fruit;
         ctx.beginPath(); ctx.arc(u,v-.55*s,1.42*s,0,Math.PI*2); ctx.fill();
       }

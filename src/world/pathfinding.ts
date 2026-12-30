@@ -1,5 +1,5 @@
 import { tileAt } from './mapGen';
-import type { Tile, WorldState } from './types';
+import type { Tile, Villager, WorldState } from './types';
 
 export interface GridPoint {
   gx: number;
@@ -12,6 +12,24 @@ export function isWalkable(tile: Tile | null, allowTargetId?: string | null): bo
   if (tile.terrain === 'water' && !tile.bridge) return false;
   if (tile.buildingId && tile.buildingId !== allowTargetId) return false;
   return true;
+}
+
+// A* may end at the nearest accessible bank. Jobs, visits and trips home
+// require a complete route. An empty array means we are already there.
+export function routeTo(w: WorldState, start: GridPoint, goal: GridPoint) {
+  if (!isWalkable(tileAt(w,goal.gx,goal.gy))) return;
+  if (Math.round(start.gx) === goal.gx && Math.round(start.gy) === goal.gy) return [];
+  const path = findPath(w,start.gx,start.gy,goal.gx,goal.gy);
+  const last = path.at(-1);
+  return last?.gx === goal.gx && last.gy === goal.gy ? path : undefined;
+}
+
+export function reserved(w: WorldState, v: Villager | undefined, door: GridPoint) {
+  return w.villagers.some(other => {
+    if (other === v) return false;
+    const goal = other.path.at(-1) ?? other;
+    return Math.round(goal.gx) === door.gx && Math.round(goal.gy) === door.gy;
+  });
 }
 
 // Reusable scratch buffers to eliminate 5x TypedArray allocations per A* call.

@@ -1,3 +1,4 @@
+import { setActorCacheBudget } from './actorPaint';
 import { localEra, residentEra } from '../world/evolution';
 import { course, vesselPosition } from './voyageCourse';
 import { portsClosed } from '../world/hazards';
@@ -95,6 +96,7 @@ export class Archipelago {
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
     const s = camera.scale, time = active.elapsed;
+    setActorCacheBudget((economy ? 12 : 24) * 1024 * 1024);
     const atmo = sampleAtmosphere(active.timeOfDay, active.weather === 'rain' || active.weather === 'storm');
     const night = atmo.nightFactor;
     ctx.save();
@@ -184,11 +186,13 @@ export class Archipelago {
         const visiting = world !== active && !economy;
         for (const v of world.villagers) {
           const pos = place(v);
+          if (pos.x < -50 || pos.y < -50 || pos.x > width+50 || pos.y > height+50) continue;
           const pose = visiting ? { ...v, path: [], animPhase: v.animPhase + time * 2.6 } : v;
           drawVillager(ctx, pose, pos.x, pos.y, localScale, false, residentEra(world,v), false, 'none', localEra(world,0));
         }
         for (const pet of world.pets) {
           const pos = place(pet);
+          if (pos.x < -50 || pos.y < -50 || pos.x > width+50 || pos.y > height+50) continue;
           const pose = visiting ? { ...pet, targetGx: pet.gx, targetGy: pet.gy, phase: pet.phase + time * 2 } : pet;
           drawPet(ctx, pose, pos.x, pos.y, localScale, false, localEra(world,1));
         }

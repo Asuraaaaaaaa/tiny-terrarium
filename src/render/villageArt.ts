@@ -1,7 +1,9 @@
 import { drawFacility } from './eraFacilities';
 import { buildingEra } from '../world/evolution';
 import { stamp } from './actorPaint';
-import { marketOpen, bridalFlowers } from '../world/rituals';
+import { conditions } from '../world/seasons';
+import { plot, damage } from './seasonDetails';
+import { bridalFlowers } from '../world/rituals';
 import { tileAt } from '../world/mapGen';
 import type { Building, BuildingKind, Pet, VillagerRole, WorldState } from '../world/types';
 import { type CourtyardDetailKind, drawCourtyardDetail } from './courtyardDetails';
@@ -73,7 +75,7 @@ function pickCourtyardProps(w: WorldState, b: Building, seed: number): YardSlot[
     return out;
   }
   if (b.kind === 'market') {
-    if (marketOpen(w)) out.push({ kind: 'awning_stall', dx: .42, dy: 2 });
+    if (conditions(w).stalls>0) out.push({ kind: 'awning_stall', dx: .42, dy: 2 });
     else out.push({ sheet: 'props', idx: 4, dx: .44, dy: 2, w: 12 });
     out.push({ kind: 'signpost', dx: -0.44, dy: 2 });
     return out;
@@ -456,9 +458,17 @@ export function drawVillageBuilding(
     }
   }
   if (b.kind === 'windmill' && b.millDrive === 'water') paddles(ctx, -width/2, top, width, height, time, index);
+  if (b.kind==='farm' && !snowCovered) plot(ctx,w,b,width,bottom);
+  if (b.scar) damage(ctx,w,b,width,bottom);
   const yardProps = pickCourtyardProps(w, b, seed);
   for (const yp of yardProps) {
-    if (yp.kind) {
+    if (yp.kind==='awning_stall' && b.kind==='market') {
+      ctx.save();
+      ctx.translate(width*yp.dx,bottom+yp.dy);
+      ctx.scale(1,.12+.88*conditions(w).stalls);
+      drawCourtyardDetail(ctx,yp.kind,0,0,time,snowCovered,light.nightFactor);
+      ctx.restore();
+    } else if (yp.kind) {
       drawCourtyardDetail(ctx, yp.kind, width * yp.dx, bottom + yp.dy, time, snowCovered, light.nightFactor);
     } else if (yp.sheet && yp.idx !== undefined) {
       const detail = getSprite(yp.sheet, yp.idx);

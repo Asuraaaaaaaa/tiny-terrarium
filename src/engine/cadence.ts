@@ -7,7 +7,7 @@ export const qualities: Record<WallpaperQuality, { label: string; description: s
   quiet: { label: '极省', description: '静景每秒 1 帧，简化光效，模拟照常推进' },
 };
 
-const interactive = { fps: 60, idle: 60, busy: 60, maxRatio: 2, pixels: Infinity };
+const interactive = { fps: 60, idle: 60, busy: 60, maxRatio: 2, pixels: 12_000_000 };
 // A stationary camera still shows residents, boats and water in motion. Keep
 // the frame budget independent of population and of the selected camera mode.
 const high = { fps: 30, idle: 30, busy: 30, maxRatio: 2, pixels: 7_200_000 };

@@ -164,30 +164,31 @@ function countComplete(world: WorldState, kind: BuildingKind, minLevel = 1): num
   return world.buildings.filter((b) => b.kind === kind && b.progress >= 1 && b.level >= minLevel).length;
 }
 
-export function evaluateEraProgress(world: WorldState): void {
-  const houses = world.buildings.filter((b) => b.kind === 'house' && b.progress >= 1);
-  const lv2 = houses.filter((h) => h.level >= 2).length;
-  const lv3 = houses.filter((h) => h.level >= 3).length;
-  const lv4 = houses.filter((h) => h.level >= 4).length;
-  const lv5 = houses.filter((h) => h.level >= 5).length;
-  const lv6 = houses.filter((h) => h.level >= 6).length;
-
-  let nextEra: EraId = world.era;
-  if (world.era === 1 && houses.length >= 2 && (countComplete(world, 'farm') >= 1 || countComplete(world, 'storehouse') >= 1)) {
-    nextEra = 2;
-  } else if (world.era === 2 && lv2 >= 2 && world.unlockedZones.includes('east_farmland') && countComplete(world, 'quarry') >= 1) {
-    nextEra = 3;
-    unlockIslandZone(world, 'north_highland');
-  } else if (world.era === 3 && lv3 >= 3 && countComplete(world, 'fountain') >= 1 && (countComplete(world, 'windmill') >= 1 || countComplete(world, 'market') >= 1)) {
-    nextEra = 4;
-  } else if (world.era === 4 && lv4 >= 2 && countComplete(world, 'clocktower') >= 1 && countComplete(world, 'library') >= 1) {
-    nextEra = 5;
-  } else if (world.era === 5 && lv5 >= 2 && countComplete(world, 'steam_works') >= 1 && countComplete(world, 'balloon_port') >= 1) {
-    nextEra = 6;
-    unlockIslandZone(world, 'sky_isle');
-  } else if (world.era === 6 && lv6 >= 2 && countComplete(world, 'sky_wonder', 2) >= 1) {
-    nextEra = 7;
+// Use the same milestones in the almanac and the simulation. Only completed
+// buildings count, including the second construction stage of the sky wonder.
+export function eraGoals(w: WorldState) {
+  const goal = (title:string, current:number, required=1) =>
+    ({title,current,required,done:current>=required});
+  const built = (title:string,...kinds:BuildingKind[]) =>
+    goal(title,Math.min(1,kinds.reduce((n,k)=>n+countComplete(w,k),0)));
+  const houses = (level:number,total=2) =>
+    goal(level===1?'建成住宅':level+' 级及以上住宅',countComplete(w,'house',level),total);
+  switch (w.era) {
+    case 1: return [houses(1),built('麦田或物资仓库','farm','storehouse')];
+    case 2: return [houses(2),goal('开通东岸农田',Number(w.unlockedZones.includes('east_farmland'))),built('岩崖采石场','quarry')];
+    case 3: return [houses(3,3),built('喷泉','fountain'),built('风车磨坊或市集','windmill','market')];
+    case 4: return [houses(4),built('小镇钟楼','clocktower'),built('图书馆','library')];
+    case 5: return [houses(5),built('蒸汽齿轮工坊','steam_works'),built('热气球泊塔','balloon_port')];
+    case 6: return [houses(6),goal('浮空星轨奇观达到 2 级',countComplete(w,'sky_wonder',2))];
+    case 7: return [];
   }
+}
+
+export function evaluateEraProgress(world: WorldState): void {
+  if (world.era===7 || !eraGoals(world).every(goal=>goal.done)) return;
+  const nextEra = (world.era+1) as EraId;
+  if (nextEra===3) unlockIslandZone(world,'north_highland');
+  if (nextEra===6) unlockIslandZone(world,'sky_isle');
 
   if (nextEra > world.era) {
     beginTransition(world, nextEra);

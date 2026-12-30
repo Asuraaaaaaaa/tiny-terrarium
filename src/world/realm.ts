@@ -329,6 +329,26 @@ export function createFreshRealm(timeMode: TimeMode = 'realtime', existingPrimar
   return { realm, activeWorld };
 }
 
+// Each neighbour already holds a complete JSON string. Quoting that string
+// again dominates large realm saves. Cache only its escaped form: ports may
+// edit worldJson in place, and the outer clock can change independently.
+const quotedWorlds = new WeakMap<RealmTribeSlot,{raw:string; quoted:string}>();
+
+function encodeRealm({tribes,...realm}: RealmState): string {
+  const slots = tribes.map(slot => {
+    if (slot.id === realm.activeTribeId) return JSON.stringify(slot);
+    const {worldJson,...summary} = slot;
+    let cache = quotedWorlds.get(slot);
+    if (!cache || cache.raw !== worldJson) {
+      cache = {raw:worldJson,quoted:JSON.stringify(worldJson)};
+      quotedWorlds.set(slot,cache);
+    }
+    // Only splice complete JSON tokens, never unquoted user data.
+    return JSON.stringify(summary).slice(0,-1) + ',"worldJson":' + cache.quoted + '}';
+  });
+  return JSON.stringify(realm).slice(0,-1) + ',"tribes":[' + slots.join(',') + ']}';
+}
+
 export function serializeRealm(realm: RealmState, currentWorld: WorldState): string {
   const updatedTribes = realm.tribes.map((slot) =>
     slot.id === currentWorld.tribeId ? summarizeWorldSlot(currentWorld, slot.mapX, slot.mapY) : slot,
@@ -343,7 +363,7 @@ export function serializeRealm(realm: RealmState, currentWorld: WorldState): str
     seaBookmarks: realm.seaBookmarks,
     seaStay: realm.seaStay,
   };
-  return JSON.stringify(payload);
+  return encodeRealm(payload);
 }
 
 export function persistRealm(realm: RealmState, currentWorld: WorldState, inMemoryOnly = false, checkpoint = false): boolean {
@@ -357,8 +377,8 @@ export function persistRealm(realm: RealmState, currentWorld: WorldState, inMemo
   realm.activeTribeId = currentWorld.tribeId;
 
   if (inMemoryOnly || (typeof window !== 'undefined' && window.__DISK_STORE__ === 'secondary')) return true;
-  const json = JSON.stringify(realm);
   try {
+    const json = encodeRealm(realm);
     // A native realm can exceed WebKit's quota. Leave browser storage for the timelapse.
     if (typeof window !== 'undefined' && window.__DISK_STORE__ === 'primary') {
       const bridge = getNativeBridge();

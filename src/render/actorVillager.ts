@@ -1,3 +1,4 @@
+import { activity } from '../world/outings';
 import type { EraId, Villager } from '../world/types';
 import { CYCLE, fill, line, oval, selection, shade, shadow, stamp, stroke, tone, type Brush } from './actorPaint';
 import { handProp, parasol, propFor, type Prop } from './actorProps';
@@ -137,12 +138,22 @@ function figure(c: Brush, v: Villager, look: Attire, rain: boolean, tool: Prop, 
   const working = !walking && ((task === 'duty' && (tool === 'hammer' || tool === 'wrench' || tool === 'gardening')) || task === 'respond' || task === 'build' || task === 'gather' || task === 'farm' || task === 'pet_care');
   const powered = working && tools >= 6 && (tool === 'axe' || tool === 'hoe' || tool === 'hammer' || tool === 'pick');
   const bow = powered ? .5 + wave*.085 : petting ? .66 + wave * .12 : working ? .48 + wave*.28 : mourning ? .31 : stage === 'elder' ? .23 : running ? .25 : walking ? .11 : .03;
-  const bendY = petting ? 3.2 : working ? 1.32 + wave * (powered ? .26 : 1) : 0;
+  const seated = !walking && activity(v)==='shade';
+  const bendY = seated ? 5.9 : petting ? 3.2 : working ? 1.32 + wave * (powered ? .26 : 1) : 0;
   const hip = -11.43 + (walking ? .51*Math.cos(t*2) : 0) + bendY;
   const sx = Math.sin(bow) * 7.52;
   const sy = hip - Math.cos(bow) * 7.35 - (walking ? 0 : wave*.19);
   const swing = walking ? -stride * Math.cos(t) : .28 * wave;
   shadow(c,6.1);
+  if (seated) {
+    oval(c,'#664936',-1,-3.1,3.6,3);
+    oval(c,'#d2a471',-1,-5.4,3.7,1.25);
+  }
+  if (!walking && activity(v)==='family' && stage==='child') {
+    oval(c,'#ef7945',6,-4-Math.abs(wave)*6,1.95);
+    oval(c,'#ffdb90',5.4,-4.7-Math.abs(wave)*6,.65);
+    c.translate(0,-Math.max(0,wave)*2);
+  }
   if (task === 'celebrate' && !walking) c.translate(0,-Math.max(0,wave)*2.01);
   leg(c,hip,(t+Math.PI)%CYCLE,false,stride,look,v.skinColor,task === 'skate');
   leg(c,hip,t,true,stride,look,v.skinColor,task === 'skate');
@@ -219,7 +230,7 @@ export function drawVillager(
   const tool = propFor(v,weddingRole,walking);
   const seed = figureSeed(v);
   const s = scale * (v.stage === 'child' ? .71 : v.stage === 'elder' ? .96 : .98 + (seed%5)*.009);
-  const key = ['v',weddingRole === 'none' ? era : 0,tools,seed,v.stage,v.role,v.task,walking,tool,v.carrying?.type,v.illness,v.skillXp>=100,
+  const key = ['v',weddingRole === 'none' ? era : 0,tools,seed,v.stage,v.role,v.task,activity(v),walking,tool,v.carrying?.type,v.illness,v.skillXp>=100,
     v.tunicColor,v.skinColor,v.hairColor,a.hairStyle,a.outfitStyle,a.accessory,a.accentColor,a.blush,rain,weddingRole].join('|');
   if (isSelected) selection(ctx,sx,sy,scale,8.7);
   const tempo = running ? 2.1 : walking ? (v.stage === 'elder' ? 1.19 : 1.67) : v.task === 'idle' ? .68 : 1.7;

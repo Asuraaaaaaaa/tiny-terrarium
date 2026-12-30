@@ -1,3 +1,4 @@
+import { reserved } from './pathfinding';
 import { deposit } from './resources';
 import { soundEngine } from '../engine/sound';
 import { getActiveNeighborhoods, pushCommunityNews } from './communityNews';
@@ -273,7 +274,7 @@ function pickSpotAroundBuilding(
   ];
   for (const [cx, cy] of candidates) {
     const t = tileAt(world, cx, cy);
-    if (t && t.unlocked && t.terrain !== 'water' && t.terrain !== 'sky_void' && !t.buildingId) {
+    if (t && t.unlocked && t.terrain !== 'water' && t.terrain !== 'sky_void' && !t.buildingId && !reserved(world,undefined,t)) {
       return { gx: cx, gy: cy };
     }
   }

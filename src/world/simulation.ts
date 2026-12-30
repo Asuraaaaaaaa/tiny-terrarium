@@ -1,4 +1,6 @@
-import { finishDuty, returnForDusk, startDuty } from './eraLife';
+import { advanceConditions } from './seasons';
+import { scheduleOuting, checkVisit, wetWeather } from './outings';
+import { entrance, finishDuty, returnForDusk, startDuty } from './eraLife';
 import { localEra, toolSpeed } from './evolution';
 import { extensions, frontierLevel } from './frontier';
 import { startTownVisit } from './town';
@@ -26,7 +28,7 @@ import {
   updateCommunityEvent,
 } from './eventsAndHobbies';
 import { createVillager, getRealtimeHours, resolveNeighborhood, tileAt } from './mapGen';
-import { findPath } from './pathfinding';
+import { findPath, isWalkable, reserved, routeTo } from './pathfinding';
 import { rebuildSkyCrafts } from './persistence';
 import { petAnimalByUser, updatePets } from './pets';
 import { discoverRelic, sendPostcardFromWorld } from './postoffice';
@@ -39,7 +41,7 @@ import {
   healVillager,
   runStorytellerBeat,
 } from './storyteller';
-import type { Building, ResourceKey, Tile, ToolType, Villager, WorldState } from './types';
+import type { ResourceKey, Tile, ToolType, Villager, WorldState } from './types';
 
 const TRIBE_CHAT_SNIPPETS: Record<string, Array<[string, string]>> = {
   tribe_yingxue: [
@@ -105,13 +107,23 @@ function findNearestResourceTile(
   return best;
 }
 
-function findDropoffBuilding(world: WorldState): Building | null {
-  return (
-    world.buildings.find((b) => b.kind === 'storehouse' && b.progress >= 1) ??
-    world.buildings.find((b) => b.kind === 'campfire' && b.progress >= 1) ??
-    world.buildings[0] ??
-    null
-  );
+function sendDelivery(w: WorldState, v: Villager) {
+  // Prefer a nearby warehouse. Use the campfire when roads to the depot
+  // are cut. No cargo is consumed until we reach a real entrance.
+  const depots = w.buildings.filter(b => b.progress >= 1 && !b.burning &&
+    (b.kind === 'storehouse' || b.kind === 'campfire'));
+  depots.sort((a,b) => Number(a.kind === 'campfire') - Number(b.kind === 'campfire') ||
+    Math.hypot(a.gx-v.gx,a.gy-v.gy) - Math.hypot(b.gx-v.gx,b.gy-v.gy));
+  for (const depot of depots) {
+    const route = entrance(w,v,depot,'delivery');
+    if (!route) continue;
+    v.path = route;
+    v.targetBuildingId = depot.id;
+    v.task = 'deliver';
+    return;
+  }
+  v.task = 'idle';
+  v.taskTimer = 4;
 }
 
 function findAdjacentWalkable(world: WorldState, gx: number, gy: number): { gx: number; gy: number } {
@@ -125,22 +137,41 @@ function findAdjacentWalkable(world: WorldState, gx: number, gy: number): { gx: 
     [1, -1],
     [-1, -1],
   ];
+  let fallback;
   for (const [dx, dy] of offsets) {
     const t = tileAt(world, gx + dx, gy + dy);
-    if (t && t.unlocked && (t.terrain !== 'water' || t.bridge) && t.terrain !== 'sky_void' && !t.buildingId) {
-      return { gx: t.gx, gy: t.gy };
-    }
+    if (!t || !isWalkable(t)) continue;
+    if (!reserved(world,undefined,t)) return { gx:t.gx, gy:t.gy };
+    fallback ??= t;
   }
-  return { gx, gy };
+  return fallback ? {gx:fallback.gx,gy:fallback.gy} : {gx,gy};
 }
 
 function assignWalkTo(world: WorldState, v: Villager, goalGx: number, goalGy: number): void {
   v.path = findPath(world, v.gx, v.gy, goalGx, goalGy, null);
 }
 
+// A new building or a removed crossing can invalidate a route after assignment.
+// Never treat the blocked bank as arrival, especially for deliveries and duties.
 function stepVillagerMovement(world: WorldState, v: Villager, dt: number): boolean {
   if (v.path.length === 0) return true;
-  const next = v.path[0];
+  let next = v.path[0];
+  if (!isWalkable(tileAt(world,next.gx,next.gy))) {
+    const route = routeTo(world,v,v.path.at(-1)!);
+    if (!route) {
+      if (v.task === 'duty') finishDuty(world,v,true);
+      v.path = [];
+      v.task = 'idle';
+      v.taskTimer = 2;
+      v.targetBuildingId = null;
+      v.targetEntityId = null;
+      v.targetTile = null;
+      return false;
+    }
+    v.path = route;
+    if (!route.length) return true;
+    next = route[0];
+  }
   const dx = next.gx - v.gx;
   const dy = next.gy - v.gy;
   const dist = Math.hypot(dx, dy);
@@ -207,6 +238,20 @@ function stepVillagerMovement(world: WorldState, v: Villager, dt: number): boole
   v.gx += (dx / dist) * speed * dt;
   v.gy += (dy / dist) * speed * dt;
   return false;
+}
+
+// Patients and beasts can move behind a closed crossing. A partial path
+// is usable only when the last step actually puts the target in reach.
+function approachMovingTarget(w: WorldState, v: Villager, target: {gx:number;gy:number}, reach: number) {
+  const path = findPath(w,v.gx,v.gy,target.gx,target.gy);
+  const last = path.at(-1);
+  if (last && Math.hypot(last.gx-target.gx,last.gy-target.gy) <= reach) {
+    v.path = path;
+    return;
+  }
+  v.targetEntityId = null;
+  v.task = 'idle';
+  v.taskTimer = 4;
 }
 
 function updateBeasts(world: WorldState, dt: number): void {
@@ -359,7 +404,10 @@ function updateVillagers(world: WorldState, dt: number): void {
     world.buildings.find((b) => b.kind === 'fountain' && b.progress >= 1) ??
     world.buildings.find((b) => b.kind === 'campfire' && b.progress >= 1);
 
+  const danger = !!(incident || burningTile || activeBeast);
+  if (!danger) scheduleOuting(world,!!sickVillager);
   for (const v of world.villagers) {
+    checkVisit(world,v,danger);
     v.animPhase += dt * (v.path.length > 0 ? 5.2 : 2.6);
     if (v.bubble) {
       v.bubble.ttl -= dt;
@@ -406,6 +454,14 @@ function updateVillagers(world: WorldState, dt: number): void {
 
     // 1. Delivering carried resources
     if (v.task === 'deliver' && v.carrying) {
+      const depot = world.buildings.find(b => b.id === v.targetBuildingId);
+      if (!depot || depot.burning || depot.progress < 1 ||
+          (depot.kind !== 'storehouse' && depot.kind !== 'campfire') ||
+          Math.abs(Math.round(v.gx)-depot.gx) + Math.abs(Math.round(v.gy)-depot.gy) !== 1) {
+        sendDelivery(world,v);
+        continue;
+      }
+      v.targetBuildingId = null;
       const k: ResourceKey = v.carrying.type;
       const stored = deposit(world.resources, k, production(world, k, v.carrying.amount));
       v.resourcesGathered += stored;
@@ -427,7 +483,7 @@ function updateVillagers(world: WorldState, dt: number): void {
         continue;
       }
       if (Math.hypot(patient.gx - v.gx, patient.gy - v.gy) > 1.8) {
-        assignWalkTo(world, v, Math.round(patient.gx), Math.round(patient.gy));
+        approachMovingTarget(world,v,patient,1.8);
         continue;
       }
       if (world.resources.herbs > 0) world.resources.herbs -= 1;
@@ -464,7 +520,7 @@ function updateVillagers(world: WorldState, dt: number): void {
         continue;
       }
       if (Math.hypot(beast.gx - v.gx, beast.gy - v.gy) > 2.0) {
-        assignWalkTo(world, v, Math.round(beast.gx), Math.round(beast.gy));
+        approachMovingTarget(world,v,beast,2);
         continue;
       }
       beast.hp -= 2.2;
@@ -602,13 +658,8 @@ function updateVillagers(world: WorldState, dt: number): void {
         const amount = type === 'stone' ? 4 : type === 'herbs' ? 3 : 5;
         v.carrying = { type, amount };
         if (t.resource.type === 'tree') t.resource.growth = 0.28;
-        const dropoff = findDropoffBuilding(world);
-        if (dropoff) {
-          const adj = findAdjacentWalkable(world, dropoff.gx, dropoff.gy);
-          v.task = 'deliver';
-          assignWalkTo(world, v, adj.gx, adj.gy);
-          continue;
-        }
+        sendDelivery(world,v);
+        continue;
       }
       v.task = 'idle';
       v.taskTimer = 1.2;
@@ -634,15 +685,7 @@ function updateVillagers(world: WorldState, dt: number): void {
       if (v.taskTimer > 0) continue;
       const seasonYield = world.season === 'autumn' ? 7 : world.season === 'winter' ? 2 : 5;
       v.carrying = { type: 'food', amount: seasonYield };
-      const dropoff = findDropoffBuilding(world);
-      if (dropoff) {
-        const adj = findAdjacentWalkable(world, dropoff.gx, dropoff.gy);
-        v.task = 'deliver';
-        assignWalkTo(world, v, adj.gx, adj.gy);
-        continue;
-      }
-      v.task = 'idle';
-      v.taskTimer = 1.2;
+      sendDelivery(world,v);
       continue;
     }
 
@@ -764,6 +807,13 @@ function updateVillagers(world: WorldState, dt: number): void {
     }
 
     if (v.taskTimer > 0) continue;
+
+    // A disrupted delivery retains its cargo. Re-plan at a bounded rate
+    // instead of dropping it, depositing remotely or starting another job.
+    if (v.carrying) {
+      sendDelivery(world,v);
+      continue;
+    }
 
     // === DECISION TREE ===
 
@@ -889,7 +939,7 @@ function updateVillagers(world: WorldState, dt: number): void {
       }
     }
 
-    if (!burningTile && !activeBeast && startEvening(world, v)) continue;
+    if (!danger && !wetWeather(world) && startEvening(world, v)) continue;
     if (!burningTile && !activeBeast && !incident && v.lastDutyDay !== world.dayCount &&
         world.resources.food >= 16 && (!activeLandSites.length || (v.role !== 'engineer' && v.role !== 'builder')) &&
         Math.random() < .23 && startDuty(world,v)) continue;
@@ -1070,9 +1120,10 @@ function updateVillagers(world: WorldState, dt: number): void {
     if (!burningTile && !activeBeast && Math.random() < townVisitChance && startTownVisit(world, v)) continue;
 
     // I2. Personal hobby session (fishing, music busking, painting, baking, stargazing, gardening)!
-    if (Math.random() < (night && v.hobby === 'stargazing' ? 0.55 : 0.24)) {
+    if (!wetWeather(world) && Math.random() < (night && v.hobby === 'stargazing' ? 0.55 : 0.24)) {
       const hDest = findHobbyDestination(world, v);
-      if (hDest) {
+      const outing = hDest && routeTo(world,v,hDest);
+      if (outing) {
         v.task = 'hobby';
         v.taskTimer = 5.5 + Math.random() * 2.5;
         v.bubble = {
@@ -1090,7 +1141,7 @@ function updateVillagers(world: WorldState, dt: number): void {
                       : '照料花圃🌷',
           ttl: 2.8,
         };
-        assignWalkTo(world, v, hDest.gx, hDest.gy);
+        v.path = outing;
         continue;
       }
     }
@@ -2001,6 +2052,7 @@ export function stepWorld(
     }
   }
 
+  advanceConditions(world,dt);
   tickCrisis(world, dt);
   updateVillagers(world, dt);
   updatePets(world, dt);

@@ -188,6 +188,7 @@
       .hero-meta { gap: 6px; }
       .section-head { gap: 10px; }
     }
+    .content, .main, .content section, .card { min-width: 0; overflow-wrap:anywhere; }
     @media print {
       :root { --ink: #161616; --muted: #333; --soft: #555; --line: #c8c8c8; }
       body { background: #fff; color: #161616; font-size: 10.5pt; }
@@ -226,6 +227,7 @@
       </div>
       <nav class="toc" aria-label="章节导航">
         <div class="toc-group">开始使用</div>
+        <a href="#life610">居民生活与时代相册</a>
         <a href="#scope">阅读说明</a>
         <a href="#position">项目定位</a>
         <a href="#quickstart">快速开始</a>
@@ -259,15 +261,15 @@
         <div class="hero-meta">
           <span class="status-chip">React 19 · TypeScript · Canvas 2D</span>
           <span class="status-chip">macOS 动态壁纸</span>
-          <span class="status-chip">V4～V5 机制汇总</span>
+          <span class="status-chip">V4～V6.10 机制汇总</span>
           <span class="status-chip">中文说明书</span>
         </div>
       </header>
 
       <div class="notice-grid">
-        <div class="notice"><strong>文档范围</strong>当前文档按当前工作区代码和 README 整理。它描述的是项目现状和可见入口，不是新的功能实现。</div>
+        <div class="notice"><strong>文档范围</strong>本页依据工作区代码、README 和应用内菜单整理。</div>
         <div class="notice warning"><strong>地区模型状态</strong>地区数量模型尚未应用。人口扩建章节仍按原版四档和三次新区扩建逻辑说明，42、52、62、72 是当前实现细节。</div>
-        <div class="notice"><strong>工作区说明</strong>工作区曾有 5 个原本未提交文件，它们属于既有代码进度，不属于本次文档修改。本次没有撤销或改写它们。当前检查时这 5 个文件已在 HEAD <code>88cb7f8</code> 中，工作区未显示为未提交。</div>
+        <div class="notice"><strong>V6.10</strong>新增居民出行、环境变化与分岛影集。<a href="#life610">查看使用方法</a></div>
       </div>
 
       <div class="gallery" aria-label="项目视觉预览">
@@ -298,12 +300,45 @@
       </div>
 
       <div class="content">
+        <section id="life610" data-search="V6.8 V6.9 V6.10 时代 进度 影集 翻新 亲子 建筑 生活">
+          <div class="section-head"><span class="section-num">新</span><div><h3>居民生活与时代相册</h3></div></div>
+      <p class="chapter-lead">想看小镇怎样一步步改变，可以先在年鉴里看还缺什么，再让镜头自己寻找故事。等部落进入新时代，打开相册就能翻看同一座岛的变化。</p>
+      <h4 class="subhead">从一户人家看时代更替</h4>
+      <ol>
+        <li>按 <kbd>⌥</kbd> + <kbd>⇧</kbd> + <kbd>T</kbd> 进入互动模式，打开顶部「年鉴」的「兴衰曲线」，向下滚动到时代卡片。</li>
+        <li>看「迈向」下面的清单。带勾的条件已完成，右侧数字显示当前数量与目标数量。住宅按达到指定等级及以上的已建成房屋计算，施工中的建筑暂不计入。</li>
+        <li>以时代 3 为例，建成三座至少 3 级的住宅、一座喷泉，再建风车磨坊或市集其中一种，就可迈入时代 4。条件齐备后居民自动推进，无需点击升级。时代 7 为当前最高时代。</li>
+        <li>升级后先换工具，居民分户换装，接下来三个村庄日依次更新农田与畜牧、公共设施、街道与桥梁。灾情会暂停翻新，物资不足或繁荣度低也可能延缓。想比较最终变化，可以等年鉴显示「已完成翻新」。</li>
+      </ol>
+      <h4 class="subhead">什么时候能看到这些小事</h4>
+      <div class="table-wrap"><table><thead><tr><th>观察地点</th><th>可以看到的变化</th></tr></thead><tbody>
+        <tr><td>广场和树荫</td><td>白天，父母有空会带孩子到喷泉或营火旁玩球，老人可以在树下坐着聊天。伴侣和好友会一起散步，傍晚同住的伴侣可能结伴回家。双方都有空且能到达相邻位置才会出发。</td></tr>
+        <tr><td>街巷和住宅</td><td>职业、年龄、性格和上一次完成的活动都会影响下次选择。遇到险情先中止出游，路被堵住会尝试绕行。送货途中断桥会保留货物，找到可通行的入口才会交付。</td></tr>
+        <tr><td>主人身边</td><td>小狗可以和附近的小狗嬉戏，也会追蝴蝶。宠物靠近停下的主人时可能趴下休息，主人会蹲下抚摸。晴朗的非冬季午后，家猫会到自家屋顶晒太阳，雨雪天会寻找能到达的屋檐。</td></tr>
+        <tr><td>住宅和市集</td><td>傍晚留意有小孩和老人的住家，清晨看看农户的窗灯。做饭和取暖时烟囱会冒烟。晴天或微风天，市集通常从 6 时营业到 19 时，节庆可延长时间。开摊和收摊时棚布会慢慢展开和卷起。</td></tr>
+        <tr><td>田边与果树</td><td>不同田块错开显示播种、发芽、成熟和收割后的样子，冬季休耕。田地外观随村庄日变化，粮食仍由农民实际送回仓库或营火。部分栽培树春天开花，夏秋结果，秋天树下会有落叶。</td></tr>
+        <tr><td>石路与港口</td><td>雨停后，石路积水逐渐变浅。暴风雪会更快填平脚印，冬去春来还能看到融雪。商船停靠期间会搬动货箱，货物按原有交易规则结算一次。</td></tr>
+        <tr><td>受灾街区</td><td>山火、爆炸等会留下焦痕，洪水、地震等会留下瓦砾或裂纹。重建时可见支架，痕迹在受灾后约三个村庄日内淡去。查看「年鉴 → 部落风云」确认当前处置阶段。</td></tr>
+      </tbody></table></div>
+      <h4 class="subhead">让壁纸自己寻找故事</h4>
+      <p>从菜单栏「镜头与展示 → 自动航拍巡游 · 单岛」开启。互动模式也可以点击「巡游」。镜头会降低最近看过的街区和人物的优先级，遇到婚礼、新生儿或文明升级会优先取景，移动后会停留一会儿。群岛巡游负责跨岛，和单岛巡游分别设置。</p>
+      <p>小屏想看完整的土地，选择「单岛全景」。希望人物大小保持稳定时保留固定比例。高分辨率屏幕限制画布像素预算，双屏联动时副屏独立巡游，保存和自动留影由主屏负责。暂停且画面静止后停止重复绘制和周期保存，桌面被完全遮挡时暂停绘制。</p>
+      <h4 class="subhead">只回看一个部落的历史</h4>
+      <ol>
+        <li>先切到目标部落的单岛画面，按 <kbd>6</kbd> 打开「时光留影」，点击「延时影集」。标题显示当前部落和帧数，拖动滑块可以逐张查看。</li>
+        <li>初见、地区开拓、每隔三个村庄日和在线升级时会自动拍照。主屏正在绘制该岛时，升级会留下升级前和升级后的照片，翻新完成后还会再拍一次。离线或没有画面的时段无法补拍。</li>
+        <li>点击「时代对比」并排查看同一次升级。翻新完成后优先对比最终效果。返回「单帧浏览」仍能看到升级当时的画面。想看其他时代，先拖到对应升级照片，再点对比。</li>
+        <li>每个部落最多保留 36 帧，优先保留升级对比。用「保存海报」导出当前单帧，或用「导出视频」保存这一组照片。垃圾桶需要再次确认，只清空当前部落的相册。</li>
+      </ol>
+      <p><strong>换电脑或重置前请先导出珍贵照片。</strong> 相册保存在本机，全部部落备份和漂流瓶都不含照片。旧版本没有记录照片所属的部落，可在「旧版影集」单独回看和导出。存储空间不足时请留意相册内的提示。</p>
+        </section>
+
         <section id="scope" data-search="阅读说明 当前工作区 代码 README 用户手册 功能实现 地区模型 未提交文件">
           <div class="section-head"><span class="section-num">0</span><div><h3>先读这份说明的边界</h3></div></div>
           <p class="leadline">这是一份面向使用者和接手开发者的项目手册，重点是“现在能做什么、从哪里进入、机制怎样互相影响”。</p>
           <div class="grid-2">
-            <div class="card"><h4>当前版本口径</h4><p>说明内容以当前分支 <code>feat/v5-region-districts</code> 的代码、README 和实际菜单为依据。分支中已有的功能会按已实现描述，未来地区数量模型会单独标注为未应用。</p></div>
-            <div class="card"><h4>不把草稿当正式版</h4><p>当前分支 HEAD 为 <code>88cb7f8</code>。本说明书新增的是 <code>docs/微境纪元-项目说明书.html</code> 和配套图片，不修改游戏逻辑，也不代表发布包已经重新打包。</p></div>
+            <div class="card"><h4>当前版本口径</h4><p>说明内容以当前分支 <code>feat/v6-routines-performance</code> 的代码、README 和实际菜单为依据。分支中已有的功能会按已实现描述，未来地区数量模型会单独标注为未应用。</p></div>
+            <div class="card"><h4>本地版本</h4><p>本页包含基于 <code>a5555c1</code> 的 V6.6～V6.10 工作区功能。旧版 DMG 可能不包含这些改动。</p></div>
           </div>
           <div class="callout red">如果你在旧版壁纸仍运行时切换版本，先在旧版执行保存并退出，再打开新版。不同构建可能共享同一份 macOS 存档文件，不能同时写入。</div>
         </section>
@@ -317,10 +352,10 @@
             <div class="card"><h4>原生外壳</h4><p>Swift AppKit 和 WKWebView 负责桌面窗口、状态栏叶子菜单、全局快捷键、原生存档桥接、壁纸窗口和开机启动。</p></div>
           </div>
           <h4>两个运行层</h4>
-          <table><caption>壁纸模式和互动模式各自承担的工作</caption><thead><tr><th>模式</th><th>画面行为</th><th>输入行为</th><th>适合做什么</th></tr></thead><tbody>
+          <div class="table-wrap"><table><caption>壁纸模式和互动模式各自承担的工作</caption><thead><tr><th>模式</th><th>画面行为</th><th>输入行为</th><th>适合做什么</th></tr></thead><tbody>
             <tr><td>壁纸模式</td><td>鼠标穿透，隐藏工具栏和名称，维持当前构图与世界推演。</td><td>不拦截桌面操作。可通过菜单栏叶子图标或全局快捷键进入互动。</td><td>长期陪伴、自动巡航、双屏联动、低功耗运行。</td></tr>
             <tr><td>互动模式</td><td>显示 HUD、工坊、年鉴、镜头和群岛面板，最高可按互动策略绘制到 60 FPS。</td><td><kbd>⌥⇧T</kbd> 进入，<kbd>Esc</kbd> 先关面板再退出互动。</td><td>点选居民、拆桥、种树、建造、跟随、拍照、录制和管理部落。</td></tr>
-          </tbody></table>
+          </tbody></table></div>
         </section>
 
         <section id="quickstart" data-search="快速开始 快捷键 进入互动 Esc 菜单栏 叶子 壁纸模式 开发模式 release">
@@ -525,15 +560,15 @@
           <h4>群岛镜头</h4>
           <p>群岛全景支持单击选岛、左右箭头或 <kbd>[</kbd> <kbd>]</kbd> 依次取景、拖动平移、滚轮或触控板围绕指针缩放、<kbd>0</kbd> 回到全景。群岛巡游会从当前岛拉远越海，再推近到下一座岛，每岛可停 8、25 或 60 秒。按 <kbd>C</kbd> 暂停巡游。</p>
           <h4>画质和节能</h4>
-          <table><caption>常见目标帧率和画布预算</caption><thead><tr><th>条件</th><th>静止镜头</th><th>镜头移动</th><th>主画布像素上限</th></tr></thead><tbody>
+          <div class="table-wrap"><table><caption>常见目标帧率和画布预算</caption><thead><tr><th>条件</th><th>静止镜头</th><th>镜头移动</th><th>主画布像素上限</th></tr></thead><tbody>
             <tr><td>插电，细腻</td><td>30 FPS</td><td>30 FPS</td><td>720 万</td></tr>
             <tr><td>插电，均衡</td><td>15 FPS</td><td>30 FPS</td><td>540 万</td></tr>
             <tr><td>电池供电，均衡</td><td>10 FPS</td><td>15 FPS</td><td>380 万</td></tr>
             <tr><td>节能</td><td>3 FPS</td><td>10 FPS</td><td>280 万</td></tr>
             <tr><td>极省或低电量</td><td>1～3 FPS</td><td>6 FPS</td><td>180 万</td></tr>
-            <tr><td>互动及电影巡游</td><td>60 FPS</td><td>60 FPS</td><td>最高 2 倍像素比</td></tr>
+            <tr><td>互动及电影巡游</td><td>60 FPS</td><td>60 FPS</td><td>最高 2 倍像素比，1200 万像素</td></tr>
             <tr><td>完全遮挡、息屏或页面隐藏</td><td>0 FPS</td><td>0 FPS</td><td>保留最后一帧</td></tr>
-          </tbody></table>
+          </tbody></table></div>
           <p>固定机位和航拍停留使用相同的目标帧率。居民人数不会直接改变限帧。手动暂停且视图无变化时会跳过重复绘制。</p>
         </section>
 
@@ -586,7 +621,7 @@
           </div>
         </section>
 
-        <section id="appendix" data-search="当前分支 附录 代码入口 文件 分支 HEAD 88cb7f8 未提交 文档验证 地区数量模型">
+        <section id="appendix" data-search="当前分支 附录 代码入口 文件 分支 HEAD a5555c1 未提交 文档验证 地区数量模型">
           <div class="section-head"><span class="section-num">16</span><div><h3>当前分支附录</h3></div></div>
           <p>这一节给需要接手项目的人看。用户日常使用时可以跳过。</p>
           <div class="table-wrap"><table><caption>关键代码入口</caption><thead><tr><th>领域</th><th>主要文件</th><th>职责</th></tr></thead><tbody>
@@ -598,7 +633,7 @@
             <tr><td>群岛与航运</td><td><code>src/world/realm.ts</code>、<code>src/components/WorldMapModal.tsx</code>、<code>src/world/voyages.ts</code></td><td>五个默认部落、发现新部落、删除规则、路线、航船和独立存档。</td></tr>
             <tr><td>持久化</td><td><code>src/world/persistence.ts</code>、<code>src/world/realm.ts</code>、<code>macos/WorldDiskStore.swift</code></td><td>浏览器存储、原生磁盘存档、备份轮换和群岛 v4 / 部落 v3。</td></tr>
           </tbody></table></div>
-          <div class="callout blue">当前说明书是用户手册，不是新的功能实现。地区数量模型尚未应用。此次只新增 HTML 和 <code>docs/manual-assets</code> 图片，游戏源代码没有因说明书任务而修改。</div>
+          <div class="callout blue">地区数量模型尚未应用。影集使用 <code>src/world/timelapse.ts</code> 单独存储。</div>
           <h4>验证边界</h4>
           <ul>
             <li>HTML 会通过本地静态服务器检查页面打开、目录锚点、搜索过滤、图片加载、移动端排版和打印样式。</li>

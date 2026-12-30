@@ -1,3 +1,6 @@
+import { conditions } from '../world/seasons';
+import { cargo } from './seasonDetails';
+import { actorBudget, setActorCacheBudget } from './actorPaint';
 import { localEra, residentEra } from '../world/evolution';
 import { drawIncident } from './crisisArt';
 import { isTownKind } from '../world/town';
@@ -55,6 +58,7 @@ export class SceneRenderer {
   private terrainCache = new TerrainCache();
   private lighting = new LightingLayer();
   private stars: Array<{ x: number; y: number; r: number; phase: number }> = [];
+  private trackWorld?:WorldState;
   private snowTracks: SnowTrack[] = [];
   private lastTrackElapsed = -1;
 
@@ -69,9 +73,9 @@ export class SceneRenderer {
     }
   }
 
-  public onSuspend(): void {
+  public onSuspend(keepComposite = false): void {
     this.lighting.releaseBuffer();
-    this.terrainCache.releaseTransientLayers(true);
+    this.terrainCache.releaseTransientLayers(!keepComposite);
     trimSeaCache();
     clearWinterSnowCache();
   }
@@ -134,7 +138,12 @@ export class SceneRenderer {
     this.drawWaterReflections(ctx, world, cam, viewW, viewH, atmo);
     this.drawWaterWakes(ctx, world, cam, viewW, viewH);
     this.drawWetRoadSheen(ctx, world, cam, viewW, viewH, pal.snowCovered, atmo.nightFactor);
-    if (pal.snowCovered) {
+    if (this.trackWorld!==world) {
+      this.trackWorld=world;
+      this.snowTracks.length=0;
+      this.lastTrackElapsed=world.elapsed;
+    }
+    if (pal.snowCovered || conditions(world).thaw>0) {
       this.updateAndDrawSnowTracks(ctx, world, cam, viewW, viewH);
     } else if (this.snowTracks.length > 0) {
       this.snowTracks.length = 0;
@@ -192,6 +201,14 @@ export class SceneRenderer {
     // 4. Collect & Z-sort all visible vertical objects (with viewport frustum culling!)
     const items: DepthItem[] = [];
     const margin = 124 * s;
+    // Reject whole isometric columns before looking up tree occlusion
+    // or projecting an actor. This uses the same conservative 124 px margin.
+    const left = (-viewW*.5-margin)/s - cam.panX;
+    const right = (viewW*.5+margin)/s - cam.panX;
+    const inColumn = (x: number, y: number) => {
+      const u = (x-y-world.gridW*.5+world.gridH*.5)*TILE_W*.5;
+      return u > left && u < right;
+    };
     const inView = (x: number, y: number) =>
       x > -margin && x < viewW + margin && y > -margin && y < viewH + margin;
 
@@ -199,6 +216,7 @@ export class SceneRenderer {
     // Index by projected column instead of testing every subject against every tree.
     const foreground = new Map<number, number[]>();
     const mark = ({ gx, gy }: { gx: number; gy: number }) => {
+      if (!inColumn(gx,gy)) return;
       const column = Math.round(gx - gy);
       const depths = foreground.get(column);
       if (depths) depths.push(gx + gy);
@@ -215,7 +233,7 @@ export class SceneRenderer {
       foreground.get(column)?.some(d => d < depth && d > depth - maxSpan);
 
     for (const tile of this.terrainCache.resourceTiles) {
-      if (!tile.unlocked || !tile.resource || tile.buildingId) continue;
+      if (!tile.unlocked || !tile.resource || tile.buildingId || !inColumn(tile.gx,tile.gy)) continue;
       const baked = this.terrainCache.baked(tile);
       if (baked) {
         if (tile.resource.type !== 'tree') continue;
@@ -233,6 +251,7 @@ export class SceneRenderer {
     }
 
     for (const b of world.buildings) {
+      if (!inColumn(b.gx,b.gy)) continue;
       const t = tileAt(world, b.gx, b.gy);
       if (!t?.unlocked) continue;
       const isSelected = world.selectedBuildingId === b.id;
@@ -317,11 +336,13 @@ export class SceneRenderer {
       }
     }
 
+    let visiblePeople = 0, visiblePets = 0;
     const rainUmbrellas = (world.weather === 'rain' || world.weather === 'storm') && !pal.snowCovered;
     for (const v of world.villagers) {
       const t = tileAt(world, v.gx, v.gy);
       const pos = gridToScreen(v.gx, v.gy, t?.bridge ? bridgeElevation(world, t, v.gx, v.gy) : t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
       if (!inView(pos.x, pos.y)) continue;
+      visiblePeople++;
       const wRole = weddingBrideNames.has(v.name)
         ? 'bride'
         : weddingGroomNames.has(v.name)
@@ -338,6 +359,7 @@ export class SceneRenderer {
       const t = tileAt(world, pet.gx, pet.gy);
       const pos = gridToScreen(pet.gx, pet.gy, t?.bridge ? bridgeElevation(world, t, pet.gx, pet.gy) : t?.elevation ?? 1, cam, viewW, viewH, world.gridW, world.gridH);
       if (!inView(pos.x, pos.y)) continue;
+      visiblePets++;
       items.push({
         depth: pet.gx + pet.gy + 0.44,
         draw: () => drawPet(ctx, pet, pos.x, pos.y - roofLift(world,pet) * s, s, world.selectedPetId === pet.id, localEra(world,1)),
@@ -360,7 +382,10 @@ export class SceneRenderer {
       if (inView(pos.x, pos.y)) {
         items.push({
           depth: ship.gx + ship.gy + 0.5,
-          draw: () => drawMerchantShip(ctx, ship, pos.x, pos.y, s, world.elapsed),
+          draw: () => {
+            drawMerchantShip(ctx,ship,pos.x,pos.y,s,world.elapsed);
+            if (ship.state==='docked') cargo(ctx,pos.x,pos.y,s,ship.timer);
+          },
         });
       }
     }
@@ -376,7 +401,7 @@ export class SceneRenderer {
               ? 'alpine'
               : 'valley';
     for (const w of world.wildlife) {
-      if (w.kind === 'firefly' && atmo.nightFactor < .22) continue;
+      if (!inColumn(w.gx,w.gy) || (w.kind === 'firefly' && atmo.nightFactor < .22)) continue;
       const t = tileAt(world, w.gx, w.gy);
       if (w.kind !== 'bird' && (!t || !t.unlocked)) continue;
       if ((w.kind === 'boat' || w.kind === 'duck') && t?.bridge) continue;
@@ -393,12 +418,14 @@ export class SceneRenderer {
     for (const craft of world.skyCrafts) {
       const pos = gridToScreen(craft.gx, craft.gy, craft.z, cam, viewW, viewH, world.gridW, world.gridH);
       if (!inView(pos.x, pos.y)) continue;
+      if (!inView(pos.x,pos.y)) continue;
       items.push({
         depth: 130 + craft.gy,
         draw: () => drawSkyCraft(ctx, craft, pos.x, pos.y, s, world.elapsed),
       });
     }
 
+    setActorCacheBudget(actorBudget(visiblePeople,visiblePets,s,rainUmbrellas));
     items.sort((a, b) => a.depth - b.depth);
     for (const item of items) {
       item.draw();
@@ -1022,19 +1049,29 @@ export class SceneRenderer {
     snowCovered: boolean,
     nightFactor: number,
   ): void {
-    if (snowCovered || (world.weather !== 'rain' && world.weather !== 'storm')) return;
+    const {wet,thaw}=conditions(world);
+    const moisture=Math.max(wet,thaw);
+    if (snowCovered || !moisture) return;
     if (this.terrainCache.roadTiles.length === 0) return;
     const s = cam.zoom;
     ctx.save();
+    ctx.globalAlpha*=Math.sqrt(moisture);
     ctx.fillStyle = nightFactor > 0.35 ? 'rgba(176, 205, 240, 0.16)' : 'rgba(216, 238, 250, 0.22)';
     ctx.beginPath();
     for (let i = 0; i < this.terrainCache.roadTiles.length; i += 2) {
       const t = this.terrainCache.roadTiles[i];
-      if (t.roadLevel < 2) continue;
+      if (t.roadLevel < 2 && !thaw) continue;
       const pos = gridToScreen(t.gx, t.gy, t.elevation, cam, viewW, viewH, world.gridW, world.gridH);
       if (pos.x < -25 || pos.x > viewW + 25 || pos.y < -25 || pos.y > viewH + 25) continue;
-      const rx = 5.4 * s;
-      const ry = 2.4 * s;
+      const rx = (2+moisture*4) * s;
+      const ry = (1+moisture*1.5) * s;
+      if (thaw && (i%6===0)) {
+        ctx.save();
+        ctx.fillStyle='#e5f6ff';
+        ctx.globalAlpha*=thaw*.74;
+        ctx.fillRect(pos.x-4*s,pos.y-2*s,9*s*thaw,2*s);
+        ctx.restore();
+      }
       ctx.moveTo(pos.x + rx, pos.y + 1 * s);
       ctx.ellipse(pos.x, pos.y + 1 * s, rx, ry, -0.25, 0, Math.PI * 2);
     }
@@ -1055,7 +1092,7 @@ export class SceneRenderer {
       this.snowTracks.length = 0;
       this.lastTrackElapsed = now;
     }
-    if (now - this.lastTrackElapsed >= 0.42) {
+    if (world.season==='winter' && now-this.lastTrackElapsed>=.52) {
       this.lastTrackElapsed = now;
       for (const v of world.villagers) {
         if (v.path.length === 0) continue;
@@ -1069,11 +1106,11 @@ export class SceneRenderer {
         if (!t || t.terrain === 'water' || t.bridge) continue;
         this.snowTracks.push({ gx: p.gx, gy: p.gy, elev: t.elevation, born: now, small: true });
       }
-      while (this.snowTracks.length > 72) this.snowTracks.shift();
+      const excess=this.snowTracks.length-240;
+      if (excess>0) this.snowTracks.splice(0,excess);
     }
 
-    // Expire tracks after 8.5 seconds as fresh snow gently fills them in
-    const maxAge = 8.5;
+    const maxAge=world.weather==='blizzard'?3.5:8.5;
     while (this.snowTracks.length > 0 && now - this.snowTracks[0].born > maxAge) {
       this.snowTracks.shift();
     }
@@ -1091,6 +1128,7 @@ export class SceneRenderer {
       ctx.fillStyle = `rgba(116, 146, 174, ${alpha.toFixed(3)})`;
       ctx.beginPath();
       ctx.ellipse(pos.x - r * 0.7, pos.y + 0.5 * s, r, r * 0.55, 0.2, 0, Math.PI * 2);
+      ctx.moveTo(pos.x+r*1.7,pos.y+1.4*s);
       ctx.ellipse(pos.x + r * 0.7, pos.y + 1.4 * s, r, r * 0.55, 0.2, 0, Math.PI * 2);
       ctx.fill();
     }
@@ -1287,13 +1325,17 @@ export class SceneRenderer {
     for (const p of world.particles) {
       const alpha = Math.max(0, Math.min(1, p.life / p.maxLife));
       if (p.kind === 'rain') {
-        ctx.strokeStyle = `rgba(195, 228, 255, ${(alpha * 0.65).toFixed(2)})`;
+        if (p.x < 0 || p.x > viewW+4 || p.y < -14 || p.y > viewH) continue;
+        ctx.strokeStyle = '#c3e4ff';
+        ctx.globalAlpha = alpha * .65;
         ctx.lineWidth = 1.1;
         ctx.beginPath();
         ctx.moveTo(p.x, p.y);
         ctx.lineTo(p.x - 4, p.y + 14);
         ctx.stroke();
+        ctx.globalAlpha = 1;
       } else if (p.kind === 'snow' || p.kind === 'petal' || p.kind === 'leaf_autumn') {
+        if (p.x < -p.size || p.x > viewW+p.size || p.y < -p.size || p.y > viewH+p.size) continue;
         ctx.fillStyle = p.color;
         ctx.globalAlpha = alpha * 0.88;
         ctx.beginPath();

@@ -238,6 +238,7 @@ export interface Building {
   builtBy: string[];
   burning: number; // >0 = on fire, villagers rush to extinguish
   smokePhase: number;
+  scar?: { day:number; burned:boolean };
   millDrive?: 'water'; // riverside variant of the existing windmill production building
   honoree?: string;
   note?: string; // e.g. epitaph on memorial or master signature
@@ -374,6 +375,7 @@ export interface Villager {
   lastOutingDay?: number;
   lastReturnDay?: number;
   lastDutyDay?: number;
+  lastDuty?: Duty;
   duty?: Duty;
   gatherTool?: 'pick' | 'axe' | 'gardening';
   taskTimer: number;

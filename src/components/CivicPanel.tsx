@@ -5,7 +5,7 @@ import { populationRoom } from '../world/households';
 import { MAX_POPULATION, MIN_POPULATION, populationCap, sizeLevel, tribeSizes, validPopulationCap } from '../world/tribeSize';
 import { useState, type ReactNode } from 'react';
 import { BookOpen, Hammer, MapPin, Sparkles } from 'lucide-react';
-import { buildingDisplayName } from '../world/civilization';
+import { buildingDisplayName, eraGoals } from '../world/civilization';
 import { availableWorks, workStatus } from '../world/heritage';
 import { ageingSites, districts, prosperityFactors, repairCost } from '../world/renewal';
 import { chances, townStage, workIds, works, type Chance, type Work } from '../world/society';
@@ -61,6 +61,7 @@ export function CivicPanel({ world: w, act, children }: {
   const tools = localEra(w,0);
   const field = localEra(w,1);
   const streets = localEra(w,3);
+  const goals = eraGoals(w);
   const changed = w.villagers.filter(v => residentEra(w,v) === tools).length;
   const pause = delayReason(w);
   const { site, reason, level } = frontierStatus(w);
@@ -99,9 +100,17 @@ export function CivicPanel({ world: w, act, children }: {
       <div>{craft[tools].name}工具 · {tools === 1 ? '基础工效' : '工效 +' + Math.round((craft[tools].speed-1)*100) + '%'}　{craft[field].field} · {craft[streets].street}</div>
       {w.transition && <>
         <div className="civic-bar"><i style={{ width: w.transition.day/3*100 + '%' }}/></div>
-        <div>向时代 {tools} 过渡 · 已换装 {changed}/{w.villagers.length} 人 · 下一步{['农田与畜牧','公共设施','街道与桥梁'][w.transition.day]}</div>
+        <div>正在翻新至时代 {tools} · 已换装 {changed}/{w.villagers.length} 人 · 下一步{['农田与畜牧','公共设施','街道与桥梁'][w.transition.day]}</div>
         <div>按住房条件分批送达。灾时暂停，物资紧缺或繁荣度低时最多延缓两天。</div>
       </>}
+      {goals.length>0 ? <div className="era-goals">
+        <strong>迈向{ERA_METADATA[(w.era+1) as keyof typeof ERA_METADATA].name} · {goals.filter(g=>g.done).length}/{goals.length} 项</strong>
+        {goals.map(g=><div className={g.done?'met':''} key={g.title}>
+          <span>{g.done?'✓':'○'}　{g.title}</span>
+          <progress value={Math.min(g.current,g.required)} max={g.required} aria-label={g.title}/>
+          <span title={'当前 '+g.current+'，需要 '+g.required}>{Math.min(g.current,g.required)}/{g.required}</span>
+        </div>)}
+      </div> : <div className="era-goals">已到达最高时代 · 浮空秘境</div>}
     </section>
     {offer && <div className="civic-line civic-chance">
       <div><b><Sparkles size={13}/> {chances[offer.id].name}</b>　{chances[offer.id].benefit}

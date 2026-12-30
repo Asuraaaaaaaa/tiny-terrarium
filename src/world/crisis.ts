@@ -142,6 +142,10 @@ function impact(w: WorldState, c: Incident) {
   const severity = c.severity * (fortified ? .65 : 1) * (guard ? .6 : 1) * (c.relief ? .45 : 1) * (stoneBridge ? .8 : 1);
   w.society.unrest = Math.min(65, w.society.unrest + Math.round(22 * severity));
   for (const b of w.buildings) if (c.sites.includes(b.id)) {
+    const burned = ['wildfire','explosion','granary','meteor'].includes(c.kind);
+    if (burned || ['flood','quake','typhoon','collapse','blizzard'].includes(c.kind)) {
+      b.scar = {day:w.dayCount,burned};
+    }
     b.wear = Math.min(100, (b.wear ?? 0) + Math.round(18 * severity));
   }
   w.terrainVersion++;

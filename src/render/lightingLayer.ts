@@ -67,13 +67,14 @@ export function getGlowSprite(kind: LightColor | 'cut' | 'mist_warm' | 'mist_coo
  */
 export function isHouseLit(world: WorldState, b: Building, nightFactor: number): boolean {
   if (b.kind !== 'house' || b.progress < 1) return false;
-  if (nightFactor <= 0.16) return false;
+  if (nightFactor <= 0.16 || b.burning) return false;
   const seed = variation(world.seed, b.gx, b.gy);
   const h = ((world.timeOfDay % 24) + 24) % 24;
 
   // Evening staggered switch-on threshold
   if (h >= 17 && h < 21) {
-    return nightFactor > 0.17 + (seed % 7) * 0.048;
+    const early = world.villagers.some(v=>v.homeId===b.id && (v.stage==='child' || v.stage==='elder'));
+    return nightFactor > 0.17 + (seed % 7) * 0.048 - (early ? .1 : 0);
   }
   // Festival or active nightlife keeps the neighborhood awake!
   if (world.festival || world.activeEvent) {
@@ -81,12 +82,14 @@ export function isHouseLit(world: WorldState, b: Building, nightFactor: number):
   }
   // Early morning risers (05:15 - 07:00)
   if (h >= 5.2 && h <= 7.1) {
-    return (seed % 5) < 2 && nightFactor > 0.17;
+    return nightFactor > .17 && ((seed % 5)<2 ||
+      world.villagers.some(v=>v.homeId===b.id && v.role==='farmer'));
   }
   // Late-night breathing rhythm: most cottages sleep between 22:30 and 05:15,
   // while ~28% (night owls / scholars / hearth keepers) stay softly lit.
   if (h >= 22.4 || h < 5.2) {
-    const bedtime = 22.4 + (seed % 11) * 0.24; // 22:24 .. 00:48
+    const early = world.villagers.some(v=>v.homeId===b.id && v.stage==='child');
+    const bedtime = (early?21.9:22.4) + (seed % 11) * 0.24; // 22:24 .. 00:48
     const lateHour = h < 6 ? h + 24 : h;
     if (lateHour < bedtime) return true;
     // Check if an awake scholar/guard/healer resides here
@@ -103,13 +106,15 @@ export function isChimneySmoking(world: WorldState, b: Building, snowCovered: bo
   if (b.kind !== 'house' && b.kind !== 'steam_works' && b.kind !== 'clinic' && b.kind !== 'market') {
     return false;
   }
+  if (b.burning) return false;
   if (b.kind === 'steam_works') return true;
   if (snowCovered) return true;
   const h = ((world.timeOfDay % 24) + 24) % 24;
   // Morning breakfast & evening supper hearth smoke
-  const mealTime = (h >= 6.0 && h <= 9.6) || (h >= 16.8 && h <= 21.4);
+  const shift=(variation(world.seed,b.gx,b.gy)%7)*.15;
+  const mealTime = (h>=6+shift && h<8.7+shift) || (h>=16.8+shift && h<20.4+shift);
   if (!mealTime) return false;
-  return (variation(world.seed, b.gx, b.gy) % 3) !== 0;
+  return b.kind!=='house' || world.villagers.some(v=>v.homeId===b.id && v.illness==='none');
 }
 
 /**

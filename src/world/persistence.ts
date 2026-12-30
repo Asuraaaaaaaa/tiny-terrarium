@@ -1,3 +1,4 @@
+import { duties } from './eraLife';
 import { restoreTransition } from './evolution';
 import { validPopulationCap } from './tribeSize';
 import { restoreSociety } from './society';
@@ -344,6 +345,8 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
       tiles: v3.tiles,
       buildings: (v3.buildings ?? []).map((b) => ({
         ...b,
+        scar: b.scar && dayStamp(b.scar.day) && v3.dayCount-b.scar.day<3 && typeof b.scar.burned==='boolean'
+          ? {day:b.scar.day,burned:b.scar.burned} : undefined,
         wear: Number.isFinite(b.wear) ? Math.min(100, Math.max(0, Math.floor(b.wear!))) : undefined,
         tribeId: b.tribeId ?? tileAt(gridView, b.gx, b.gy)?.zone ?? 'heartland',
       })),
@@ -363,6 +366,7 @@ export function hydrateWorldFromJson(raw: string): WorldState | null {
         duty: undefined,
         ...(v.task === 'duty' ? { taskTimer:0, targetBuildingId:null } : {}),
         lastDutyDay: dayStamp(v.lastDutyDay),
+        lastDuty: v.lastDuty && Object.hasOwn(duties,v.lastDuty) ? v.lastDuty : undefined,
         lastReturnDay: dayStamp(v.lastReturnDay),
         gatherTool: v.gatherTool === 'axe' || v.gatherTool === 'pick' || v.gatherTool === 'gardening' ? v.gatherTool : undefined,
         task: v.task === 'duty' || v.task === 'respond' || v.task === 'flee' || v.task === 'angling' ? 'idle' : v.task,

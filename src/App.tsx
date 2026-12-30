@@ -39,7 +39,7 @@ import {
   type CameraState,
 } from './render/isoCamera';
 import { loadIllustrations } from './render/illustrations';
-import { setActorCacheBudget, trimActorCache } from './render/actorPaint';
+import { trimActorCache } from './render/actorPaint';
 import { createShowcase } from './world/showcase';
 import { pickSubject } from './render/picking';
 import { SceneRenderer, type HoverCursorState } from './render/sceneRenderer';
@@ -77,9 +77,7 @@ import { buildingDisplayName, pruneRedundantRoads, roleLabel } from './world/civ
 import { addChronicle } from './world/storyteller';
 import {
   captureCanvasFrame,
-  clearTimelapseFrames,
-  loadTimelapseFrames,
-  saveTimelapseFrames,
+  TribeAlbum,
   type TimelapseFrame,
 } from './world/timelapse';
 import {
@@ -208,7 +206,10 @@ export function App() {
   }, []);
   const [realmTribes, setRealmTribes] = useState<RealmTribeSummary[]>([]);
   const [transitionBanner, setTransitionBanner] = useState<{ title: string; sub: string } | null>(null);
-  const [timelapseFrames, setTimelapseFrames] = useState<TimelapseFrame[]>(() => preview ? [] : loadTimelapseFrames());
+  const [timelapseFrames, setTimelapseFrames] = useState<TimelapseFrame[]>([]);
+  const album = useRef<TribeAlbum|null>(null);
+  const [albumWarning,setAlbumWarning]=useState('');
+  const [albumReady,setAlbumReady]=useState(false);
   const [followingVillagerId, setFollowingVillagerId] = useState<string | null>(null);
   const [followingPetId, setFollowingPetId] = useState<string | null>(null);
   const [guestTownName, setGuestTownName] = useState<string | null>(null);
@@ -294,12 +295,18 @@ export function App() {
   const pressedKeysRef = useRef<Set<string>>(new Set());
 
   const paintRevision = useRef(0);
+  const savedRevision = useRef(-1);
+  const saveSequence = useRef(0);
   const safePersist = useCallback((w: WorldState, checkpoint = false) => {
     const realm = realmRef.current;
     // Use synchronous identity, even during React batching and native callbacks.
     if (!realm || ownWorldBackupRef.current || worldRef.current !== w) return;
     neighbors.pause(realm, pausedRef.current);
     const ok = writeRealm(realm, w, !!preview || protectedSave.current, checkpoint);
+    if (ok) {
+      savedRevision.current = paintRevision.current;
+      saveSequence.current++;
+    }
     if (!protectedSave.current) setSaveNotice(ok ? '' : '保存失败，请在年鉴中导出全部部落备份。');
     setRealmTribes(realm.tribes.map(({ worldJson: _omit, ...meta }) => meta));
     return ok;
@@ -347,24 +354,30 @@ export function App() {
     if (zoom) cameraRef.current.targetZoom = zoom;
   }, []);
 
+  const openAlbum=useCallback((w:WorldState)=>{
+    const readOnly=!!ownWorldBackupRef.current || protectedSave.current || window.__DISK_STORE__==='secondary';
+    const notify=(a:TribeAlbum)=>{
+      if (album.current!==a) return;
+      setTimelapseFrames(a.frames);
+      setAlbumWarning(a.warning);
+      setAlbumReady(a.ready);
+    };
+    album.current=readOnly ? null : new TribeAlbum(w,notify,!!preview);
+    if (album.current) notify(album.current);
+    else {
+      setTimelapseFrames([]);
+      setAlbumWarning('当前为只读模式。');
+      setAlbumReady(false);
+    }
+  },[]);
   const captureTimelapseSnapshot = useCallback((label: string) => {
-    if (ownWorldBackupRef.current || protectedSave.current) return;
     const cvs = canvasRef.current;
     const w = worldRef.current;
-    if (!cvs || !w) return;
-    const frame = captureCanvasFrame(cvs, {
-      day: w.dayCount,
-      era: w.era,
-      season: w.season,
-      label,
-    });
-    if (!frame) return;
-    setTimelapseFrames((prev) => {
-      const next = [...prev, frame].slice(-36);
-      if (!preview) saveTimelapseFrames(next);
-      return next;
-    });
-  }, []);
+    const history=album.current;
+    if (!cvs || !w || !history || history.world!==w || atSea.current) return;
+    const frame=captureCanvasFrame(cvs,{day:w.dayCount,era:w.era,season:w.season,label});
+    if (frame) history.add(frame);
+  },[]);
 
   const syncHudFromWorld = useCallback((w: WorldState) => {
     paintRevision.current++;
@@ -732,6 +745,7 @@ export function App() {
       realmRef.current = res.realm;
       if (window.__DISK_STORE__ === 'secondary') res.world.wallpaperCruise = true;
       worldRef.current = res.world;
+      openAlbum(res.world);
       setSelectedVillager(null);
       setSelectedPet(null);
       setSelectedBuilding(null);
@@ -766,14 +780,13 @@ export function App() {
   const handleResetWorldNow = useCallback(() => {
     if (ownWorldBackupRef.current || protectedSave.current) return;
     setPanel(null);
-    if (!preview) clearTimelapseFrames();
-    setTimelapseFrames([]);
     setFollowingVillagerId(null);
     setFollowingPetId(null);
     const prevTimeMode = worldRef.current?.timeMode ?? 'realtime';
     const { realm, activeWorld } = preview ? createShowcase(preview, previewIncident) : createFreshRealm(prevTimeMode);
     realmRef.current = realm;
     worldRef.current = activeWorld;
+    openAlbum(activeWorld);
     showSea(null);
     safePersist(activeWorld, true);
     setConfirmReset(false);
@@ -862,6 +875,7 @@ export function App() {
 
     realmRef.current = realm;
     worldRef.current = world;
+    openAlbum(world);
     safePersist(world);
     const artReady = loadIllustrations();
     rendererRef.current = new SceneRenderer();
@@ -886,6 +900,7 @@ export function App() {
     let deadline = 0;
     let pausedFrame = '';
     let saveTimer = 0;
+    let lastSave = saveSequence.current;
 
     const clearSchedule = () => {
       if (rafId) {
@@ -947,7 +962,9 @@ export function App() {
         setSuspended(true);
         clearSchedule();
         trimActorCache(1 * 1024 * 1024);
-        rendererRef.current?.onSuspend();
+        // A window can uncover the desktop again within seconds. Keep the
+        // validated terrain composite, but release transient drawing buffers.
+        rendererRef.current?.onSuspend(true);
         seaPainter.release();
         pausedFrame = '';
         soundEngine.suspend();
@@ -992,7 +1009,9 @@ export function App() {
         if (worldRef.current) settleHiddenWorld(worldRef.current, Date.now());
         if (realmRef.current && !ownWorldBackupRef.current) neighbors.pause(realmRef.current, next);
         pausedRef.current = next;
+        if (next && suspendedAt === null && worldRef.current) safePersist(worldRef.current);
         setPaused(next);
+        refreshSchedule.current?.();
       },
       setBiome: biome => updatePreferences({ biome }),
       setArchStyle: archStyle => updatePreferences({ archStyle }),
@@ -1065,13 +1084,12 @@ export function App() {
     let weatherPollTimer = 0;
     let lastSize = world.gridW;
     let lastZoneCount = world.unlockedZones.length;
-    let lastEra = world.era;
+    let rendered:WorldState|undefined;
+    let priorStage=world.transition?.from;
     let lastCapturedDay = world.dayCount;
     let lastWorld = world;
     let initialSnapTaken = false;
     const tour = new ScenicTour();
-    let actorBudget = 0;
-
 
     const frame = (now: number) => {
       rafId = 0;
@@ -1079,12 +1097,6 @@ export function App() {
       if (!w) return;
       const curMode = modeRef.current;
       const profile = cadence(curMode, lowPower, onBattery, w.wallpaperQuality);
-      // Close-ups use 3x strips. An 8 MiB LRU evicts the entire cast every frame.
-      const budget = curMode === 'interactive' || w.wallpaperCruise ? 24 : 12;
-      if (budget !== actorBudget) {
-        setActorCacheBudget(budget * 1024 * 1024);
-        actorBudget = budget;
-      }
       if (!frameDue(deadline, now)) {
         scheduleNext(deadline - now);
         return;
@@ -1106,25 +1118,24 @@ export function App() {
         lastWorld = w;
         lastSize = w.gridW;
         lastZoneCount = w.unlockedZones.length;
-        lastEra = w.era;
+        rendered=undefined;
+        priorStage=w.transition?.from;
+        initialSnapTaken=false;
         lastCapturedDay = w.dayCount;
       }
+      let photoLabel = "";
       if (w.unlockedZones.length !== lastZoneCount) {
         lastZoneCount = w.unlockedZones.length;
         if (modeRef.current === 'wallpaper' && !followRef.current) fitCameraToUnlocked(false);
-        captureTimelapseSnapshot(`开拓至 ${w.unlockedZones.length} 座群岛`);
-      }
-
-      if (w.era !== lastEra) {
-        lastEra = w.era;
-        captureTimelapseSnapshot(`迈入${ERA_METADATA[w.era].name}`);
+        photoLabel="新地区开拓";
       }
 
       if (w.dayCount - lastCapturedDay >= 3) {
         lastCapturedDay = w.dayCount;
-        captureTimelapseSnapshot(`${SEASON_LABEL[w.season]}留影`);
+        photoLabel ||= SEASON_LABEL[w.season]+"留影";
       }
 
+      const oldEra=w.era,oldDay=w.dayCount,oldSeason=w.season;
       const cinema = curMode === 'interactive' && cinemaRef.current;
       const sea = atSea.current;
       const currentRealm = realmRef.current!;
@@ -1152,7 +1163,7 @@ export function App() {
       }
       const touring = !sea && (cinema || (curMode === 'wallpaper' && w.wallpaperCruise));
       if (!touring) tour.reset();
-      const travelling = touring && !pausedRef.current && !w.miracle && tour.advance(w, cameraRef.current, rawDt, cinema);
+      const travelling = touring && !pausedRef.current && !w.miracle && tour.advance(w, cameraRef.current, rawDt, cinema,width,height);
       const day = followDay.current;
       if (day && day.id !== followRef.current) followDay.current = null;
       if (day && day.id === followRef.current && w.elapsed - day.start >= day.duration) {
@@ -1211,7 +1222,7 @@ export function App() {
         Math.abs(cam.targetPanX - cam.panX) + Math.abs(cam.targetPanY - cam.panY) > 0.2;
       const busy = !!w.miracle || w.shake > 0.08 || w.fireworks.length > 0 || w.meteors.length > 0;
       const pausedStill = pausedRef.current && !adjusting && !w.miracle && !(sea && seaPainter.loading);
-      const fps = pausedStill ? (curMode === 'interactive' ? 12 : 2)
+      const fps = pausedStill ? (curMode === 'interactive' ? 12 : 1)
         : playbackFps(profile, travelling || adjusting || (sea && seaPainter.loading), busy);
       deadline = nextDeadline(deadline, now, fps);
       if (!touring) updateCamera(cam, rawDt);
@@ -1261,6 +1272,11 @@ export function App() {
         safePersist(w);
       }
 
+      // The canvas still contains the previous frame until renderer.render().
+      // Capture *after* simulation detected a milestone, before the next draw.
+      const history=album.current;
+      const before = history && history.world===w && !sea && rendered===w && w.era!==oldEra
+        ? captureCanvasFrame(cvs,{day:oldDay,era:oldEra,season:oldSeason,label:'升级前 · '+ERA_METADATA[oldEra].name}) : null;
       const ratio = backingRatio(profile, window.devicePixelRatio || 1, width, height);
       const showInteractiveUi = curMode === 'interactive' && !cinemaRef.current && !cleanRef.current;
       const hover = showInteractiveUi && !workshop.current?.aiming ? hoverRef.current : null;
@@ -1276,10 +1292,24 @@ export function App() {
         }
         pausedFrame = stamp;
       }
-      if (!initialSnapTaken) {
-        initialSnapTaken = true;
-        if (!preview && loadTimelapseFrames().length === 0) captureTimelapseSnapshot('初见微境');
+      rendered=sea?undefined:w;
+      if (!sea && history && history.world===w && !preview) {
+        if (before) {
+          const after=captureCanvasFrame(cvs,{day:w.dayCount,era:w.era,season:w.season,label:'升级后 · '+ERA_METADATA[w.era].name});
+          if (after) history.add({...before,pair:before.id},{...after,pair:before.id});
+        } else if (w.era!==oldEra) captureTimelapseSnapshot('迈入'+ERA_METADATA[w.era].name);
+        else if (priorStage!==undefined && priorStage!==w.transition?.from) {
+          const settled=w.transition?.from ?? w.era;
+          const photo=captureCanvasFrame(cvs,{day:w.dayCount,season:w.season,era:settled,label:'翻新完成 · '+ERA_METADATA[settled].name});
+          if (photo) history.renovated(photo);
+        }
+        else if (photoLabel) captureTimelapseSnapshot(photoLabel);
+        if (!initialSnapTaken && history.ready) {
+          initialSnapTaken=true;
+          if (!history.frames.length) captureTimelapseSnapshot('初见微境');
+        }
       }
+      priorStage=w.transition?.from;
 
       hudTimer += rawDt;
       if (hudTimer >= 0.45 && modeRef.current === 'interactive' && !pausedRef.current) {
@@ -1287,8 +1317,14 @@ export function App() {
         syncHudFromWorld(w);
       }
 
-      saveTimer += rawDt;
-      if (saveTimer >= (modeRef.current === 'wallpaper' ? 30 : 10)) {
+      // Explicit saves (edits, arrival, day changes) restart the interval.
+      // A paused, unchanged scene has already been saved on entry.
+      if (lastSave !== saveSequence.current) {
+        saveTimer = 0;
+        lastSave = saveSequence.current;
+      }
+      if (!pausedStill || savedRevision.current !== paintRevision.current) saveTimer += rawDt;
+      if (saveTimer >= (curMode === 'wallpaper' ? 30 : 10)) {
         saveTimer = 0;
         safePersist(w);
         syncNativeSummary(w);
@@ -1309,7 +1345,9 @@ export function App() {
     });
 
     const onResize = () => {
-      if (modeRef.current === 'wallpaper' && !followRef.current) fitCameraToUnlocked(false);
+      if (modeRef.current==='wallpaper' && !atSea.current && !followRef.current && !followPetRef.current && !worldRef.current?.wallpaperCruise) fitCameraToUnlocked(false);
+      pausedFrame = '';
+      refreshSchedule.current?.();
     };
     const onBeforeUnload = () => {
       if (worldRef.current) safePersist(worldRef.current);
@@ -1337,6 +1375,7 @@ export function App() {
     seaCamera,
     seaPainter,
     captureTimelapseSnapshot,
+    openAlbum,
     fitCameraToUnlocked,
     handleResetWorldNow,
     enterWallpaper,
@@ -1644,6 +1683,7 @@ export function App() {
   const showLocalWorld = (w: WorldState) => {
     showSea(null);
     worldRef.current = w;
+    openAlbum(w);
     setConfirmReset(false);
     setFollowingVillagerId(null);
     setFollowingPetId(null);
@@ -2145,10 +2185,11 @@ export function App() {
           <TimelapseModal
             frames={timelapseFrames}
             onCaptureNow={() => captureTimelapseSnapshot('手动留影')}
-            onClearAll={() => {
-              if (!preview) clearTimelapseFrames();
-              setTimelapseFrames([]);
-            }}
+            key={worldRef.current?.tribeId}
+            tribeName={worldRef.current?.tribeName ?? ''}
+            warning={albumWarning}
+            ready={albumReady}
+            onClearAll={() => album.current?.clear()}
             onClose={() => setPanel(null)}
           />
         )}

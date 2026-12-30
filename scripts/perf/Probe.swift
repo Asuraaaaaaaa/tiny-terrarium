@@ -5,7 +5,7 @@ let root = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPat
 let output = URL(fileURLWithPath: CommandLine.arguments[2])
 let seconds = Int(CommandLine.arguments[3])!
 
-enum Profile: String { case desktop, battery, saver, covered }
+enum Profile: String { case desktop, battery, saver, covered, paused }
 guard let profile = Profile(rawValue: CommandLine.arguments[4]) else { fatalError("Unknown power profile") }
 
 func fail(_ reason: String) -> Never {
@@ -31,7 +31,10 @@ final class Dist: NSObject, WKURLSchemeHandler, WKScriptMessageHandler {
     }
 
     func webView(_ view: WKWebView, stop task: WKURLSchemeTask) {}
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {}
+    private(set) var saves = 0
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        if let body = message.body as? [String: Any], body["action"] as? String == "saveWorld" { saves += 1 }
+    }
 }
 
 final class Panel: NSPanel {
@@ -87,7 +90,8 @@ let hook = """
     if (ctx && args[0] === '2d' && this.classList.contains('terrarium-canvas')) times.push(performance.now());
     return ctx;
   };
-  window.finishAfterWake = () => times.length > 1;
+  let wakeStart;
+  window.finishAfterWake = () => times.slice(0,2).map(t => t - wakeStart);
   window.startProbe = () => {
     const canvas = document.querySelector('canvas.terrarium-canvas');
     Storage.prototype.setItem = write;
@@ -113,6 +117,12 @@ let hook = """
   };
   window.finishProbe = () => {
     const elapsed = (performance.now() - start) / 1000;
+    wakeStart = performance.now();
+    if (profile === 'paused') {
+      if (error || times.length) throw Error(error || 'Still painting an unchanged paused scene');
+      window.__TERRARIUM__.setPaused(false);
+      return { scene, frames:0, fps:0 };
+    }
     if (profile === 'covered') {
       if (error || times.length) throw Error(error || 'Still rendering while covered');
       window.__TERRARIUM__.setRuntimeState(false, false, false);
@@ -159,6 +169,16 @@ func readUsage(_ pid: pid_t) -> rusage_info_v0 {
     return usage
 }
 
+// The counter may be unavailable on Intel or older kernels. In that case
+// keep the original CPU and footprint report and omit power entirely.
+func energy(_ pid: pid_t) -> UInt64? {
+    var usage = rusage_info_v6()
+    let code = withUnsafeMutablePointer(to: &usage) {
+        $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V6, $0) }
+    }
+    return code == 0 ? usage.ri_energy_nj : nil
+}
+
 func rounded(_ x: Double) -> NSDecimalNumber { NSDecimalNumber(string: String(format: "%.2f", x)) }
 
 @MainActor func measure() async throws {
@@ -190,12 +210,18 @@ func rounded(_ x: Double) -> NSDecimalNumber { NSDecimalNumber(string: String(fo
     web.load(URLRequest(url: URL(string: "terrarium://app/index.html?mode=wallpaper")!))
     try await Task.sleep(nanoseconds: 5_000_000_000)
 
+    if profile == .paused {
+        _ = try await web.evaluateJavaScript("window.__TERRARIUM__.setPaused(true)")
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+    }
     let names = group()
     let pids = names.keys.sorted()
     let info = ProcessInfo.processInfo
     let thermal = info.thermalState.rawValue
     _ = try await web.evaluateJavaScript("window.startProbe()")
     let start = mach_absolute_time()
+    let previousSaves = dist.saves
+    let initialEnergy = pids.map(energy)
     var samples = [pids.map(readUsage)]
     let firstTick = DispatchTime.now()
     for second in 1...seconds {
@@ -205,6 +231,7 @@ func rounded(_ x: Double) -> NSDecimalNumber { NSDecimalNumber(string: String(fo
         samples.append(pids.map(readUsage))
     }
     let duration = Double(mach_absolute_time() - start)
+    let finalEnergy = pids.map(energy)
     guard var report = try await web.evaluateJavaScript("window.finishProbe()") as? [String: Any],
           let frames = report["frames"] as? Int, names == group() else { fail("Invalid sample or process set changed") }
     for key in ["fps", "p95FrameIntervalMs"] {
@@ -222,16 +249,30 @@ func rounded(_ x: Double) -> NSDecimalNumber { NSDecimalNumber(string: String(fo
         guard a.ri_proc_start_abstime == b.ri_proc_start_abstime else { fail("Process restarted") }
         let percent = 100 * Double(b.ri_user_time + b.ri_system_time - a.ri_user_time - a.ri_system_time) / duration
         cpu += percent
+        let memory = samples.map { rounded(Double($0[i].ri_phys_footprint) / 1048576) }
         processes.append(["pid": pid, "role": names[pid]!, "cpuPercent": rounded(percent),
-                          "endFootprintMiB": rounded(Double(b.ri_phys_footprint) / 1048576)])
+                          "endFootprintMiB": memory[seconds], "footprintMiBOverTime": memory])
     }
     let footprints = samples.map { Double($0.reduce(0) { $0 + $1.ri_phys_footprint }) / 1048576 }
+    let deltas = zip(initialEnergy, finalEnergy).compactMap { a, b -> Double? in
+        guard let a, let b, b >= a else { return nil }
+        return Double(b - a)
+    }
+    let nanojoules = deltas.reduce(0, +)
+    if deltas.count == pids.count && nanojoules > 0 {
+        report["processEnergyMilliwatts"] = rounded(nanojoules / elapsed / 1e6)
+    }
+    report["footprintMiBOverTime"] = footprints.map(rounded)
     report["processes"] = processes
     report["cpuPercent"] = rounded(cpu)
     if frames > 0 { report["cpuMsPerFrame"] = rounded(cpu * 10 * elapsed / Double(frames)) }
-    if profile == .covered {
+    report["saveRequests"] = dist.saves - previousSaves
+    if profile == .paused && dist.saves != previousSaves { fail("Paused scene sent another save") }
+    if profile == .covered || profile == .paused {
         try await Task.sleep(nanoseconds: 500_000_000)
-        guard try await web.evaluateJavaScript("window.finishAfterWake()") as? Bool == true else { fail("No frames after wake") }
+        let firstFrames = try await web.evaluateJavaScript("window.finishAfterWake()") as? [Double] ?? []
+        guard firstFrames.count == 2 && firstFrames[1] <= 500 else { fail("Expected two frames within 500 ms, saw " + String(describing: firstFrames)) }
+        report["wakeFramesMs"] = firstFrames.map(rounded)
         report["resumed"] = true
     }
     report["meanFootprintMiB"] = rounded(footprints.reduce(0, +) / Double(footprints.count))

@@ -4,7 +4,7 @@ import { deposit } from './resources';
 import { marketOpen } from './rituals';
 import { localEra } from './evolution';
 import { tileAt } from './mapGen';
-import { findPath, isWalkable } from './pathfinding';
+import { isWalkable, reserved, routeTo } from './pathfinding';
 import type { Building, BuildingKind, Villager, WorldState } from './types';
 
 export const duties = {
@@ -28,7 +28,13 @@ function choices(w: WorldState, v: Villager): Duty[] {
   if (v.stage === 'child') return hour >= 8 && hour < 16 ? ['study'] : [];
   if (hour >= 18 || hour < 6) {
     if (v.role === 'guard') return ['lights','hearth'];
-    if (v.role === 'scholar' || v.role === 'pioneer') return ['stars','lights'];
+    if (v.role === 'scholar' || v.role === 'pioneer') return ['stars','lights','study'];
+    if (hour >= 18 && hour < 22) {
+      if (v.role === 'engineer') return ['service','flight','lights'];
+      if (v.role === 'healer') return ['herbs','lights','hearth'];
+      if (v.role === 'farmer') return ['bazaar','lights','hearth'];
+      if (v.role === 'builder') return ['forge','lights','hearth'];
+    }
     return hour < 22 && hour >= 18 ? ['lights','hearth'] : [];
   }
   switch (v.role) {
@@ -43,31 +49,59 @@ function choices(w: WorldState, v: Villager): Duty[] {
   }
 }
 
+const preferences: Record<Villager['trait'], readonly Duty[]> = {
+  勤劳:['service','pasture','forge'], 细腻:['herbs','crystal','study'], 热心:['hearth','lights','pasture'],
+  好奇:['flight','study','survey'], 勇敢:['survey','flight'], 浪漫:['stars','lights'], 顽强:['forge','service'],
+};
+
+// Prefer a different feasible duty next time. Never displace an urgent job:
+// this list is only consulted by the optional activity branch of the AI.
+function priority(v: Villager, job: Duty, rank: number) {
+  const affinity = preferences[v.trait]?.includes(job) ? 1.25 : 0;
+  return affinity - rank - (v.lastDuty === job ? 6 : 0) - (job === 'hearth' ? 1 : 0);
+}
+
 const offsets = [[1,0],[0,1],[-1,0],[0,-1]];
 
 // A* may return the closest reachable tile. Only accept a real entrance.
-function entrance(w: WorldState, v: Villager, b: Building, local = false) {
-  const area = local && tileAt(w,b.gx,b.gy)?.frontier;
+export function entrance(w: WorldState, v: Villager, b: Building, purpose: 'home' | 'delivery' | 'duty' = 'duty') {
+  const area = tileAt(w,b.gx,b.gy)?.frontier;
   const doors = offsets.map(([dx,dy]) => tileAt(w,b.gx+dx,b.gy+dy))
-    .filter(t => t && isWalkable(t) && (!local || t.frontier === area))
-    .sort((a,b) => b!.roadLevel - a!.roadLevel);
-  for (const door of doors) {
-    if (!door) continue;
-    if (Math.round(v.gx) === door.gx && Math.round(v.gy) === door.gy) return [];
-    const path = findPath(w,v.gx,v.gy,door.gx,door.gy);
-    const last = path.at(-1);
-    if (last?.gx === door.gx && last.gy === door.gy) return path;
+    .filter(t => t && isWalkable(t) && (purpose !== 'home' || t.frontier === area))
+    .map(t => ({ tile:t!, rank:t!.roadLevel - (reserved(w,v,t!) ? 4 : 0) }))
+    .sort((a,b) => b.rank - a.rank);
+  for (const {tile,rank} of doors) {
+    if (rank < 0 && purpose === 'duty') continue;
+    const path = routeTo(w,v,tile);
+    if (path) return path;
   }
 }
 
+// Back off expensive searches without consuming today's visit. A new day
+// or a terrain edit (e.g. a repaired bridge) permits an immediate retry.
+type Retry = { day:number; version:number; until:number };
+const missedHome = new WeakMap<Villager,Retry>();
+const missedDuty = new WeakMap<Villager,Retry>();
+
+function waiting(w: WorldState, attempt?: Retry) {
+  return attempt && attempt.day === w.dayCount && attempt.version === w.terrainVersion && w.elapsed < attempt.until;
+}
+
+function retry(w: WorldState): Retry {
+  return {day:w.dayCount,version:w.terrainVersion,until:w.elapsed+5};
+}
+
 export function returnForDusk(w: WorldState, v: Villager) {
-  if (v.lastReturnDay === w.dayCount || !v.homeId || w.timeOfDay < 18 || w.timeOfDay >= 22 ||
+  if (waiting(w,missedHome.get(v)) || v.lastReturnDay === w.dayCount || !v.homeId || w.timeOfDay < 18 || w.timeOfDay >= 22 ||
       v.carrying || v.illness !== 'none' || w.crisis.active) return false;
   const home = w.buildings.find(b => b.id === v.homeId && b.progress >= 1 && !b.burning);
   if (!home || tileAt(w,v.gx,v.gy)?.frontier === tileAt(w,home.gx,home.gy)?.frontier) return false;
+  const route = entrance(w,v,home,'home');
+  if (!route?.length) {
+    missedHome.set(v,retry(w));
+    return false;
+  }
   v.lastReturnDay = w.dayCount;
-  const route = entrance(w,v,home,true);
-  if (!route?.length) return false;
   v.path = route;
   v.task = 'wander';
   v.taskTimer = 4;
@@ -80,7 +114,7 @@ function usable(b: Building) {
 }
 
 export function startDuty(w: WorldState, v: Villager) {
-  if (v.lastDutyDay === w.dayCount || v.carrying || w.crisis.active || v.illness !== 'none' || v.path.length) return false;
+  if (waiting(w,missedDuty.get(v)) || v.lastDutyDay === w.dayCount || v.carrying || w.crisis.active || v.illness !== 'none' || v.path.length) return false;
   const era = localEra(w,2);
   const jobs = choices(w,v).filter(id => {
     if (duties[id].era > era) return false;
@@ -92,8 +126,8 @@ export function startDuty(w: WorldState, v: Villager) {
   if (!jobs.length) return false;
   const working = w.villagers.filter(o => o.task === 'duty');
   if (working.length >= Math.ceil(w.villagers.length/6)) return false;
-  v.lastDutyDay = w.dayCount;
-  for (const job of jobs) {
+  const ranked = jobs.map((job,i) => ({job,score:priority(v,job,i)})).sort((a,b) => b.score-a.score);
+  for (const {job} of ranked) {
     const spec = duties[job];
     const kinds: readonly BuildingKind[] = spec.sites;
     const sites = w.buildings.filter(b => kinds.includes(b.kind) && usable(b) &&
@@ -103,6 +137,7 @@ export function startDuty(w: WorldState, v: Villager) {
       const path = entrance(w,v,site);
       if (!path) continue;
       v.path = path;
+      v.lastDutyDay = w.dayCount;
       v.task = 'duty';
       v.duty = job;
       v.taskTimer = 5.5;
@@ -112,6 +147,7 @@ export function startDuty(w: WorldState, v: Villager) {
       return true;
     }
   }
+  missedDuty.set(v,retry(w));
   return false;
 }
 
@@ -119,6 +155,7 @@ export function finishDuty(w: WorldState, v: Villager, interrupted = false) {
   const site = w.buildings.find(b => b.id === v.targetBuildingId);
   if (!interrupted && !w.crisis.active && v.illness === 'none' && v.duty && site && usable(site) &&
       Math.abs(site.gx-Math.round(v.gx))+Math.abs(site.gy-Math.round(v.gy)) === 1) {
+    v.lastDuty = v.duty;
     const job = duties[v.duty];
     if (v.duty === 'service' || v.duty === 'crystal') site.wear = Math.max(0,(site.wear ?? 0)-2);
     if (v.duty === 'pasture' && w.season !== 'winter') deposit(w.resources,'food',production(w,'food',1));

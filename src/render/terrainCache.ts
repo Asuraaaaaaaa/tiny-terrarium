@@ -1,4 +1,5 @@
 import { drawGarden, drawPlanks } from './garden';
+import { cropStage, scarStage } from '../world/seasons';
 import { marketOpen } from '../world/rituals';
 import type { Building, Tile, WorldState } from '../world/types';
 import { tileAt } from '../world/mapGen';
@@ -23,6 +24,7 @@ export function isDynamicBuilding(b: Building): boolean {
   return (
     b.progress < 1 ||
     b.burning > 0 ||
+    b.kind === 'market' ||
     b.kind === 'windmill' ||
     b.kind === 'fountain' ||
     b.kind === 'campfire' ||
@@ -114,6 +116,8 @@ export class TerrainCache {
     for (const b of world.buildings) {
       if (isDynamicBuilding(b)) continue;
       const lit = b.kind === 'house' ? (isHouseLit(world, b, nightFactor) ? 1 : 0) : nightCivic;
+      if (b.kind==='farm') sig+=cropStage(world,b);
+      if (b.scar) sig+=scarStage(world,b) ?? '';
       sig += `${b.id}@${b.level},${lit};`;
     }
     return sig;

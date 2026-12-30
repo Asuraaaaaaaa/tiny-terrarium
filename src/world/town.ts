@@ -1,7 +1,7 @@
 import { extensions, frontierLevel, reachableTiles } from './frontier';
 import { sizeLevel } from './tribeSize';
 import { tileAt } from './mapGen';
-import { findPath, isWalkable } from './pathfinding';
+import { isWalkable, reserved, routeTo } from './pathfinding';
 import type { BuildingKind, Tile, Villager, WorldState } from './types';
 
 // Construction crews and the player buy the same plans.
@@ -194,7 +194,7 @@ export function startTownVisit(
     (v.stage === 'adult' || v.stage === 'elder') &&
     Math.random() < (hasFrontierShops ? .42 : .18)
   );
-  let choice: { kind: TownKind; door: Tile; score: number } | undefined;
+  const candidates: { kind: TownKind; door: Tile; score: number }[] = [];
   for (const b of w.buildings) {
     const kind = b.kind;
     if (!isTownKind(kind) || b.progress < 1 || b.burning || (b.wear ?? 0) >= 60) continue;
@@ -213,26 +213,24 @@ export function startTownVisit(
       : crossDistrictShop
         ? 16 + (hobbies[kind] === v.hobby ? 5 : 0) - distance * 0.12 + Math.random() * 14
         : (hobbies[kind] === v.hobby ? 6 : 0) - distance + Math.random() * 10;
-    if (choice && choice.score >= score) continue;
     for (const [dx,dy] of directions) {
       const door = tileAt(w, b.gx + dx, b.gy + dy);
       if (!door || !door.roadLevel || !isWalkable(door)) continue;
-      if (w.villagers.some(o => {
-        const dest = o.path.at(-1) ?? o;
-        return Math.round(dest.gx) === door.gx && Math.round(dest.gy) === door.gy;
-      })) continue;
-      choice = { kind, door, score };
-      break;
+      candidates.push({ kind, door, score });
     }
   }
-  if (!choice) return false;
-  const { kind, door } = choice;
-  const route = findPath(w, v.gx, v.gy, door.gx, door.gy);
-  const end = route.at(-1);
-  if (!end || end.gx !== door.gx || end.gy !== door.gy) return false;
-  v.path = route;
-  v.thought = errands[kind];
-  v.task = hobbies[kind] === v.hobby ? 'hobby' : 'wander';
-  v.taskTimer = 4 + Math.random() * 3;
-  return true;
+  // Occupied or disconnected doors must not cancel every other viable outing.
+  let tried = 0;
+  for (const {door,kind} of candidates.sort((a,b) => b.score-a.score)) {
+    if (reserved(w,undefined,door)) continue;
+    if (++tried > 4) break;
+    const route = routeTo(w,v,door);
+    if (!route?.length) continue;
+    v.path = route;
+    v.thought = errands[kind];
+    v.task = hobbies[kind] === v.hobby ? 'hobby' : 'wander';
+    v.taskTimer = 4 + Math.random() * 3;
+    return true;
+  }
+  return false;
 }

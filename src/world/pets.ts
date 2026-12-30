@@ -1,3 +1,4 @@
+import { shelterCat, restWithOwner, playDogs, wetWeather } from './outings';
 import { BASE_PET_LIMIT, populationRoom } from './households';
 import { soundEngine } from '../engine/sound';
 import { pushCommunityNews } from './communityNews';
@@ -156,10 +157,26 @@ export function sunbathe(w: WorldState, p: Pet, dt: number): boolean {
 // Keep open-ground following cheap. Only plan a detour when the next step
 // would enter water or hit an obstacle. Never persist waypoints across loads.
 const detours = new WeakMap<Pet, { goal: GridPoint; steps: GridPoint[]; retryAt: number }>();
+const tracking = new WeakMap<Pet, GridPoint & { since:number }>();
+
+// Watch displacement, not animation. If a follower oscillates against the
+// same wall, force A* once. Sleeping and resting near the owner never qualify.
+function stalled(w: WorldState, p: Pet) {
+  const anchor = tracking.get(p);
+  if (!anchor || Math.hypot(anchor.gx-p.gx,anchor.gy-p.gy) > .6) {
+    tracking.set(p,{gx:p.gx,gy:p.gy,since:w.elapsed});
+    return false;
+  }
+  if (w.elapsed-anchor.since < 3) return false;
+  tracking.delete(p);
+  return true;
+}
 
 function followOwner(w: WorldState, p: Pet, owner: Villager, dt: number) {
   let plan = detours.get(p);
-  if (plan && plan.retryAt > w.elapsed) return;
+  if (plan && plan.retryAt > w.elapsed && Math.hypot(owner.gx-plan.goal.gx,owner.gy-plan.goal.gy) < 2) return;
+  const stuck = stalled(w,p);
+  if (stuck) plan = undefined;
   if (plan && (p.state !== 'follow' || Math.hypot(owner.gx-plan.goal.gx, owner.gy-plan.goal.gy) > 2)) plan = undefined;
   if (plan?.steps.length) {
     const next = plan.steps[0];
@@ -171,16 +188,16 @@ function followOwner(w: WorldState, p: Pet, owner: Villager, dt: number) {
     const gx = owner.gx + (Math.random() - .5) * .8;
     const gy = owner.gy + (Math.random() - .5) * .8;
     const step = FOLLOW_SPEED * dt / Math.hypot(gx-p.gx,gy-p.gy);
-    if (isWalkable(tileAt(w,p.gx+(gx-p.gx)*step,p.gy+(gy-p.gy)*step))) {
+    if (!stuck && isWalkable(tileAt(w,p.gx+(gx-p.gx)*step,p.gy+(gy-p.gy)*step))) {
       next = {gx,gy};
     } else {
       const goal = tileAt(w,owner.gx,owner.gy);
       if (!goal) return;
-      const steps = findPath(w,p.gx,p.gy,goal.gx,goal.gy,goal.buildingId);
+      const steps = findPath(w,p.gx,p.gy,goal.gx,goal.gy);
       const end = steps.at(-1);
       // A* may return the nearest reachable bank for an isolated island.
       // Let the pet roam locally instead of retrying every frame at the edge.
-      if (!end || end.gx !== goal.gx || end.gy !== goal.gy) {
+      if (!end || Math.hypot(end.gx-owner.gx,end.gy-owner.gy) > 1.5) {
         detours.set(p,{goal,steps:[],retryAt:w.elapsed+4});
         p.state = 'wander';
         p.stateTimer = 0;
@@ -280,6 +297,12 @@ export function updatePets(world: WorldState, dt: number): void {
     }
 
     if (sunbathe(world, p, dt)) continue;
+    if (!world.crisis.active && shelterCat(world,p,dt)) {
+      detours.delete(p);
+      tracking.delete(p);
+      p.neighborhood=resolveNeighborhood(world,p.gx,p.gy);
+      continue;
+    }
 
     // Adopted pets comfort their owner when close
     if (p.status === 'adopted' && p.ownerId) {
@@ -292,12 +315,14 @@ export function updatePets(world: WorldState, dt: number): void {
             owner.health = Math.min(100, owner.health + dt * 0.6);
           }
         }
+        if (!world.crisis.active && distOwner<1.25 && !tileAt(world,p.gx,p.gy)?.bridge &&
+            (owner.task==='pet_care' || Math.random()<dt*.32)) restWithOwner(p,owner);
         // Dogs love sticking close; cats follow half the time and nap the rest
         const followThreshold = p.species === 'dog' ? 2.4 : 5.5;
         if (p.state !== 'nap' && (distOwner > followThreshold ||
             (distOwner > 1.2 && tileAt(world,p.gx,p.gy)?.bridge))) {
           followOwner(world,p,owner,dt);
-        } else detours.delete(p);
+        } else { detours.delete(p); tracking.delete(p); }
         // Cats occasionally bring home a lucky clover / curio gift!
         if (p.species === 'cat' && distOwner < 2.2 && Math.random() < dt * 0.006) {
           discoverRelic(world, {
@@ -311,7 +336,7 @@ export function updatePets(world: WorldState, dt: number): void {
     }
 
     // Playful cats & dogs occasionally chase passing butterflies!
-    if (p.state === 'wander' && Math.random() < dt * 0.55) {
+    if (!world.crisis.active && p.state==='wander' && !wetWeather(world) && Math.random()<dt*.55 && !playDogs(world,p)) {
       const butterfly = world.wildlife.find(
         (w) => w.kind === 'butterfly' && Math.hypot(w.gx - p.gx, w.gy - p.gy) < 3.4,
       );
@@ -343,10 +368,14 @@ export function updatePets(world: WorldState, dt: number): void {
       const nx = p.gx + (dx / dist) * step;
       const ny = p.gy + (dy / dist) * step;
       const nt = tileAt(world, nx, ny);
-      if (nt && nt.unlocked && (nt.terrain !== 'water' || nt.bridge) && nt.terrain !== 'sky_void') {
+      // A roof nap or building placement can leave the start cell occupied.
+      // Let the pet walk out, but never enter another blocked tile.
+      if (isWalkable(nt) || (nt?.buildingId && nt === tileAt(world,p.gx,p.gy))) {
         p.gx = nx;
         p.gy = ny;
       } else {
+        detours.delete(p);
+        p.stateTimer = 0;
         p.targetGx = p.gx;
         p.targetGy = p.gy;
       }
@@ -367,7 +396,7 @@ export function updatePets(world: WorldState, dt: number): void {
         const rx = Math.max(6, Math.min(world.gridW - 6, Math.round(p.gx + (Math.random() - 0.5) * 6)));
         const ry = Math.max(6, Math.min(world.gridH - 6, Math.round(p.gy + (Math.random() - 0.5) * 6)));
         const dest = tileAt(world, rx, ry);
-        if (dest && dest.unlocked && dest.terrain !== 'water' && dest.terrain !== 'sky_void') {
+        if (isWalkable(dest)) {
           p.targetGx = rx;
           p.targetGy = ry;
         }

@@ -83,7 +83,17 @@ export function trimActorCache(targetBytes = limit) {
   }
 }
 
+// Estimate only the visible cast. Round to 4 MiB bands so camera panning
+// doesn't resize the LRU for each actor that crosses the viewport.
+export function actorBudget(people: number, pets: number, scale: number, rain: boolean) {
+  const close = scale >= 1.36;
+  const perPerson = close ? (rain ? .64 : .55) : (rain ? .21 : .18);
+  const demand = people * perPerson + pets * (close ? .2 : .07) + 3;
+  return Math.min(56, Math.max(8, Math.ceil(demand/4)*4)) * 1024 * 1024;
+}
+
 export function setActorCacheBudget(limitBytes: number) {
+  if (limitBytes === limit) return;
   limit = Math.max(2 * 1024 * 1024, limitBytes);
   trimActorCache(limit);
 }
@@ -119,12 +129,13 @@ export function stamp(
 ) {
   // At 4x, a crowd of 26 walkers plus animals can evict *every* active
   // strip on each pass. Reserve that tier for the selected close-up.
-  const density = selected && scale > 2 ? 4 : scale < 1.4 ? 2 : 3;
-  if (density === 2) count = Math.min(count, 8);
+  const density = selected && scale > 2 ? 4 : !selected && scale < .5 ? 1 : scale < 1.4 ? 2 : 3;
+  if (density < 3) count = Math.min(count, !selected && scale < .82 ? 6 : 8);
   const w = width * density;
   const h = height * density;
   const frame = (Math.round(phase * count / CYCLE) % count + count) % count;
-  const strip = acquire(density + key, w * count, h);
+  // Zoom changes can alter the frame count without changing pixel density.
+  const strip = acquire(density + '/' + count + '/' + key, w * count, h);
   c.save();
   c.translate(x, y);
   c.scale(direction * scale, scale);

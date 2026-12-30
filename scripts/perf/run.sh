@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-if [[ $# -lt 2 || $# -gt 3 || ! -f "$1/index.html" || ! ${3:-20} =~ ^[1-9][0-9]?$ ]]; then
-  echo 'Usage: bash scripts/perf/run.sh DIST NEW_OUTPUT_DIR [SECONDS 1..99]' >&2
+if [[ $# -lt 2 || $# -gt 3 || ! -f "$1/index.html" || ! ${3:-20} =~ ^[1-9][0-9]{0,3}$ ]]; then
+  echo 'Usage: bash scripts/perf/run.sh DIST NEW_OUTPUT_DIR [SECONDS 1..9999]' >&2
   exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd -P)
